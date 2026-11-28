@@ -9,37 +9,41 @@ description: Media panel — media player controls with grouping and favorites
 
 ## About
 
-The media panel controls one media player, such as a TV, a speaker or a receiver. It shows the cover art, title and artist of what is playing, with buttons for playback, a volume slider on the right and a progress bar.
+The Media panel controls one player, such as a TV, speaker or receiver. Its album sleeve sits beside the track title and artist in landscape, or above them in portrait. Tap the artwork to change sources, the star for favorites, or the group icon to choose speakers.
 
 ## How to configure
 
 | Option | Description |
 |--------|-------------|
 | **Item** | The media player to control. Required. |
-| **Sonos favorites** | A sensor that holds your Sonos favorites (from the Sonos integration). They appear under the **Media** button. |
+| **Sonos favorites** | A sensor that holds your Sonos favorites (from the Sonos integration). They appear in **Favorites** unless you put them in the source list. |
 | **Sonos favorites in source list** | Show the Sonos favorites in the source list instead. |
 | **Media favorites** | Your own favorites, one per row: a media content ID, or a `media_player` entity whose current media is played. |
 | **Group media player entities** | More players that can be grouped with this one. |
 
 ## Controls
 
-| Control | Shown when |
-|---------|------------|
-| **Play / pause, previous, next, shuffle, repeat** | The player supports them |
-| **Volume slider** | The player supports setting the volume. The volume is set when you release the slider. |
-| **Progress bar** | A track with a known length is playing |
-| **Source** button | The player has a source list, or the Sonos favorites are in the source list |
-| **Media** button | You set media favorites, or Sonos favorites that are not in the source list |
-| **Group** button | The player supports grouping (for example Sonos) and another player is available |
+| Control | When to use it |
+|---------|----------------|
+| **Play / pause**, **previous**, **next** | Control playback. Only buttons the player supports are shown. |
+| **Volume slider** | Set the player's volume when the player supports setting it. |
+| **Progress bar** | Shows your position in a track of known length; it is not a seek control. |
+| **Cover art** (or the player icon) | Tap to choose a source when the player offers sources or Sonos favorites are in the source list. |
+| **Favorites** (star) | Choose a configured media favorite, or a Sonos favorite that is not in the source list. |
+| **Group** | Choose speakers to group with this player when it supports grouping and another player is available. |
 
 The players offered for grouping are the ones the player itself reports, plus those in **Group media player entities**.
 
 ## How it behaves
 
-- **Cover art:** while the player publishes a picture of what is playing - its `entity_picture`, an album cover or a radio station's logo - the panel draws it in place of the music icon, and replaces it when the track, station or source changes. A landscape panel gives it a 120 px square, so artwork reads as artwork; the portrait page keeps it at icon size beside the titles, where the picture is a coarse mosaic of the display's own colours rather than artwork. It arrives a moment after the title. A player that publishes none, a picture that cannot be loaded and a panel whose firmware predates drawing images all keep the icon.
+- **Cover art:** the panel shows the album cover or station logo that the player publishes. The whole picture fits in a 250 px square, beside the track in landscape and above it in portrait. Track information and controls do not wait for the artwork to load. When there is no picture, it cannot be loaded, or the firmware cannot draw it, the player icon takes its place.
 - **Nothing playing:** title and artist are empty. The header shows the channel name if the player reports one, otherwise the player's name.
 - **Player unavailable:** the panel shows **Unavailable** and hides the controls.
 - Names that are too long for a button or a list row are cut and end in `..`.
+
+## Older displays
+
+The sleeve layout needs TFT **1.1.4** or newer. Until the [display update](../update.md) is installed, your Media panel keeps its previous layout, including the −/+ volume buttons, shuffle and repeat. No panel or favorite needs to be reconfigured.
 
 ## Popup
 

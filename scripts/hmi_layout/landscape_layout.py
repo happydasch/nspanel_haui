@@ -73,7 +73,7 @@ def _camera() -> dict[str, Rect]:
     # mode buttons. ``CameraPage`` paints ``tText`` as its picture
     # (``PICTURE_RECT`` in ``haui/page/camera.py``: the widget's own rectangle),
     # so the columns stay clear of it.
-    layout: dict[str, Rect] = {"tText": (95, 65, 260, 240)}
+    layout: dict[str, Rect] = {"tText": (65, 68, 320, 240)}
     for n in range(6):
         layout[f"btMode{n + 1}"] = (12 if n < 3 else 388, 69 + 92 * (n % 3), 50, 50)
     return layout
@@ -172,34 +172,23 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "tInfo": (280, 150, RIGHT - 280, 32),
     },
     "media": {
-        # Cover art is the page's picture area now: a 120 px square the hub draws
-        # into (``ICON_RECT`` in ``haui/page/media.py``), with the titles and the
-        # transport row stacked beside it.
-        "tIcon": (18, 56, 120, 120),
-        "tMTitle": (148, 62, RIGHT - 148, 32),
-        "tMInterpret": (148, 96, RIGHT - 148, 24),
-        "bShuffle": (149, 122, 50, 50),
-        "bPrev": (209, 122, 50, 50),
-        "bPlay": (269, 122, 50, 50),
-        "bNext": (329, 122, 50, 50),
-        "bRepeat": (389, 122, 50, 50),
-        "bPower": (175, 120, 105, 95),
-        "bVolDown": (MARGIN, 187, 50, 50),
-        "bVolUp": (388, 187, 50, 50),
-        "hVolume": (78, 198, 295, 30),
-        "jProgress": (0, HEIGHT - 6, VISIBLE_W, 6),
-        "m1Btn": (MARGIN, 258, 140, 50),
-        "m1Icon": (MARGIN, 258, 50, 50),
-        "m1Name": (62, 258, 90, 50),
-        "m1Overlay": (MARGIN, 258, 140, 50),
-        "m2Btn": (155, 258, 140, 50),
-        "m2Icon": (155, 258, 50, 50),
-        "m2Name": (205, 258, 90, 50),
-        "m2Overlay": (155, 258, 140, 50),
-        "m3Btn": (298, 258, 140, 50),
-        "m3Icon": (298, 258, 50, 50),
-        "m3Name": (348, 258, 90, 50),
-        "m3Overlay": (298, 258, 140, 50),
+        # A 250 px sleeve left of a 170 px rail: title, artist and progress, then
+        # the favorites and group shortcuts beside the transport trio, and the
+        # volume slider along the bottom.
+        "tIcon": (12, 60, 250, 250),
+        "tMTitle": (268, 60, 170, 30),
+        "tMInterpret": (268, 92, 170, 24),
+        "jProgress": (268, 120, 170, 6),
+        "m1Btn": (268, 140, 50, 50),
+        "m1Icon": (270, 142, 46, 46),
+        "m1Overlay": (268, 140, 50, 50),
+        "m2Btn": (388, 140, 50, 50),
+        "m2Icon": (390, 142, 46, 46),
+        "m2Overlay": (388, 140, 50, 50),
+        "bPrev": (268, 200, 50, 50),
+        "bPlay": (329, 200, 50, 50),
+        "bNext": (388, 200, 50, 50),
+        "hVolume": (268, 268, 170, 30),
     },
     "row": _row(),
     "grid": _grid(),
@@ -259,7 +248,11 @@ ATTRS: dict[str, dict[str, dict[str, int]]] = with_theme(
         "settings": {"hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
         "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
         "cover": {"hVertPos": _V_SLIDER},
-        "media": {"hVolume": _H_SLIDER},
+        "media": {
+            "hVolume": _H_SLIDER,
+            "tMTitle": {"xcen": 0, "font": 1},
+            "tMInterpret": {"xcen": 0, "font": 0},
+        },
         "row": {f"r{i + 1}Slider": _ROW_SLIDER for i in range(5)},
         # Send Component ID 2 (on press): tapping the time advances the clock's
         # cards. The portrait HMI copies it from this project (SIBLING_HMI).

@@ -24,6 +24,10 @@ Integration and firmware should match; otherwise **Diagnostics** shows **Firmwar
 
 The firmware update can appear before you have updated the integration, because both ship with the same release. Update the integration first anyway.
 
+### Media controls on TFT 1.1.4
+
+Existing [Media panels](panels/panel_media.md) and player popups switch to the album sleeve layout after the display update. Tap the cover for sources, the star for favorites, and the group icon for speakers. Volume keeps its slider; shuffle and repeat are no longer on this screen. Saved players, favorites and groups do not change.
+
 ### The first boot after 0.5.7
 
 Both shipped TFTs now talk to the panel at 921600 bps. A panel that still runs the previous 0.4.5 TFT answers at 115200, so its first boot after the firmware update scans the display rates: 8 s for the handshake, 4 s to power-cycle the display, and 1.6 s per rate probed, so about 15 s when the scan finds the display and about 35 s when it finds nothing. The TFT update then switches the display to 921600, and the first boot after that can take as long again while the firmware finds the new rate. Leave the panel powered; both boots end on their own, and later boots are immediate.

@@ -149,6 +149,14 @@ PANELS: list[dict[str, Any]] = [
         "title": "Front Door",
         "item": {"item": "camera.front_door"},
     },
+    {
+        "type": "info",
+        "key": "info_0",
+        "title": "House Rules",
+        "pages": (
+            "Quiet hours after 22:00.\nBins go out on Tuesday evening.\nimage: /local/hallway.jpg"
+        ),
+    },
 ]
 
 

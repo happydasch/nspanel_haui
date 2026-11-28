@@ -250,29 +250,22 @@ def _media() -> dict[str, Rect]:
     layout = _header()
     layout.update(
         {
-            "tIcon": (12, 58, 50, 50),
-            "tMTitle": (70, 56, 238, 32),
-            "tMInterpret": (70, 88, 238, 24),
-            "bVolDown": (12, 184, 50, 50),
-            "hVolume": (78, 194, 164, 30),
-            "bVolUp": (258, 184, 50, 50),
-            "bPower": (108, 120, 105, 95),
-            "jProgress": (0, HEIGHT - 6, WIDTH, 6),
+            # A 250 px sleeve at the top; under it the title and artist with the
+            # favorites and group shortcuts on their right, then the progress bar,
+            # the transport trio and the volume slider along the bottom.
+            "tIcon": (35, 55, 250, 250),
+            "tMTitle": (12, 314, 296, 28),
+            "tMInterpret": (12, 342, 296, 22),
+            "jProgress": (12, 365, 296, 6),
+            "hVolume": (12, 435, 296, 30),
         }
     )
-    for i, name in enumerate(("bShuffle", "bPrev", "bPlay", "bNext", "bRepeat")):
-        layout[name] = (12 + 60 * i, 122, 50, 50)
-    for i in range(3):
-        y = 296 + 56 * i
-        m = f"m{i + 1}"
-        layout.update(
-            {
-                f"{m}Btn": (12, y, CONTENT_W, 50),
-                f"{m}Icon": (12, y, 50, 50),
-                f"{m}Name": (62, y, 234, 50),
-                f"{m}Overlay": (12, y, CONTENT_W, 50),
-            }
-        )
+    for name, x in (("bPrev", 74), ("bPlay", 135), ("bNext", 196)):
+        layout[name] = (x, 373, 50, 50)
+    # Shortcut pair in the transport row: favorites left, speaker group right.
+    for prefix, x in (("m1", 12), ("m2", 258)):
+        layout[f"{prefix}Btn"] = layout[f"{prefix}Overlay"] = (x, 373, 50, 50)
+        layout[f"{prefix}Icon"] = (x + 2, 375, 46, 46)
     return layout
 
 
@@ -463,7 +456,11 @@ PORTRAIT_ATTRS: dict[str, dict[str, dict[str, int]]] = {
     "settings": {"tBrghtTitle": {"font": 0}, "hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
     "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
     "cover": {"hVertPos": _V_SLIDER},
-    "media": {"hVolume": _H_SLIDER},
+    "media": {
+        "hVolume": _H_SLIDER,
+        "tMTitle": {"xcen": 0, "font": 1},
+        "tMInterpret": {"xcen": 0, "font": 0},
+    },
     # The portrait weather time/date are full-width, so the landscape ``xcen=2``
     # (right-aligned) attribute would push them against the screen edge.
     "weather": {"tTime": {"xcen": 1}, "tDate": {"xcen": 1}},

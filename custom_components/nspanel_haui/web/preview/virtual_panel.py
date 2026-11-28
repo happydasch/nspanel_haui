@@ -50,7 +50,7 @@ from ...haui.utils.draw_wire import DRAW_FORMAT_PACKED, decode_program
 from ...haui.utils.image_stream import ImageStreamError
 from ...haui.utils.page import get_page_class_for_panel, get_page_id_for_panel
 from ...haui.utils.text import get_translation
-from ...haui.version import get_integration_version
+from ...haui.version import MediaLayout, get_integration_version
 from ...hub.adapter import ItemProxy
 from ...hub.app import NSPanelHAUI
 from ...hub.camera_stream import plan_still_frame
@@ -108,6 +108,11 @@ class VirtualDevice(HAUIDevice):
     with settings and the page on its screen. A hardware button switches its
     relay in the sandbox, as the firmware does on the real panel.
     """
+
+    @property
+    def media_layout(self) -> MediaLayout:
+        # The browser renders the bundled HMI, even when About mirrors an older device.
+        return MediaLayout.SLEEVE
 
     def process_event(self, event: Any) -> None:
         """Mirror ESPHome's press-edge relay action before the hub handles the event."""
@@ -811,6 +816,14 @@ class _RecordingESPHome:
         else:
             self.commands.extend(commands)
 
+    def draw_stream_frame(
+        self, runs: list[str], *, on_done: Callable[[bool], None] | None = None
+    ) -> bool:
+        self.draw_runs(runs)
+        if on_done:
+            on_done(True)
+        return True
+
     def reset_prev_cmd(self) -> None:
         pass
 
@@ -979,12 +992,13 @@ class _RenderApp:
     def stop_camera_page_stream(self) -> None:
         """Nothing was started, so nothing is stopped."""
 
-    def request_media_cover(self, url: str, rect: Any, on_done: Any) -> None:
-        """A render never fetches a cover: the card would wait for a download.
+    def request_picture(self, url: str, rect: Any, on_done: Any) -> None:
+        """A render never fetches a picture: the card would wait for a download.
 
         A card repaints from the page's own commands, and nothing here may reach
-        the network or the app's worker - the icon stands in for the player's
-        cover art, as it does on a panel that is still waiting for it.
+        the network or the app's worker - the player's icon and the info page's
+        picture name stand in for the picture, as they do on a panel that is still
+        waiting for it.
         """
 
 

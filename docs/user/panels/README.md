@@ -5,7 +5,7 @@ description: All panel types available for NSPanel HAUI
 
 # Panel Types
 
-A panel is one screen on the display. There are **14 panel types** you can add, plus built-in popups and system panels. The **Add panel** catalog groups the types under **Backgrounds**, **Entities**, **Grouping** and **Tools**, and also lists **Extend a popup** and **Copy an existing panel**. Select a panel below to read what it shows and which options it has.
+A panel is one screen on the display. There are **15 panel types** you can add, plus built-in popups and system panels. The **Add panel** catalog groups the types under **Backgrounds**, **Entities**, **Grouping** and **Tools**, and also lists **Extend a popup** and **Copy an existing panel**. Select a panel below to read what it shows and which options it has.
 
 You add panels in the editor, see the [Editor overview](../editor/README.md). The [Screens overview](../screens.md) shows every panel in the landscape and the portrait layout.
 
@@ -50,6 +50,7 @@ Panels for special tasks.
 | <a href="panel_timer.md"><img src="../../assets/screens/landscape/timer.png" alt="timer panel" width="120" height="85"></a> | [Timer](panel_timer.md) | `timer` | A countdown timer or stopwatch. Needs no entity. |
 | <a href="panel_qr.md"><img src="../../assets/screens/landscape/qr.png" alt="qr panel" width="120" height="85"></a> | [QR Code](panel_qr.md) | `qr` | A QR code for your Wi-Fi |
 | <a href="panel_alarm.md"><img src="../../assets/screens/landscape/alarm.png" alt="alarm panel" width="120" height="85"></a> | [Alarm](panel_alarm.md) | `alarm` | A keypad to arm and disarm an alarm system |
+| <a href="panel_info.md"><img src="../../assets/screens/landscape/info.png" alt="info panel" width="120" height="85"></a> | [Info](panel_info.md) | `info` | Your own pages of text or a picture, one at a time |
 
 ## Popups
 

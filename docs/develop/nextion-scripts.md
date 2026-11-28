@@ -27,7 +27,7 @@ too late:
 | On the display | Why not the hub |
 |---|---|
 | `sendme` in every `Preinitialize` | it is how a page change reaches the firmware, which publishes `esphome.page`; without it the page is never rendered |
-| Theme paste on the 14 solid pages | the hub cannot write a page's widgets before the page is active — the commands would be rejected (`Invalid variable name`) |
+| Theme paste on the 17 solid pages | the hub cannot write a page's widgets before the page is active — the commands would be rejected (`Invalid variable name`) |
 | Background picture on clock, clocktwo and weather | same: the page must paint itself from `system.vBackground.val`, which the hub sets before the switch |
 | Widgets hidden, texts cleared, sliders zeroed | same: a page must not show the previous visit's values for the moment before the hub renders |
 | Press feedback on the grid and media tiles | the tiles would feel dead for one hub round trip |
@@ -101,7 +101,7 @@ variable name has no room for more.
 
 ## Page Preinitialize
 
-Every one of the 19 pages starts its `Preinitialize` with `sendme`, exactly once,
+Every one of the 22 pages starts its `Preinitialize` with `sendme`, exactly once,
 and nothing may precede it. What follows falls into a few patterns; the counts
 are the landscape dump, and landscape and portrait agree except where
 [parity](#parity) says otherwise.
@@ -111,11 +111,14 @@ are the landscape dump, and landscape and portrait agree except where
 | about | picture 3 | 19 | 0 | 3 | 15 | hides its two reference pictures `p0`/`p1` and clears every field it shows |
 | alarm | solid | 92 | 63 | 17 | 9 | |
 | blank | solid | 3 | 1 | 0 | 0 | the page background only — `BlankPage` sends no render of its own |
+| camera | solid | 61 | 37 | 8 | 12 | |
 | climate | solid | 114 | 70 | 22 | 15 | |
 | clock | picture 1 | 28 | 0 | 7 | 11 | background picture on the page and 5 widgets |
 | clocktwo | picture 1 | 13 | 0 | 1 | 1 | background picture loop over widgets 2..116, plus `tNotif.picc` |
 | cover | solid | 43 | 28 | 5 | 6 | |
+| fan | solid | 43 | 28 | 5 | 6 | |
 | grid | solid | 127 | 71 | 31 | 17 | |
+| info | solid | 61 | 37 | 8 | 12 | |
 | light | solid | 55 | 34 | 10 | 6 | |
 | media | solid | 108 | 64 | 23 | 14 | |
 | notify | solid | 49 | 29 | 6 | 10 | |
@@ -130,7 +133,7 @@ are the landscape dump, and landscape and portrait agree except where
 
 Four patterns are worth knowing by name:
 
-- **Theme paste** — the generated `=thm…` lines on the 14 solid pages, always
+- **Theme paste** — the generated `=thm…` lines on the 17 solid pages, always
   ending the block under the comment
   `// theme colours: gen_virtual_layout.py --theme-code`. Never hand-edit them:
   `python -m scripts.hmi_layout.gen_virtual_layout --theme-code <page>` writes
@@ -184,7 +187,7 @@ the only one set to *on press* rather than *on press and release*.
 |---|---|---|---|---|---|
 | grid | `pGrid` | press | `vis pGrid,0` | hides the editor-only design grid | — (`Preinitialize` does it too; this is the belt-and-braces copy) |
 | grid | `g1Overlay`…`g6Overlay` | press, release | `click g<N>Btn,1/0`, the same value into `g<N>Icon/Name/Power.bco` | the tile lights up under the finger | the hotspot's id is the tile's tap (`haui/page/grid.py`) |
-| media | `m1Overlay`…`m3Overlay` | press, release | `click m<N>Btn,1/0` into `m<N>Icon/Name.bco` | the same feedback for the three media source tiles | `haui/page/media.py` |
+| media | `m1Overlay`, `m2Overlay` | press, release | `click m<N>Btn,1/0` into `m<N>Icon.bco` | the same feedback for the favorites and group shortcuts | `haui/page/media.py` |
 | settings | `hBrght`, `hBrghtDim` | press, release | `click tBrghtPct,0` / `click tBrghtDimPct,0` | asks the matching label to recompute itself | the hub repeats the same `click` after it writes a value (`haui/page/settings.py`) |
 | settings | `tBrghtPct`, `tBrghtDimPct` | release | `covx <slider>.val,<label>.txt,0,0` then `+="%"` | the percentage follows the thumb without a hub round trip | the hub writes the slider value and the label's colour, never its text |
 

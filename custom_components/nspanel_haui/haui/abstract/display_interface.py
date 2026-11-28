@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
@@ -16,6 +17,9 @@ _LOGGER = logging.getLogger(__name__)
 class DisplayTransport(Protocol):
     def send(self, command: str, value: str | list[str]) -> None:
         """Send a raw Nextion command string via the underlying transport."""
+
+    def draw_runs(self, runs: list[str], on_done: Callable[[bool], None] | None) -> bool:
+        """Stream a program, reporting when the display has taken its last slice."""
 
 
 class ESPHomeTransport:
@@ -34,6 +38,9 @@ class ESPHomeTransport:
             return
         _LOGGER.debug("ESPHomeTransport.send: %s", command)
         self.app.controller["esphome"].send_cmd(command, value)
+
+    def draw_runs(self, runs: list[str], on_done: Callable[[bool], None] | None) -> bool:
+        return self.app.controller["esphome"].draw_stream_frame(runs, on_done=on_done)
 
 
 @dataclass
@@ -87,11 +94,11 @@ class DisplayInterface:
                 )
                 raise
 
-    def draw_runs(self, runs: list[str]) -> None:
+    def draw_runs(self, runs: list[str], on_done: Callable[[bool], None] | None = None) -> bool:
         """Paint an image: a program of ``fill`` instructions in one call.
 
         The runs go to the firmware's ``draw_runs`` action, which paces them out
         one command per component phase; a batch of ``send_cmds`` would be
         dropped by the transport's chunk size long before a full image fits.
         """
-        self.transport.send(ESPCommand.DRAW_RUNS, runs)
+        return self.transport.draw_runs(runs, on_done)

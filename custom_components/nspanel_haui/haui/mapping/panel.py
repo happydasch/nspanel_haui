@@ -11,6 +11,7 @@ from ..page.clock import ClockPage
 from ..page.clocktwo import ClockTwoPage
 from ..page.cover import CoverPage
 from ..page.grid import GridPage
+from ..page.info import InfoPage
 from ..page.light import LightPage
 from ..page.media import MediaPage
 from ..page.notify import NotifyPage
@@ -39,6 +40,7 @@ _page_classes: list[type[HAUIPage]] = [
     ClockTwoPage,
     CoverPage,
     GridPage,
+    InfoPage,
     LightPage,
     MediaPage,
     NotifyPage,

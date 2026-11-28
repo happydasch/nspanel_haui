@@ -224,7 +224,7 @@ The editor follows your Home Assistant theme. Each screen below is shown in the 
 <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/panels.png" alt="Choose a panel type, add entities, swipe sideways between panels, tap for full controls" width="100%">
 
 A panel is one screen on the display. Add as many as you like and swipe between them. There are
-13 panel types and a set of built-in popups. Select one to see what it shows and how to set it up.
+15 panel types and a set of built-in popups. Select one to see what it shows and how to set it up.
 
 <table>
   <tr>

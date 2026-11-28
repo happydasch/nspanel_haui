@@ -28,6 +28,7 @@ The numbers live in the layout specs — `scripts/hmi_layout/landscape_layout.py
 Touch sizes follow the same grid: header buttons are 50 × 50 px, a grid tile 140 × 123 px with its 48 × 48 px power button, a row 51 px high, and a six-across button row is 50 px tall at x 12, 87, 162, 237, 313, 388.
 
 - Keep interactive content left of x 450 in landscape. Touches in the hidden band are valid, but nothing is visible there.
+- The Media sleeve is full bleed below the header: 250 × 250 px at the left in landscape, 250 × 250 px across the top in portrait. Only the source touch belongs inside that rectangle; cover fills must never paint over a shortcut, track label or playback control.
 - Picture-only pages (Clock, Clock Two, Weather, System) use the whole height and set `USE_SYSTEM_COLORS = False`.
 - Alignment is compiled per widget. The layout spec writes geometry, the slider cursor (`wid`, `hig`, `pco`) and `sendkey`; `scripts/hmi_layout/theme.py` writes the theme colours. Set alignment and every other attribute in the Nextion Editor, in both projects ([the HMI↔Python contract](nextion-editor.md#the-hmipython-contract)).
 

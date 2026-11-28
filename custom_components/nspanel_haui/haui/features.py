@@ -4,6 +4,7 @@ class MediaPlayerFeatures:
     PREVIOUS_TRACK = 16  # (0x0010)
     NEXT_TRACK = 32  # (0x0020)
     TURN_ON = 128  # (0x0080)
+    VOLUME_STEP = 1024  # (0x0400)
     SELECT_SOURCE = 2048  # (0x0800)
     PLAY = 16384  # (0x4000)
     SHUFFLE_SET = 32768  # (0x8000)

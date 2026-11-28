@@ -40,16 +40,11 @@ THEME_ATTRS: Attrs = {
             "tIcon",
             "tMTitle",
             "tMInterpret",
-            "bShuffle",
             "bPrev",
             "bPlay",
             "bNext",
-            "bRepeat",
-            "bVolDown",
-            "bVolUp",
-            *[f"m{n}{part}" for n in range(1, 4) for part in ("Btn", "Icon", "Name")],
+            *[f"m{n}{part}" for n in range(1, 3) for part in ("Btn", "Icon")],
         ),
-        "bPower": _FLAT,
     },
     "settings": _on_page(
         "settings", "tBrghtTitle", "tBrghtIco", "tBrghtPct", "tBrghtDimIco", "tBrghtDimPct"

@@ -380,21 +380,22 @@ class NSPanelHAUI(HAAdapter):
 
         repaint_page_stream(self, for_viewer=True)
 
-    # media cover art
+    # pictures
 
-    def request_media_cover(
+    def request_picture(
         self,
         url: str,
         rect: Rect,
         on_done: Callable[[list[str], BaseException | None], None],
     ) -> None:
-        """Fetch a media player's cover art and plan the program that paints it (worker).
+        """Fetch a picture and plan the program that paints it into ``rect`` (worker).
 
-        The page owns the picture it shows and the rectangle it goes in - its own
-        icon widget - and gets the runs back through ``on_done`` on this worker, so
-        the cover is painted in order with the rest of the page. A result that
-        arrives after another track, or another panel, took its place is the page's
-        to drop, which it knows by the token it keeps.
+        The page owns the picture it shows and the rectangle it goes in - a media
+        player's cover art in its icon, an info page's picture in its text area -
+        and gets the runs back through ``on_done`` on this worker, so the picture
+        is painted in order with the rest of the page. A result that arrives after
+        another picture, another panel or a closed page took its place is the
+        page's to drop, which it knows by the token it keeps.
         """
         from .media_cover import request_cover
 

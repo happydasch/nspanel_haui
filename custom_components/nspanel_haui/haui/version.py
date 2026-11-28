@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from enum import Enum
 from functools import lru_cache
 from pathlib import Path
 
@@ -70,9 +71,32 @@ def firmware_supports_draw_runs(version: str | None) -> bool:
     Empty or unparseable means unknown, which is refused: an older build cannot
     paint, and the user needs the firmware upgrade message instead of a no-op.
     """
+    parsed = _parse_version(version)
+    return parsed is not None and parsed >= Version(DRAW_RUNS_FIRMWARE_VERSION)
+
+
+def _parse_version(version: str | None) -> Version | None:
     if not isinstance(version, str) or not version:
-        return False
+        return None
     try:
-        return Version(version) >= Version(DRAW_RUNS_FIRMWARE_VERSION)
+        return Version(version)
     except InvalidVersion:
-        return False
+        return None
+
+
+class MediaLayout(Enum):
+    SMALL_ICON = "small_icon"
+    LARGE_ICON = "large_icon"
+    SLEEVE = "sleeve"
+
+    @classmethod
+    def from_tft(cls, version: str | None) -> MediaLayout | None:
+        """Which icon can safely be overpainted; unknown TFTs keep the widget."""
+        parsed = _parse_version(version)
+        if parsed is None:
+            return None
+        if parsed >= Version("1.1.4"):
+            return cls.SLEEVE
+        if parsed >= Version("1.1.3"):
+            return cls.LARGE_ICON
+        return cls.SMALL_ICON

@@ -1676,7 +1676,7 @@ def test_every_add_panel_preview_renders_with_sample_data(session, env):
         "cover": "Blind",
         "grid": "Lamp",
         "light": "Lamp",
-        "media": "Morning Coffee",
+        "media": "Lo-Fi Beats",  # The sleeve scrolls its track title a window at a time.
         "row": "Lamp",
         "vacuum": "Robot Vacuum",
     }

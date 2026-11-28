@@ -42,8 +42,11 @@ OVERRIDES: dict[str, dict] = {
     "cool_glow": {"dim": 0.0},
     "warm_glow": {"dim": 0.0},
     "dusk": {"dim": 0.0},
-    # more mountain, less empty sky
-    "winter": {"focus": (0.5, 0.56)},
+    # The seasonal scenes need less dimming for their illustrations to read clearly.
+    "spring": {"dim": 0.4},
+    "summer": {"dim": 0.4},
+    "autumn": {"dim": 0.4},
+    "winter": {"focus": (0.5, 0.56), "dim": 0.4},
 }
 
 

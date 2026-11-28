@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from custom_components.nspanel_haui.haui.mapping.color import Theme
+from custom_components.nspanel_haui.haui.version import MediaLayout
 
 
 class Entity:
@@ -52,6 +53,12 @@ class Controller:
     def send_cmd(self, command: str, value: str | list[str], force: bool = False) -> None:
         self.cmds.extend(value if isinstance(value, list) else [value])
 
+    def draw_stream_frame(self, runs, *, on_done=None):
+        self.cmds.extend(runs)
+        if on_done:
+            on_done(True)
+        return True
+
     def has_notifications(self) -> bool:
         return False
 
@@ -76,6 +83,10 @@ class Device:
 
     def get_locale(self) -> str:
         return "en_US"
+
+    @property
+    def media_layout(self) -> MediaLayout | None:
+        return MediaLayout.from_tft(self.device_info.get("tft_version"))
 
 
 class DeviceConfig:
@@ -182,10 +193,10 @@ class PageApp:
         """Record an area another program painted: its owner has to repaint it."""
         self.painted_rects.append(rect)
 
-    def request_media_cover(self, url: str, rect: Any, on_done: Any) -> None:
-        """Record a cover the page asked for; a test answers it with ``cover()``."""
+    def request_picture(self, url: str, rect: Any, on_done: Any) -> None:
+        """Record a picture the page asked for; a test answers it with ``cover()``."""
         self.cover_requests.append({"url": url, "rect": rect, "on_done": on_done})
 
     def cover(self, runs: list[str] | None, error: BaseException | None = None) -> None:
-        """Answer the last cover request, the way the hub answers it on the worker."""
+        """Answer the last picture request, the way the hub answers it on the worker."""
         self.cover_requests[-1]["on_done"](runs, error)

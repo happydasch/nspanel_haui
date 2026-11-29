@@ -32,7 +32,22 @@ BACKGROUND_VARIANTS = {
     "cat": "dark",
 }
 
+#: The tone of each contrast variant's own picture, in the display's RGB565.
+#:
+#: A Nextion button cannot be transparent and takes no crop-picture fill, so a widget
+#: that has to sit *on* a page background picture - the clock page's row of shortcuts -
+#: has to carry the picture's own colour instead of a card's, or it draws a tile on the
+#: picture. ``dark`` and ``light`` are the two flat pictures, so their tone is exact; a
+#: gradient picture keeps the tone of its variant, which is what both HMIs compile for
+#: that row (6339), so the editor, the preview and the device agree.
+BACKGROUND_FILLS = {"dark": 6339, "light": 63422}
+
 
 def background_variant(background: str) -> str:
     """Return the contrast palette paired with a static page background."""
     return BACKGROUND_VARIANTS[background]
+
+
+def background_fill(variant: str) -> int:
+    """Return the fill of the page background picture with this contrast variant."""
+    return BACKGROUND_FILLS[variant]

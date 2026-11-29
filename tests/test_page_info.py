@@ -15,12 +15,14 @@ from custom_components.nspanel_haui.haui.mapping.icons import ICO_NEXT_PAGE
 from custom_components.nspanel_haui.haui.page.info import (
     _NEXT_PAGE,
     _TEXT_BOXES,
+    DEFAULT_PAGES,
     PICTURE_RECT,
     InfoPage,
     PageContent,
     parse_pages,
     picture_label,
 )
+from custom_components.nspanel_haui.haui.utils.icon import get_icon, parse_text_icons
 from custom_components.nspanel_haui.haui.utils.image_program import Rect
 from custom_components.nspanel_haui.haui.utils.text import fit_text
 from custom_components.nspanel_haui.haui.version import DRAW_RUNS_FIRMWARE_VERSION
@@ -365,6 +367,43 @@ def test_no_content_says_so():
 
     assert 'tText.txt="Nothing to show"' in _commands(app)
     assert 'tTitle.txt="Info"' in _commands(app)
+
+
+def test_a_panel_with_no_pages_yet_shows_the_demo():
+    """A panel the user has not written yet shows what a page can be."""
+    app, _page = _show(None)
+
+    assert 'tText.txt="Nothing to show"' not in _commands(app)
+    # the demo is more than one page, so the header offers the next one
+    assert f'bFncRSec.txt="{ICO_NEXT_PAGE}"' in _commands(app)
+
+
+def test_every_demo_page_fits_the_area_of_both_displays():
+    """The demo is read on the panel, so no page of it may be cut."""
+    for orientation, box in _TEXT_BOXES.items():
+        for page in parse_pages(DEFAULT_PAGES):
+            text, unknown = parse_text_icons(page.text)
+            assert not unknown, orientation
+            assert any(len(fit_text(text, font, box)) <= 1 for font in (3, 2, 1)), (
+                orientation,
+                page.text,
+            )
+
+
+def test_a_text_naming_an_icon_shows_that_icons_glyph():
+    app, _page = _show([{"type": "text", "text": "mdi:lightbulb Hall light"}])
+
+    assert _text_cmd(f"{get_icon('mdi:lightbulb')} Hall light") in _commands(app)
+
+
+def test_an_icon_name_no_icon_matches_stays_as_it_was_written():
+    log = MagicMock()
+    app, _page = _show([{"type": "text", "text": "mdi:no-such-icon here"}], log=log)
+
+    assert _text_cmd("mdi:no-such-icon here") in _commands(app)
+    assert any("mdi:no-such-icon" in call.args[0] for call in log.call_args_list), (
+        "a name nothing matches is said in the log, not drawn as an alert glyph"
+    )
 
 
 def test_the_title_is_the_panels_own_with_no_counter():

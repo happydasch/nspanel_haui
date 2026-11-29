@@ -1165,16 +1165,18 @@ async def test_show_image_draws_the_program_on_the_panel(
 
 
 @pytest.mark.asyncio
-async def test_show_image_queues_the_coarse_pass_before_the_full_one(
+async def test_show_image_queues_the_coarse_passes_before_the_full_one(
     mock_hass, mock_nav, mock_esphome_ctrl, monkeypatch
 ):
-    """Progressive painting in one queue, so the coarse pass is not cut short."""
+    """Progressive painting in one queue, so a coarse layer is not cut short."""
     from custom_components.nspanel_haui import services
-    from custom_components.nspanel_haui.haui.utils.image_program import PROGRESSIVE_RUNS
+    from custom_components.nspanel_haui.haui.utils.image_program import (
+        PROGRESSIVE_PASSES,
+    )
     from custom_components.nspanel_haui.services import _handle_show_image
 
-    # A picture with no flat area, so the coarse pass has to trade detail for
-    # runs and the two passes really are different grids.
+    # A picture with no flat area, so the coarse layers have to trade detail for
+    # runs and the passes really are different grids.
     checkerboard = _checkerboard_png()
 
     async def _fetch(*_args, **_kwargs):
@@ -1187,7 +1189,7 @@ async def test_show_image_queues_the_coarse_pass_before_the_full_one(
     await _handle_show_image(mock_hass, _image_call(progressive=True))
 
     # One draw, the coarse runs first: a second call would restart the panel's
-    # program and cut the coarse pass short instead of letting it finish.
+    # program and cut the first layer short instead of letting it finish.
     from custom_components.nspanel_haui.haui.utils.image_program import (
         Rect,
         image_plan,
@@ -1200,8 +1202,8 @@ async def test_show_image_queues_the_coarse_pass_before_the_full_one(
         progressive=True,
     )
     (sent,), _kwargs = mock_esphome_ctrl.draw_overlay.call_args
-    assert len(programs) == 2
-    assert 0 < len(programs[0]) <= PROGRESSIVE_RUNS
+    assert len(programs) > 1
+    assert 0 < len(programs[0]) <= PROGRESSIVE_PASSES[0][1]
     assert sent == [run for program in programs for run in program]
 
 

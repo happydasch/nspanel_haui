@@ -10,7 +10,7 @@ import random
 import pytest
 
 from custom_components.nspanel_haui.haui.utils.image_program import (
-    PROGRESSIVE_RUNS,
+    PROGRESSIVE_PASSES,
     Rect,
     image_plan,
 )
@@ -123,24 +123,32 @@ def test_a_cover_costs_at_most_its_run_budget(monkeypatch):
 
 
 def test_a_cover_appears_whole_before_it_sharpens(monkeypatch):
-    """A coarse pass first, so the sleeve shows the picture at once and then refines."""
+    """Coarse layers first, so the sleeve shows the picture at once and then refines.
+
+    Each pass opens with a clearing fill of the whole rectangle, so the passes are
+    where those fills are: the layers, then the picture over them. The middle one
+    is what a single coarse layer would miss - it is already recognisable, where
+    the first is a wash of big blocks.
+    """
     monkeypatch.setattr(media_cover, "_download", lambda url: _photo())
 
     boxes = _fills(_RECT, "http://radio.example/cover.png", _RECT)
 
     whole = (_RECT.x, _RECT.y, _RECT.w, _RECT.h)
-    # every pass opens by clearing its whole rectangle, so two of those are the
-    # coarse pass and the full program painted over it
-    assert [box for box in boxes if box == whole] == [whole, whole]
+    passes = [index for index, box in enumerate(boxes) if box == whole]
+
+    assert len(passes) == len(PROGRESSIVE_PASSES) + 1
+    assert passes == sorted(set(passes)), "each pass starts after the one before it"
+    assert passes[-1] < len(boxes), "the picture has blocks of its own after its clear"
 
 
 def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):
-    """Every picture path starts with a small pass, at its page's own rectangle.
+    """Every picture path starts with small passes, at its page's own rectangle.
 
     ``cover_runs`` is what draws both a media player's cover (``media.ICON_RECT``)
     and an info panel's picture (``info.PICTURE_RECT``), and the picture area is
     several times a sleeve: it takes seconds at the panel's fill rate, so the
-    coarse pass is the only thing on the display until it arrives. The two
+    coarse layers are the only thing on the display until it arrives. The two
     rectangles are read from the pages, so a page that moves its picture area is
     checked at the size it really draws.
     """
@@ -155,15 +163,15 @@ def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):
         )
         whole = (area.x, area.y, area.w, area.h)
         boxes = _fills(area, "http://radio.example/cover.png", area)
-        # Each pass opens by clearing its whole rectangle: the first is the coarse
-        # pass, the second the full program painted over it.
+        # Each pass opens by clearing its whole rectangle, so the clearing fills are
+        # where the passes begin: the coarse layers, then the picture over them.
         wide = [index for index, box in enumerate(boxes) if box == whole]
 
-        assert len(wide) == 2, (
-            f"{area}: {len(wide)} clearing fills, wanted a coarse and a full pass"
+        assert len(wide) == len(PROGRESSIVE_PASSES) + 1, (
+            f"{area}: {len(wide)} clearing fills, wanted a layer per step and the picture"
         )
-        assert 0 < wide[1] <= PROGRESSIVE_RUNS, f"{area}: the coarse pass is {wide[1]} runs"
-        assert wide[1] < len(boxes), f"{area}: nothing sharpens the coarse pass"
+        assert 0 < wide[1] <= PROGRESSIVE_PASSES[0][1], f"{area}: the first layer is big"
+        assert wide[-1] < len(boxes), f"{area}: nothing sharpens the coarse layers"
 
 
 @pytest.mark.parametrize("rect", _SLEEVES, ids=("landscape", "portrait"))

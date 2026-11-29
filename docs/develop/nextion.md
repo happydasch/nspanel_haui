@@ -241,28 +241,37 @@ that fits and then probes a bounded window below it
 a budget could land on a grid that was both coarser and dearer than one below it —
 at `quality: 200` the plan was cell 10 (190 runs) where cell 6 needed 157.
 
-Every pass starts with that fill, including the coarse pass of a progressive
-draw, so the full pass wipes the coarse one before its own blocks go down and
-nothing of the approximation survives. The coarse pass is not free, because both
-come out of the one `quality`: `PROGRESSIVE_RUNS` (60) can cost the finished
-picture detail (a full-page background at `quality: 300` is cell 9 with it and
-cell 8 without; a 96x96 picture at `quality: 600` is cell 3 against cell 1), and
-when what is left cannot beat the coarse grid the pass is **dropped** and the
-whole budget spent at once — otherwise `quality: 90` drew a photo at cell 18
-where one pass reaches cell 14, with 40 of the 90 runs unspent.
-`progressive: false` is therefore the plan to reach for when measuring a panel's
-draw rate (below), not only a shortcut. The preview replays exactly these runs:
-the editor's Nextion simulator and the dashboard card paint the hub's program,
-and `scripts/image_program/gen_image_preview.py` replays it offline in the
-display's own 65 536 colours, so a tile there is what the panel shows.
+Every pass starts with that fill, including the coarse layers of a progressive
+draw, so each pass wipes the one before it before its own blocks go down and
+nothing of the approximation survives. The layers are a ladder rather than one
+wash (`PROGRESSIVE_PASSES`): 32-pixel blocks first, then 8, and the picture over
+them. A layer is drawn at its own step or **coarser** (`_compile(min_cell=…)`), so
+the steps are visible blocks whatever the picture is — before that, the whole
+ladder was one 60-run pass, which on a 170 px sleeve is cell 25, i.e. a wash of
+background that the picture then replaced in one jump — and each layer is
+strictly coarser than the pass after it, so the rectangle never sharpens only to
+blur again.
+
+The layers cost the picture nothing, which they did before: `_progressive_plan()`
+plans the picture first and keeps that grid, and the layers may only spend the
+runs that plan left over (a sleeve's photograph leaves 1 600 of its 8 000). A
+`quality` with no spare run is therefore drawn in one pass, where the old
+60-run preview could cost a cell step (a full-page background at `quality: 300`
+was cell 9 with it and cell 8 without) — `progressive` decides whether something
+appears at once, never how good the picture gets. `progressive: false` is
+therefore still the plan to reach for when measuring a panel's draw rate (below),
+not only a shortcut. The preview replays exactly these runs: the editor's Nextion
+simulator and the dashboard card paint the hub's program, and
+`scripts/image_program/gen_image_preview.py` replays it offline in the display's
+own 65 536 colours, so a tile there is what the panel shows.
 
 **Every picture the hub draws into a page is planned this way**, because a full
 paint of a page-sized rectangle takes seconds: `show_image` (`progressive`, on by
 default), a media player's cover and an info panel's picture (`cover_runs`, always
 `progressive=True`), and a camera's first frames (`DeltaPlanner`'s startup layers,
-`_STARTUP_PASSES`). A new picture path that skips the coarse pass leaves the
-display empty for the whole paint, so plan it progressively unless the picture is
-a few hundred runs at most.
+`_STARTUP_PASSES`, the same ladder its own way). A new picture path that skips the
+coarse layers leaves the display empty for the whole paint, so plan it
+progressively unless the picture is a few hundred runs at most.
 
 ### A panel that drops runs
 

@@ -1568,6 +1568,7 @@
     "light/turn_on": "light/turn_on",
     "longest {time}": "längster {time}",
     "mdi:home": "mdi:home",
+    "mdi:lightbulb in a text shows that icon.": "mdi:lightbulb in einem Text zeigt dieses Symbol.",
     "new state": "neuer Status",
     "no color": "keine Farbe",
     "no entity": "keine Entität",

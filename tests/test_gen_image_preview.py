@@ -92,7 +92,7 @@ def test_a_render_writes_the_reference_and_one_tile_per_pass(tmp_path):
         assert sheet.size == (width * 2 + 8, height)
 
 
-def test_a_progressive_render_draws_the_coarse_pass_first(tmp_path):
+def test_a_progressive_render_draws_the_coarse_layers_first(tmp_path):
     passes = _render(
         tmp_path,
         data=_detail_png(),
@@ -102,15 +102,18 @@ def test_a_progressive_render_draws_the_coarse_pass_first(tmp_path):
     )
 
     names = [name for name, _runs in passes]
-    assert names == ["coarse", "full"]
-    # The coarse pass is the cheaper program; the full one may not be smaller.
-    coarse, full = passes[0][1], passes[1][1]
-    assert 0 < len(coarse) <= 60
-    assert len(full) >= len(coarse)
+    assert names[:-1] == [f"layer {index + 1}" for index in range(len(names) - 1)]
+    assert names[-1] == "full"
+    # Each layer is a cheaper program than the picture: it is a coarser grid of the
+    # same rectangle, drawn so something is on the display before the picture is.
+    picture = passes[-1][1]
+    layers = [runs for _name, runs in passes[:-1]]
+    assert layers
+    assert all(0 < len(layer) < len(picture) for layer in layers)
     # Each pass starts with its own clearing fill of the whole rectangle, so the
-    # full pass paints over the coarse one and the tile never blanks out.
-    assert all(run.startswith("fill ") for run in [*coarse, *full])
-    assert coarse[0].split(",")[2:4] == full[0].split(",")[2:4]
+    # picture paints over the layers and the tile never blanks out.
+    assert all(run.startswith("fill ") for run in [*layers[0], *picture])
+    assert layers[0][0].split(",")[2:4] == picture[0].split(",")[2:4]
 
 
 def test_the_pass_tile_is_the_picture_the_panel_would_paint(tmp_path):

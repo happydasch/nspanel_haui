@@ -68,7 +68,7 @@ The one exception is `nextion/fonts/repair_body.zi` (h24) and `repair_title.zi` 
 
 ## Icons
 
-An icon is a single glyph character written into a text widget. `haui/utils/icon.py` resolves the name (`get_icon("mdi:lightbulb")`) and rewrites `mdi:` / `hass:` names inside a text template; `ICON_MAPPING` and the per-domain mappings in `haui/mapping/icon_mapping.py` pick the default icon of an entity or item type; `haui/mapping/icons.py` holds the `ICO_*` constants pages use.
+An icon is a single glyph character written into a text widget. `haui/utils/icon.py` resolves the name (`get_icon("mdi:lightbulb")`) and rewrites `mdi:` / `hass:` names inside a text template; a free text someone wrote (an info panel's page) goes through `parse_text_icons` instead, which leaves a name no glyph matches as it was written and returns it, so the page logs the typo rather than drawing an alert glyph; `ICON_MAPPING` and the per-domain mappings in `haui/mapping/icon_mapping.py` pick the default icon of an entity or item type; `haui/mapping/icons.py` holds the `ICO_*` constants pages use.
 
 | Concern | Rule |
 |---------|------|
@@ -124,6 +124,10 @@ The default dark palette (`COLORS` in `haui/mapping/color.py`; role keys in pare
 | `entity_off` | entity is off | `#44739e` / [68, 115, 158] | 17299 |
 
 Both TFTs compile every solid widget on a content page with `background`, and only the header bar keeps `header_background`. Text-bearing widgets (tiles, row names and icons, select and notify buttons, keypad keys) use `background`, never `component_background`, so they stay flat on the page; `component_background` compiles at [49, 49, 49] and the hub repaints it when it shows the control.
+
+Icon buttons sit flat on whatever is behind them — the header's in the bar's `header_background`, the item rows' shortcuts on the info, camera and vacuum pages in `background` — and only their pressed state lifts, in `component_pressed`. A tile behind an icon reads as a switch, and a shortcut is not one: an item's state is the icon's colour. `component_background` is only the card a page draws *behind* something it paints: the media sleeve, a slider's rail, a progress bar's empty part.
+
+A picture page has no page colour to sit on and no transparent fill either, so its row of shortcuts takes the tone of the picture itself: `BACKGROUND_FILLS` in `haui/mapping/background.py` pairs each contrast variant with its picture's RGB565 fill (`dark` 6339, `light` 63422), which is exactly what both HMIs compile into the clock page's `bEntity` buttons. The editor, the preview and the panel therefore agree, and the row only changes when the *Background* choice does — a gradient picture keeps its variant's tone.
 
 ### Backgrounds and contrast
 

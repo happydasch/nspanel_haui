@@ -202,17 +202,18 @@ def _info() -> dict[str, Rect]:
     # The info page carries the largest text area of any page, above a block of six
     # buttons that show the panel's shortcuts.
     layout = _header()
-    layout["tText"] = (12, 55, 296, 293)
+    layout["tText"] = (12, 55, 296, 290)
     _entity_rows(layout, (360, 420))
     return layout
 
 
 def _camera() -> dict[str, Rect]:
     # The dedicated camera page lays its picture area out the same way the info page
-    # does, a little shorter so the area stays square-ish: ``CameraPage`` paints
-    # ``tView`` as its picture (``PICTURE_RECT`` in ``haui/page/camera.py``).
+    # does, its own width and height taken from that page's text area so a picture
+    # fills the page: ``CameraPage`` paints ``tView`` as its picture
+    # (``PICTURE_RECT`` in ``haui/page/camera.py``).
     layout = _header()
-    layout["tView"] = (12, 55, 290, 290)
+    layout["tView"] = (12, 55, 296, 290)
     _entity_rows(layout, (360, 420))
     return layout
 

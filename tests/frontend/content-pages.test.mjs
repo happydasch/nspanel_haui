@@ -82,6 +82,29 @@ test('opening a saved panel shows its pages and stores the entries the editor ed
   ]);
 });
 
+test('a panel with no pages yet starts on the ones its type declares', () => {
+  const editor = host({});
+  const demo = [
+    { type: 'text', text: 'Your own page of text.' },
+    { type: 'image', image: '/local/hallway.jpg' },
+  ];
+
+  render(renderContentPagesField(editor, { ...OPTION, default: demo }, undefined));
+
+  assert.deepEqual(editor._editingPanel.data.pages, demo);
+});
+
+test('a panel that saved no pages keeps the empty field it was given', () => {
+  const editor = host({ pages: [] });
+
+  const root = render(
+    renderContentPagesField(editor, { ...OPTION, default: [{ type: 'text', text: 'demo' }] }, []),
+  );
+
+  assert.deepEqual(editor._editingPanel.data.pages, []);
+  assert.match(root.textContent, /No pages yet/);
+});
+
 test('each page shows its own heading and field', () => {
   const editor = host({
     pages: [

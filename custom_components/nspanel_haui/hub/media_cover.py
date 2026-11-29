@@ -4,7 +4,7 @@ A Nextion has no image buffer, so a cover is the same kind of picture
 ``show_image`` sends: one ``fill`` per block of the picture
 (``haui/utils/image_program.py``). A cover is drawn once per picture instead of
 every frame, so it spends the wire on detail rather than on speed
-(``COVER_RUN_BUDGET``) - and in a coarse pass first, so the sleeve shows the
+(``COVER_RUN_BUDGET``) - and in coarse layers first, so the sleeve shows the
 picture at once and then sharpens (``image_plan(..., progressive=True)``).
 
 Two rules shape this module:
@@ -49,8 +49,9 @@ COVER_MAX_BYTES: Final = 4 * 1024 * 1024
 #: on a sleeve), which reads as a mosaic. The last step to cell 1 costs 6 200-
 #: 8 000 runs on a sleeve and 5 965-6 153 on the larger info area, so 8 000 is
 #: what buys it; the worst case is then about 12 s at a panel's measured 657
-#: fills/s, while the coarse pass in front of it shows the picture in ~0.1 s and a
-#: new track replaces a pass in flight instead of queueing behind this one.
+#: fills/s, while the coarse layers in front of it put the picture on the sleeve
+#: within half a second and a new track replaces a pass in flight instead of
+#: queueing behind this one.
 COVER_RUN_BUDGET: Final = 8000
 #: Per-channel delta that still merges into one run, coarser than the module
 #: default (``image_program.COLOUR_TOLERANCE``) because a cover is small art seen
@@ -119,11 +120,12 @@ def cover_runs(
 ) -> list[str]:
     """The run program that paints the cover at ``url`` into ``rect`` (blocking).
 
-    The picture is planned **progressively**: a coarse pass first, then the full
-    program over it, so a picture that takes a moment to cross the link shows
-    something at once instead of leaving its area empty. Both passes come out of
-    the one budget, and a picture whose coarse pass is already its finest grid is
-    sent once (``image_plan``).
+    The picture is planned **progressively**: coarse layers first - big blocks,
+    then finer ones - with the full program over them, so a picture that takes a
+    moment to cross the link shows something at once instead of leaving its area
+    empty. The layers come out of the runs the picture's own plan leaves over, so
+    they cost it no detail, and a picture already at its finest grid is sent once
+    (``image_plan``).
 
     Args:
         url: The full address of the picture.
@@ -135,7 +137,7 @@ def cover_runs(
 
     Returns:
         The ``fill`` instructions, in the order they are painted: the coarse
-        pass's runs, then the full program's.
+        layers' runs, then the picture's.
 
     Raises:
         MediaCoverError: When the picture cannot be downloaded, is too large, or

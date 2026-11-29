@@ -758,12 +758,13 @@ async def _read_image(hass: HomeAssistant, call: ServiceCall) -> bytes:
 
 
 def _draw_programs(app: NSPanelHAUI, dev_name: str, programs: list[list[str]], rect: Rect) -> None:
-    """Send an image to the panel as one queue of runs, coarse pass first.
+    """Send an image to the panel as one queue of runs, coarse layers first.
 
     The passes are flattened rather than sent one after the other: the panel
-    restarts its draw on every call, so a second call would cut the coarse pass
-    short instead of letting it finish, and the full pass already paints over it.
-    The hub slices the queue itself (``draw_wire.program_slices``).
+    restarts its draw on every call, so a second call would cut the layers short
+    instead of letting them finish, and each pass already paints over the one
+    before it (``image_program.PROGRESSIVE_PASSES``). The hub slices the queue
+    itself (``draw_wire.program_slices``).
 
     Runs on the app's worker: the display path records the program for the page
     replay, which is worker-owned state.

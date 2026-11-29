@@ -154,13 +154,14 @@ def render_preview(
         data: The encoded image.
         rect: Where the call would paint it.
         budget: The service's ``quality`` option.
-        progressive: Whether the call draws the coarse pass too.
+        progressive: Whether the call draws the coarse layers too.
         portrait: Draw on the portrait display.
         scale: Integer zoom of the saved tiles, so a 1 px cell is visible.
         out: Where to write the sheet.
 
     Returns:
-        ``[(pass name, runs)]``, coarse first when ``progressive`` is set.
+        ``[(pass name, runs)]``, the coarse layers first and the picture last when
+        ``progressive`` is set.
 
     Raises:
         ImageProgramError: When the rectangle does not fit the display (the
@@ -178,13 +179,13 @@ def render_preview(
     elapsed_ms = (time.perf_counter() - started) * 1000
 
     passes = [
-        ("coarse" if progressive and index == 0 else "full", runs)
+        ("full" if index == len(programs) - 1 else f"layer {index + 1}", runs)
         for index, runs in enumerate(programs)
     ]
     for name, runs in passes:
         slices = program_slices(runs)
         print(
-            f"{name:6} {len(runs):4} runs  {program_length(runs):6} chars  "
+            f"{name:7} {len(runs):4} runs  {program_length(runs):6} chars  "
             f"~{len(runs) * COMMAND_SPACING_MS} ms planned, "
             f"{len(slices)} slice(s)" + (f"  drawn in {cell} px blocks" if name == "full" else "")
         )
@@ -194,7 +195,7 @@ def render_preview(
                     f"       a slice is over the {DRAW_SLICE_CHARS}-character slice the "
                     "panel stages"
                 )
-    # The coarse pass is coarse on purpose; only the final image is judged.
+    # The coarse layers are coarse on purpose; only the picture is judged.
     if cell > MAX_RECOMMENDED_CELL_PX:
         print(
             f"       a mosaic at {cell} px per block: draw it smaller, or use a picture "
@@ -241,7 +242,9 @@ def main(argv: list[str] | None = None) -> int:
         help=f"the service's quality option, at least {MIN_RUN_BUDGET} (default {RUN_BUDGET})",
     )
     parser.add_argument(
-        "--progressive", action="store_true", help="render the coarse pass the way the call does"
+        "--progressive",
+        action="store_true",
+        help="render the coarse layers the way the call does",
     )
     parser.add_argument("--portrait", action="store_true", help="320x480 instead of 480x320")
     parser.add_argument("--scale", type=int, default=2, help="zoom of the saved tiles (default 2)")

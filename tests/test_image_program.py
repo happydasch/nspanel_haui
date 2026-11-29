@@ -27,7 +27,7 @@ from custom_components.nspanel_haui.haui.utils.image_program import (
     MAX_RUN_BUDGET,
     MIN_RUN_BUDGET,
     PORTRAIT_SIZE,
-    PROGRESSIVE_RUNS,
+    PROGRESSIVE_PASSES,
     RUN_BUDGET,
     ImageProgramError,
     Rect,
@@ -119,6 +119,21 @@ def _canvas(
                 for px in range(x - rect.x, x - rect.x + w):
                     pixels[py][px] = rgb
     return pixels
+
+
+def _blocks(program: list[str], rect: Rect) -> list[tuple[int, int]]:
+    """The ``(w, h)`` of the blocks a pass paints, its clearing fill left out.
+
+    Every pass opens by filling the whole rectangle and the runs after that are
+    blocks of its grid, one cell or more each.
+    """
+    boxes = []
+    for run in program:
+        _keyword, geometry = run.split(" ")
+        _x, _y, w, h, _colour = (int(part) for part in geometry.split(","))
+        if (w, h) != (rect.w, rect.h):
+            boxes.append((w, h))
+    return boxes
 
 
 def test_a_picture_is_the_canvas_and_the_blocks_that_differ_from_it():
@@ -265,19 +280,41 @@ def test_a_real_difference_is_kept_as_two_runs():
 
 
 def test_the_progressive_pass_is_coarse_first_and_within_the_total_budget():
-    """Pass one appears in ~0.12 s; pass two refines the same rectangle."""
-    coarse, full = image_runs(_logo(), Rect(0, 0, 200, 150), progressive=True)
+    """Each layer appears in a fraction of a second; the picture then paints over it."""
+    rect = Rect(0, 0, 200, 150)
+    programs = image_runs(_logo(), rect, progressive=True)
+    picture = programs[-1]
 
-    assert 0 < len(coarse) <= PROGRESSIVE_RUNS
-    assert len(full) > len(coarse)
-    # ``quality`` is the whole draw: the coarse pass's runs come out of the
-    # full pass's share instead of being extra.
-    assert len(coarse) + len(full) <= RUN_BUDGET
-    # Both passes cover the rectangle on their own (each starts with its own
-    # clearing fill), so the full one paints over the coarse one and the picture
-    # never blinks out.
-    assert _painted(coarse, Rect(0, 0, 200, 150)) == _painted(full, Rect(0, 0, 200, 150))
-    assert all(run.startswith("fill ") for run in [*coarse, *full])
+    assert len(programs) > 1
+    # ``quality`` is the whole draw: the layers' runs come out of the picture's
+    # share instead of being extra.
+    assert sum(len(program) for program in programs) <= RUN_BUDGET
+    # Each pass covers the rectangle on its own (it starts with its own clearing
+    # fill), so the next one paints over it and the picture never blinks out.
+    assert all(_painted(program, rect) == _painted(picture, rect) for program in programs)
+    assert all(run.startswith("fill ") for run in [*programs[0], *picture])
+
+
+def test_a_second_coarse_pass_is_finer_than_the_first():
+    """One coarse layer is a wash of background; the ladder has to step down.
+
+    The layers are drawn at their own cell or coarser (``PROGRESSIVE_PASSES``), so
+    the blocks of each one are that big even where the budget would buy a finer
+    grid - a picture that arrives in 32-pixel blocks and then jumps straight to one
+    fill per pixel never shows anything but a colour wash in between. The rectangle
+    is a multiple of both cells, so every block is a whole number of them.
+    """
+    rect = Rect(0, 0, 160, 160)
+
+    programs = image_runs(_photo(160), rect, budget=MAX_RUN_BUDGET, progressive=True)
+
+    assert len(programs) == len(PROGRESSIVE_PASSES) + 1
+    for program, (cell, _runs) in zip(programs, PROGRESSIVE_PASSES, strict=False):
+        assert min(min(block) for block in _blocks(program, rect)) >= cell
+    # Finer blocks are more of them: every pass costs more runs than the one before.
+    counts = [len(program) for program in programs]
+    assert counts == sorted(counts)
+    assert len(set(counts)) == len(counts)
 
 
 def test_a_coarse_pass_already_at_the_finest_grid_is_the_only_pass():
@@ -307,13 +344,13 @@ def test_the_progressive_full_pass_repaints_every_block():
                 drawing.point((x, y), fill=(255, 255, 255))
     rect = Rect(0, 0, 32, 32)
 
-    coarse, full = image_runs(_png(image), rect, budget=MAX_RUN_BUDGET, progressive=True)
+    programs = image_runs(_png(image), rect, budget=MAX_RUN_BUDGET, progressive=True)
 
     expected = [
         [rgb565_to_rgb(WHITE) if (x + y) % 2 else rgb565_to_rgb(BLACK) for x in range(rect.w)]
         for y in range(rect.h)
     ]
-    assert _canvas([coarse, full], rect) == expected
+    assert _canvas(programs, rect) == expected
 
 
 def test_an_image_over_the_source_pixel_cap_is_refused(monkeypatch):
@@ -341,33 +378,14 @@ def test_progressive_off_returns_the_full_program_only():
     assert len(programs) == 1
 
 
-def test_a_budget_that_cannot_improve_on_the_coarse_pass_is_spent_on_one_pass():
-    """``progressive`` may not cost detail: a small ``quality`` still buys the finest grid.
+def test_a_preview_never_costs_the_picture_detail():
+    """``progressive`` buys the layers out of the runs the picture does not need.
 
-    The coarse pass is a preview and comes out of the same budget, so a low
-    ``quality`` can leave nothing to sharpen it with. The coarse pass is then not a
-    preview but the picture - a coarser one, drawn with fewer runs than the same
-    ``quality`` in a single pass (a measured photo at ``quality: 90`` came out
-    cell 18 with 40 of its 90 runs unspent, against cell 14 in one pass) - so the
-    budget is spent at once instead.
-    """
-    rect = Rect(0, 0, 120, 120)
-
-    programs, cell = image_plan(_photo(120), rect, budget=90, progressive=True)
-    (plain,), plain_cell = image_plan(_photo(120), rect, budget=90, progressive=False)
-
-    assert programs == [plain]
-    assert cell == plain_cell
-
-
-def test_a_single_pass_from_a_progressive_plan_is_the_plan_without_it():
-    """Whenever ``progressive`` sends one pass, that pass is the non-progressive plan.
-
-    Two ways to get here - the budget is at its floor, or the whole of it cannot
-    improve on the coarse grid - and either way a preview may not buy a coarser
-    picture with fewer runs than the same ``quality`` in one pass. Where both
-    passes fit, the coarse one costs a cell step (the documented price) and the
-    two together still stay inside the budget.
+    A preview is worth seeing, never worth a coarser picture: the plan keeps the
+    grid the same ``quality`` buys in one pass, and the layers in front of it may
+    only spend what that plan left over - so at ``quality: 300`` a full-page
+    background is cell 8 with the layers and without them, and a budget with no
+    spare run is drawn in one pass.
     """
     rect = Rect(0, 0, 120, 120)
     photo = _photo(120)
@@ -377,9 +395,8 @@ def test_a_single_pass_from_a_progressive_plan_is_the_plan_without_it():
         (plain,), plain_cell = image_plan(photo, rect, budget=budget, progressive=False)
 
         assert sum(len(program) for program in programs) <= budget
-        if len(programs) == 1:
-            assert programs == [plain]
-            assert cell == plain_cell
+        assert programs[-1] == plain
+        assert cell == plain_cell
 
 
 @pytest.mark.parametrize(
@@ -555,7 +572,7 @@ def test_the_tolerance_the_caller_gives_is_the_one_applied():
 
 def test_the_plan_reports_the_cell_the_image_is_drawn_in():
     """The service warns from this figure instead of promising a photograph."""
-    (_coarse, _full), cell = image_plan(
+    (*_layers, _picture), cell = image_plan(
         _photo(), Rect(0, 0, 480, 320), budget=RUN_BUDGET, progressive=True
     )
     (_only,), fine = image_plan(_photo(), Rect(0, 0, 100, 100), budget=RUN_BUDGET)

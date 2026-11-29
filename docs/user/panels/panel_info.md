@@ -21,11 +21,12 @@ idle panel of a device.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| **Pages** | | One page per entry: a text, or a picture from an address or a file. |
+| **Pages** | Two demo pages | One page per entry: a text, or a picture from an address or a file. |
 | **Shortcuts** | | Up to six entities shown as buttons under the text area. Tap one to switch it, or to open its panel. |
 
 Every entry under **Pages** is one page of the panel, and the panel shows one at a
-time.
+time. A panel you have not written yet starts on two demo pages — a text, and the page
+that explains the next-page button — which you replace with your own.
 
 A **text** page holds as many lines as you like, and they stay together:
 
@@ -33,6 +34,19 @@ A **text** page holds as many lines as you like, and they stay together:
 Quiet hours after 22:00.
 Bins go out on Tuesday evening.
 ```
+
+A text also draws **icons**: write an icon's name the way Home Assistant writes it, and
+the panel shows the icon in its place.
+
+```text
+mdi:lightbulb The hall light is on a timer.
+mdi:weather-sunset Set the bins out before dusk.
+```
+
+Any of the [icons the display carries](../icons.md) works — those are the names the
+cheatsheet lists — and an icon is measured like the square it is, so the text around it
+still fits. A name the display has no glyph for stays as you wrote it and is mentioned
+in the log, so a typo shows up as `mdi:lightbulb-offf` rather than as a strange picture.
 
 A **picture** page holds an address, or a file you pick in the editor:
 
@@ -60,13 +74,15 @@ the page is shown, so a page you leave and return to is drawn again.
   page's text, so a short page stays large beside a long one. A text longer than the
   area at the smallest font is cut after the first screen and says so in the log — give
   the rest its own page.
-- **A picture arrives in two passes.** A coarse version of it is drawn first —
-  the picture as big blocks, in the first slice of the draw — and the sharp one
-  is painted over it, so the area shows something within a fraction of a second
-  instead of staying empty for the two to nine seconds the finished picture
-  takes over the display link. Nothing of the coarse version survives; it is
-  covered block for block. A media player's cover art is drawn the same way,
-  and a camera's first snapshot in three such layers.
+- **A picture arrives in three passes.** A coarse version of it is drawn first —
+  the picture as big blocks, in the first slice of the draw — then finer blocks,
+  and the sharp one is painted over both, so the area shows something within a
+  fraction of a second instead of staying empty for the two to nine seconds the
+  finished picture takes over the display link. Nothing of the coarse versions
+  survives; each is covered block for block, and they cost the picture nothing
+  because they only use rectangles its own plan leaves over. A media player's
+  cover art is drawn the same way, and a camera's first snapshot in the same
+  kind of layers.
 - **A picture names itself until it is there.** Fetching takes a moment, and the
   display then paints the picture over that name. A picture that cannot be loaded or
   fetched leaves its name up and logs a warning, so the page never lies about what it

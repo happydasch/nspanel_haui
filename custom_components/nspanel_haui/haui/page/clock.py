@@ -8,6 +8,7 @@ from ..abstract.haui_item import HAUIItem
 from ..abstract.haui_page import HAUIPage
 from ..abstract.haui_panel import HAUIPanel
 from ..abstract.mixins.cycle_cards_mixin import CARD_OPTIONS, Card, CardBox, CycleCardsMixin
+from ..mapping.background import background_fill
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_MESSAGE
 from ..utils.icon import parse_icon
@@ -197,10 +198,12 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         # notification (shares t_main_icon with the weather icon)
         self._show_notifications = self.option(panel, "show_notifications")
         # Pre-register the item buttons so config_panel wires their callbacks;
-        # update_items() sets their state and repaints the light-page background.
+        # update_items() sets their state. The page's ground is a picture, so the
+        # buttons take that picture's own tone instead of a card's: a card would
+        # read as a switch, and a picture has no transparent fill to fall back on.
         for i in range(self.NUM_ENTITIES):
             component = getattr(self.COMPONENTS, f"btn_entity_{i + 1}")
-            self.set_component_back_color(component, self.get_color("component_background"))
+            self.set_component_back_color(component, background_fill(self._background_variant))
             self.set_component_back_color_pressed(component, self.get_color("component_pressed"))
             self.set_function_component(component, component.name, "item", visible=False)
 

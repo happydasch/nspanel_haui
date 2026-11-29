@@ -129,7 +129,10 @@ CELL_SETTLE_FRAMES: Final = 2
 #: cheap deltas on its own - without this, a stream walked from cell 4 to cell 2 in
 #: three frames and paid two whole paints for it, which reads as a flash.
 REFINE_COOLDOWN: Final = 8
-#: Startup grids and their run limits. The first starts with one background fill.
+#: Startup grids and their run limits. The first starts with one background fill,
+#: and the ladder is the one a still picture arrives in with one step more
+#: (``image_program.PROGRESSIVE_PASSES``): a stream's first frame is the same kind
+#: of paint, only planned per frame instead of once.
 _STARTUP_PASSES: Final = ((32, 160), (16, 400), (8, 1200))
 
 

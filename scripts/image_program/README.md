@@ -27,11 +27,18 @@ python -m scripts.image_program.gen_image_preview nextion/images/logo_ha.png \
 ```
 
 ```
-coarse   57 runs     830 chars  ~114 ms planned, 1 slice(s)
-full    152 runs    2204 chars  ~304 ms planned, 1 slice(s)  drawn in 4 px blocks
-rasterised in 16 ms here, rect at (20, 60) 160x160
-wrote .dev/image-preview.png — tiles: ideal fit | coarse | full
+layer 1    8 runs     115 chars  ~16 ms planned, 1 slice(s)
+layer 2   40 runs     577 chars  ~80 ms planned, 1 slice(s)
+full     252 runs    3642 chars  ~504 ms planned, 1 slice(s)  drawn in 3 px blocks
+rasterised in 29 ms here, rect at (20, 60) 160x160
+wrote .dev/image-preview.png — tiles: ideal fit | layer 1 | layer 2 | full
 ```
+
+A progressive draw is three passes: two coarse layers (32-pixel blocks, then 8)
+and the picture over them, so the sheet gets a tile per pass. The layers may only
+use the runs the picture's own plan leaves over, so they never cost it detail —
+`full` above is 252 runs at cell 3, where sharing its budget with a preview drew
+it at cell 4.
 
 | Option | Default | Meaning |
 |--------|---------|---------|
@@ -39,14 +46,14 @@ wrote .dev/image-preview.png — tiles: ideal fit | coarse | full
 | `--x`, `--y` | `20`, `20` | Top left of the rectangle, in display pixels |
 | `--w`, `--h` | `160`, `160` | Size of the rectangle, in display pixels |
 | `--budget` | `300` | The service's `quality` option, 60 up to 12000 |
-| `--progressive` | off | Render the coarse pass first, the way the action does |
+| `--progressive` | off | Render the coarse layers first, the way the action does |
 | `--portrait` | off | 320x480 instead of 480x320 |
 | `--scale` | `2` | Zoom of the saved tiles, so a 1 px cell is visible |
 | `--out` | `.dev/image-preview.png` | Where to write the sheet (git-ignored) |
 
-It prints how many slices the pass is sent in — the panel stages one at a time,
+It prints how many slices each pass is sent in — the panel stages one at a time,
 and a slice is `draw_wire.DRAW_SLICE_CHARS` (8 000) packed characters — and warns
-when the final pass needs cells over `MAX_RECOMMENDED_CELL_PX`, the mosaic the
+when the picture's pass needs cells over `MAX_RECOMMENDED_CELL_PX`, the mosaic the
 service logs about. Shrink the rectangle, or raise `--budget`.
 
 The printed delays are estimates from the run count (`runs × COMMAND_SPACING_MS`,

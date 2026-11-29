@@ -38,7 +38,7 @@ from ..utils.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 #: generated layouts.
 PICTURE_RECT: dict[str, Rect] = {
     "landscape": Rect(65, 68, 320, 240),
-    "portrait": Rect(12, 55, 290, 290),
+    "portrait": Rect(12, 55, 296, 290),
 }
 #: Where the picture goes when the page shows it over the whole content (the
 #: header's zoom button): everything below the header, across the display's full

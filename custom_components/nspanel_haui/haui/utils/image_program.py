@@ -22,6 +22,12 @@ does not already cover follow. Dropping those blocks is what a canvas buys, and
 the picture's own colour is the best one available, so it is found rather than
 fixed.
 
+A **progressive** draw paints that same rectangle twice more before the picture:
+coarse layers of 32- and 8-pixel blocks, each drawn over the one before it
+(``PROGRESSIVE_PASSES``), so a picture that takes seconds to cross the link shows
+something at once instead of leaving its area empty. The layers come out of the
+runs the picture does not need, so they never cost it detail.
+
 Pure and synchronous, no Home Assistant and no asyncio: the service calls it in
 the executor, the firmware streams what it returns.
 """
@@ -60,8 +66,14 @@ COLOUR_TOLERANCE: Final = 8
 # Above this a cell reads as a mosaic. The service logs a warning instead of
 # pretending a full-page photograph is supported.
 MAX_RECOMMENDED_CELL_PX: Final = 12
-# The progressive pass: a coarse version in ~0.12 s, then the full program.
-PROGRESSIVE_RUNS: Final = 60
+# The coarse layers a progressive draw paints before the picture itself, as
+# ``(cell, runs)``: the first covers the rectangle in big blocks, the second
+# sharpens them, and the picture then paints over both. A layer is drawn at its own
+# cell or coarser, so the steps are the same whatever the picture is - a media
+# panel's sleeve shows it in 32-pixel blocks, then in 8 - and the layers only ever
+# spend runs the picture's own plan left over, so they cost it no detail
+# (``_progressive_plan``).
+PROGRESSIVE_PASSES: Final = ((32, 160), (8, 1200))
 # The canvas the picture is composited onto is its own most common colour
 # (``_dominant_colour``): the margins a letterbox leaves are then the colour it
 # already is, and every block that colour covers costs no run at all - one
@@ -409,28 +421,33 @@ def _compile(
     colour: int,
     *,
     budget: int,
+    min_cell: int = 1,
     max_cell: int | None = None,
     tolerance: int = COLOUR_TOLERANCE,
 ) -> tuple[list[str], int] | None:
     """Find the finest grid whose program fits ``budget`` runs and the firmware.
 
-    Cell size is searched by bisection - the coarsest limit is a single cell, so
-    a fitting size always exists - and the search floor is one display pixel: the
-    grid is never finer than the rectangle, so the best possible result is the
-    image at the screen's own resolution. Every cell keeps the colour the display
-    can show, which is where the remaining detail is. The result is verified,
-    never truncated: a grid over the budget is made coarser instead.
+    Cell size is searched by bisection - at worst one cell covers the whole
+    rectangle, so a fitting size exists inside any bounds that leave room for one
+    - and the search floor is one display pixel: the grid is never finer than the
+    rectangle, so the best possible result is the image at the screen's own
+    resolution. Every cell keeps the colour the display can show, which is where
+    the remaining detail is. The result is verified, never truncated: a grid over
+    the budget is made coarser instead.
 
     The program is the clearing fill in ``colour`` followed by the blocks of the
     grid that colour does not already cover, and the clear counts as one of the
     budget's runs. Dropping the covered cells is what makes the grid affordable:
     at the same budget it is finer than a grid that paints every cell.
 
-    ``max_cell`` caps how coarse the grid may get: the progressive full pass may
-    not be coarser than the coarse pass it paints over. Only a pass that cannot
-    fit at that cap returns ``None`` - a caller with a share of the budget left
-    can then drop it instead of replacing a good coarse picture with a worse
-    one.
+    ``min_cell`` and ``max_cell`` bound the grid from both sides, and both are for
+    the passes around a picture rather than for the picture itself: a progressive
+    layer is drawn at its own step or coarser (``min_cell``), so its blocks really
+    are blocks, and a pass may not be coarser than the one it paints over
+    (``max_cell``), so a layer never replaces a sharper picture with a blunter one.
+    Only a pass that cannot fit inside those bounds returns ``None`` - a caller
+    with a share of the budget left can then drop it instead of painting a worse
+    approximation.
 
     Because the run count is not monotone in the cell size, the bisection's
     answer is then probed downwards (``_FINEST_PROBE_STEPS``) and the finest grid
@@ -438,11 +455,12 @@ def _compile(
 
     Returns:
         The ``fill`` instructions and the cell size in display pixels, or
-        ``None`` when no grid at ``max_cell`` or below fits ``budget``.
+        ``None`` when no grid between the two bounds fits ``budget``.
     """
+    finest = max(1, min_cell)
     worst = max(rect.w, rect.h)
     if max_cell is not None:
-        worst = max(1, min(worst, max_cell))
+        worst = max(finest, min(worst, max_cell))
     base = rgb565_to_rgb(colour)
     cache: dict[int, tuple[list[str], int] | None] = {}
 
@@ -457,7 +475,7 @@ def _compile(
                 cache[cell] = (program, cell)
         return cache[cell]
 
-    low, high = 1, worst
+    low, high = finest, worst
     while low < high:
         middle = (low + high) // 2
         if attempt(middle) is not None:
@@ -467,7 +485,7 @@ def _compile(
     best = attempt(low)
     if best is None:
         return None
-    for cell in range(low - 1, max(0, low - 1 - _FINEST_PROBE_STEPS), -1):
+    for cell in range(low - 1, max(finest - 1, low - 1 - _FINEST_PROBE_STEPS), -1):
         finer = attempt(cell)
         if finer is not None:
             best = finer
@@ -489,26 +507,23 @@ def image_plan(
         rect: Where to paint, in display pixels.
         budget: Total run budget for the draw; latency is at most
             ``budget * COMMAND_SPACING_MS``. With ``progressive`` the coarse
-            pass's runs come out of the full pass's share, so the two together
-            stay inside it. The grid never gets finer than one pixel per cell,
-            so at the top of the range a small rectangle is drawn at the
-            display's own resolution.
-        progressive: Also return a coarse pass, so the image appears in ~0.12 s
-            and sharpens. Its cells are larger than the full program's, so it is
-            not a prefix of it - the full pass paints over it. It comes out of the
-            same budget, so it can cost the finished picture detail; a budget it
-            leaves nothing to sharpen is spent on one pass instead.
+            layers come out of it, so the passes together stay inside it. The grid
+            never gets finer than one pixel per cell, so at the top of the range a
+            small rectangle is drawn at the display's own resolution.
+        progressive: Paint the picture in coarse layers first, so it appears in
+            ~0.1 s instead of leaving the rectangle empty for the whole draw and
+            then sharpens (``PROGRESSIVE_PASSES``). A layer is not a prefix of the
+            picture: it is coarser, and the pass after it paints over it.
         tolerance: Per-channel delta that still merges into one run.
 
     Returns:
-        The programs (``[full]``, or ``[coarse, full]`` with ``progressive``,
-        each a list of ``fill`` instructions that covers its whole rectangle:
-        one clearing fill in the picture's canvas colour, then the blocks that
-        colour does not cover) and the cell size of the finest pass. A coarse pass
-        that the rest of the budget cannot improve on is not sent at all - the
-        whole budget goes into the one pass instead, which is finer than the
-        coarse one, and only a rectangle already at one block per pixel comes back
-        as that pass alone.
+        The programs, the first one coarse, and the cell size of the finest pass.
+        Each program is a list of ``fill`` instructions that covers the whole
+        rectangle on its own - one clearing fill in the picture's canvas colour,
+        then the blocks that colour does not cover - so a pass never leaves a
+        hole for the one after it to fill. The last program is always the one
+        ``progressive=False`` returns: the layers in front of it are what the plan
+        left over, and a picture that leaves nothing over is drawn once.
 
     Raises:
         ImageProgramError: When the image cannot be decoded, the rect has no
@@ -520,38 +535,105 @@ def image_plan(
         )
     canvas, colour = fit_image(decode_image(data), rect)
     if progressive:
-        compiled = _compile(
-            canvas, rect, colour, budget=min(PROGRESSIVE_RUNS, budget), tolerance=tolerance
-        )
-        if compiled is None:  # pragma: no cover - a single cell fits every budget
-            raise ImageProgramError(f"no grid fits {min(PROGRESSIVE_RUNS, budget)} runs")
-        coarse, coarse_cell = compiled
-        full = _compile(
-            canvas,
-            rect,
-            colour,
-            budget=budget - len(coarse),
-            max_cell=coarse_cell,
-            tolerance=tolerance,
-        )
-        if full is not None and full[1] < coarse_cell:
-            return [coarse, full[0]], full[1]
-        # Nothing finer than the coarse grid fits what it left, so the coarse pass
-        # is not a preview any more - it is the picture, and a coarser one than the
-        # same budget buys in one pass (at ``quality: 90`` a measured photo is cell
-        # 18 through it and cell 14 in one pass, 40 of those 90 runs unspent).
-        # ``quality`` is how much the draw may use, so it is spent at once instead.
-        whole = _compile(canvas, rect, colour, budget=budget, tolerance=tolerance)
-        if whole is not None and whole[1] < coarse_cell:
-            return [whole[0]], whole[1]
-        # Even the whole budget reaches no finer grid - a small rectangle already at
-        # one block per pixel. Sending the coarse picture twice would paint the same
-        # one twice.
-        return [coarse], coarse_cell
+        return _progressive_plan(canvas, rect, colour, budget=budget, tolerance=tolerance)
+    return _one_pass(canvas, rect, colour, budget=budget, tolerance=tolerance)
+
+
+def _one_pass(
+    canvas: Image.Image,
+    rect: Rect,
+    colour: int,
+    *,
+    budget: int,
+    tolerance: int,
+) -> tuple[list[list[str]], int]:
+    """The picture as the single program the whole budget buys."""
     compiled = _compile(canvas, rect, colour, budget=budget, tolerance=tolerance)
     if compiled is None:  # pragma: no cover - a single cell fits every budget
         raise ImageProgramError(f"no grid fits {budget} runs")
     return [compiled[0]], compiled[1]
+
+
+def _progressive_plan(
+    canvas: Image.Image,
+    rect: Rect,
+    colour: int,
+    *,
+    budget: int,
+    tolerance: int,
+) -> tuple[list[list[str]], int]:
+    """The picture, with coarse layers in front of it that cost it no detail.
+
+    The picture is planned first and keeps its grid, and the layers may only spend
+    the runs that plan left over (``_layers``): a ``quality`` with no spare run is
+    drawn in one pass. A preview is worth seeing, never worth a coarser picture.
+    """
+    picture, cell = _one_pass(canvas, rect, colour, budget=budget, tolerance=tolerance)
+    layers = _layers(
+        canvas,
+        rect,
+        colour,
+        budget=budget - len(picture[0]),
+        picture_cell=cell,
+        tolerance=tolerance,
+    )
+    return _without_repeats([*(runs for runs, _cell in layers), picture[0]]), cell
+
+
+def _layers(
+    canvas: Image.Image,
+    rect: Rect,
+    colour: int,
+    *,
+    budget: int,
+    picture_cell: int,
+    tolerance: int,
+) -> list[tuple[list[str], int]]:
+    """The coarse passes to paint before the picture, coarsest first.
+
+    Each is drawn at its own step or coarser (``_compile(min_cell=...)``), so the
+    picture arrives in 32-pixel blocks, then in 8, and then as itself instead of
+    jumping from a colour wash to the finished draw - and each is strictly coarser
+    than the pass after it, so the picture never sharpens only to blur again.
+    ``budget`` is what the picture's own plan left over: a layer that does not fit
+    in it is not drawn at all.
+    """
+    remaining = budget
+    layers: list[tuple[list[str], int]] = []
+    for step, runs in PROGRESSIVE_PASSES:
+        ceiling = layers[-1][1] - 1 if layers else None
+        floor = max(step, picture_cell + 1)
+        if remaining <= 0 or (ceiling is not None and floor > ceiling):
+            break
+        layer = _compile(
+            canvas,
+            rect,
+            colour,
+            budget=min(runs, remaining),
+            min_cell=floor,
+            max_cell=ceiling,
+            tolerance=tolerance,
+        )
+        if layer is None:
+            break
+        layers.append(layer)
+        remaining -= len(layer[0])
+    return layers
+
+
+def _without_repeats(programs: list[list[str]]) -> list[list[str]]:
+    """Drop a pass that paints exactly what the pass after it paints.
+
+    Flat art reaches its finest grid at every cell size, so each layer's program is
+    the same clearing fill as the picture's: sending them would paint one picture
+    three times.
+    """
+    kept: list[list[str]] = []
+    for index, program in enumerate(programs):
+        following = programs[index + 1] if index + 1 < len(programs) else None
+        if program != following:
+            kept.append(program)
+    return kept
 
 
 def image_runs(

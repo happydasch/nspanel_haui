@@ -65,7 +65,7 @@ def _info() -> dict[str, Rect]:
     # The text area spans the content width above one row of six buttons; ``InfoPage``
     # draws its text and its pictures into ``tText`` (``PICTURE_RECT``/``_TEXT_BOXES``
     # in ``haui/page/info.py``) and shows the panel's shortcuts on the row.
-    layout: dict[str, Rect] = {"tText": (MARGIN, 65, CONTENT_W, 180)}
+    layout: dict[str, Rect] = {"tText": (MARGIN, 65, CONTENT_W, 190)}
     layout.update(_six_buttons("bEntity", 259))
     return layout
 

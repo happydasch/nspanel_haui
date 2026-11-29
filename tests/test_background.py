@@ -1,9 +1,13 @@
 """Background choices and the picture each one draws."""
 
+import json
+from pathlib import Path
+
+from PIL import Image
 from support.page_app import PageApp
 
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
-from custom_components.nspanel_haui.haui.mapping.background import BACKGROUNDS
+from custom_components.nspanel_haui.haui.mapping.background import BACKGROUND_FILLS, BACKGROUNDS
 from custom_components.nspanel_haui.haui.mapping.color import Theme
 from custom_components.nspanel_haui.haui.page.clock import ClockPage
 from custom_components.nspanel_haui.haui.page.clock_common import (
@@ -12,6 +16,7 @@ from custom_components.nspanel_haui.haui.page.clock_common import (
 )
 from custom_components.nspanel_haui.haui.page.clocktwo import ClockTwoPage
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
+from custom_components.nspanel_haui.haui.utils.color import rgb_to_rgb565
 
 PAGES = (ClockPage, WeatherPage, ClockTwoPage)
 
@@ -70,7 +75,11 @@ def test_a_background_that_names_no_picture_falls_back_to_the_themes_fill() -> N
 
 
 def test_clock_paints_its_entity_buttons_in_the_background_palette() -> None:
-    """The HMI compiles the clock's item buttons dark; a light page must repaint them."""
+    """The HMI compiles the clock's item buttons dark; a light page must repaint them.
+
+    They take the tone of the picture they sit on, not a card, so the icon never
+    reads as a switch.
+    """
     for background, variant in (("light", "light"), ("cat", "dark")):
         app = PageApp({})
         app.theme = Theme("light")
@@ -79,5 +88,41 @@ def test_clock_paints_its_entity_buttons_in_the_background_palette() -> None:
         page.start_panel(panel)
 
         palette = Theme(variant)
-        assert f"bEntity1.bco={palette.get('component_background')}" in app.cmds
+        assert f"bEntity1.bco={BACKGROUND_FILLS[variant]}" in app.cmds
+        assert f"bEntity1.bco={palette.get('component_background')}" not in app.cmds
         assert f"bEntity1.bco2={palette.get('component_pressed')}" in app.cmds
+
+
+def test_the_background_fills_are_the_pictures_own_tone() -> None:
+    """A shortcut on a picture page takes the picture's colour, not an approximation.
+
+    ``BACKGROUND_FILLS`` is what the clock page paints its row with; the two flat
+    pictures are one colour each, so the fill can be checked against them.
+    """
+    root = Path(__file__).resolve().parent.parent
+    for orientation in ("landscape", "portrait"):
+        for variant in ("dark", "light"):
+            picture = root / "nextion/images/bkg" / orientation / f"{variant}.png"
+            with Image.open(picture) as image:
+                colors = image.convert("RGB").getcolors(maxcolors=1 << 16) or []
+            assert len(colors) == 1, f"{picture} is not one flat colour"
+            _count, rgb = colors[0]
+            assert rgb_to_rgb565(rgb) == BACKGROUND_FILLS[variant], picture
+
+
+def test_both_hmis_compile_the_clock_row_in_that_fill() -> None:
+    """The editor, the preview and the device show the row the same way.
+
+    The clock page is a picture page, so it carries no theme code: whatever the HMI
+    compiles is what the panel shows before the hub's first render.
+    """
+    layouts = (
+        Path(__file__).resolve().parent.parent / "custom_components/nspanel_haui/frontend/virtual"
+    )
+    for orientation in ("landscape", "portrait"):
+        layout = json.loads((layouts / f"layout_{orientation}.json").read_text(encoding="utf-8"))
+        page = next(p for p in layout["pages"].values() if p["name"] == "clock")
+        buttons = [c for c in page["components"] if c["name"].startswith("bEntity")]
+        assert len(buttons) == 6, orientation
+        for button in buttons:
+            assert button["attrs"]["bco"] == BACKGROUND_FILLS["dark"], (orientation, button["name"])

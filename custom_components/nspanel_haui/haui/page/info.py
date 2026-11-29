@@ -14,6 +14,13 @@ text area as a program of ``fill`` rectangles - the display has no image buffer 
 A card or a thumbnail has no picture to fetch, so it shows that name, not a guess at
 the picture.
 
+A text may name an icon - ``mdi:lightbulb``, ``hass:home`` - and the display draws that
+icon's glyph where the name was; every display font carries the MDI set, so the glyph
+takes its place in the same area. A name no icon matches stays exactly as it was
+written and is logged, so a typo is found instead of drawn as the wrong picture. A
+panel that has no pages yet shows ``DEFAULT_PAGES``: a short demo of what a page can be,
+which the user replaces from the editor.
+
 The area is the display's own ``info`` page: its big text widget, with the six buttons
 of the panel's shortcut row below it, so the rectangle is the one the HMI compiled
 and ``tests/test_page_info.py`` checks it against both generated layouts.
@@ -32,6 +39,7 @@ from ..abstract.haui_panel import HAUIPanel
 from ..abstract.mixins.entity_bar_mixin import EntityBarMixin, item_bar_option
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_NEXT_PAGE
+from ..utils.icon import parse_text_icons
 from ..utils.image_program import Rect
 from ..utils.text import TextBox, fit_line, fit_text
 from ..version import firmware_supports_draw_runs
@@ -44,19 +52,35 @@ _TEXT_PREFIX = "text"
 #: The function name of the header button that turns to the next page.
 _NEXT_PAGE = "info_next_page"
 
+#: What an Info panel with no pages of its own shows: a text per page, the two things a
+#: page can be. It is the option's default, so the panel and the editor agree - the
+#: editor's pages field starts with these too, and saving an untouched panel stores
+#: them as the user's own pages.
+DEFAULT_PAGES: list[dict[str, str]] = [
+    {
+        "type": _TEXT_PREFIX,
+        "text": "mdi:information-outline Your own page of text.\nEdit this panel to write it.",
+    },
+    {
+        "type": _TEXT_PREFIX,
+        "text": "mdi:chevron-double-down The header's button turns the pages.\n"
+        "A page can be a picture too.",
+    },
+]
+
 #: Where a picture goes: the info page's text area (``tText``), in the display pixels
 #: of each HMI. A Nextion reads back a widget's ``.txt`` and ``.val``, never its position or
 #: size, so the values are the ones its layout was compiled from.
 PICTURE_RECT: dict[str, Rect] = {
-    "landscape": Rect(12, 65, 426, 180),
-    "portrait": Rect(12, 55, 296, 293),
+    "landscape": Rect(12, 65, 426, 190),
+    "portrait": Rect(12, 55, 296, 290),
 }
 
 #: The page's text widget per orientation, as the HMIs compile it (w, h, borderw,
 #: txt_maxl); ``tests/test_page_info.py`` checks it against both layouts.
 _TEXT_BOXES: dict[str, TextBox] = {
-    "landscape": TextBox(426, 180, 2, 200),
-    "portrait": TextBox(296, 293, 2, 200),
+    "landscape": TextBox(426, 190, 2, 200),
+    "portrait": TextBox(296, 290, 2, 200),
 }
 #: Fonts the automatic text size picks from, largest first: 48, 32 and 24 px.
 _AUTO_FONTS = (3, 2, 1)
@@ -186,6 +210,7 @@ class InfoPage(EntityBarMixin, HAUIPage):
             PageOption(
                 key="pages",
                 kind="list_content",
+                default=DEFAULT_PAGES,
                 label=_("Pages"),
                 description=_("A page per entry: a text, or a picture from an address or a file."),
                 section=_("Content"),
@@ -292,7 +317,8 @@ class InfoPage(EntityBarMixin, HAUIPage):
         The panel shows one page at a time, so every text gets the font of its own
         screen instead of the smallest one all of them would need. A picture's name
         is fitted in the smallest font, the size a name is most likely to fit whole
-        in.
+        in. A text's ``mdi:``/``hass:`` names become the icons' glyphs before they are
+        fitted, so an icon is measured as the square it is drawn as.
         """
         self._pages = pages
         self._page_texts = []
@@ -303,10 +329,18 @@ class InfoPage(EntityBarMixin, HAUIPage):
                 self._page_texts.append("")
                 self._page_fonts.append(_AUTO_FONTS[-1])
                 continue
+            text, unknown = parse_text_icons(page.text)
+            if unknown:
+                names = ", ".join(f"mdi:{name}" for name in unknown)
+                self.log(
+                    f"info page: page {number} names {names}, which no icon matches; "
+                    "the name stays as it is",
+                    level="WARNING",
+                )
             font = _AUTO_FONTS[-1]
             screens: list[str] = []
             for candidate in _AUTO_FONTS:
-                screens = fit_text(page.text, candidate, box)
+                screens = fit_text(text, candidate, box)
                 if len(screens) <= 1:
                     font = candidate
                     break

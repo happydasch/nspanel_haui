@@ -80,6 +80,16 @@ def test_a_button_row_press_executes_its_item():
     assert [item.get_item_id() for item in executed] == ["light.hall"]
 
 
+def test_the_button_row_sits_flat_on_the_page():
+    """A shortcut is not a switch: no card behind the icon, only a press lifts."""
+    app, _page = _with_items("light.hall")
+    theme = app.theme
+
+    assert f"bEntity1.bco={theme.get('background')}" in app.cmds
+    assert f"bEntity1.bco={theme.get('component_background')}" not in app.cmds
+    assert f"bEntity1.bco2={theme.get('component_pressed')}" in app.cmds
+
+
 def test_the_row_offers_only_the_slots_the_page_has():
     """Every page with the row offers all six slots; the media page has its star instead."""
     for page_class in (CameraPage, InfoPage):

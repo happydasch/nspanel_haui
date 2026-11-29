@@ -3,7 +3,8 @@
 The ``bEntity`` buttons along the bottom of the info and camera pages (and
 the clock and vacuum pages' own row) show one item each: the item's icon in the
 item's colour, and a release opens it — a toggle, a panel, a script — exactly as a
-grid tile or a list row does.
+grid tile or a list row does. The button itself is not a switch: it sits flat on
+the page in the page's own colour, and only a press lifts it.
 
 A page lists the buttons it offers in ``ENTITY_BAR``, in slot order; the ``items``
 option of its descriptor offers one entry per slot.
@@ -84,7 +85,10 @@ class EntityBarMixin:
         and colours.
         """
         for component in self.entity_bar_components():
-            self.set_component_back_color(component, self.get_color("component_background"))
+            # Flat on the page, like every other icon button: only a press lifts. A
+            # ground of its own reads as a switch, and this button is not one — its
+            # item's state is the icon's colour, never the button's background.
+            self.set_component_back_color(component, self.get_color("background"))
             self.set_component_back_color_pressed(component, self.get_color("component_pressed"))
             self.set_function_component(component, component.name, FNC_ITEM, visible=False)
         self._entity_bar_items = self._build_items_from_panel(panel, "items")[

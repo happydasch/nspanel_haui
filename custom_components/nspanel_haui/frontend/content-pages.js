@@ -99,9 +99,11 @@ export function renderContentPagesField(host, opt, currentValue) {
   const editing = host._editingPanel || { index: -1, data: {} };
   const stored = editing.data?.[opt.key];
   if (!Array.isArray(stored) || !stored.every(isContentPage)) {
+    // A panel that has no pages yet starts on the ones its type declares - the demo
+    // the panel itself shows - so the field and the display say the same thing.
     host._editingPanel = {
       ...editing,
-      data: { ...editing.data, [opt.key]: contentPages(stored ?? currentValue) },
+      data: { ...editing.data, [opt.key]: contentPages(stored ?? currentValue ?? opt.default) },
     };
     // A panel's field starts without the answer the last panel's upload left behind.
     host._contentPageUpload = null;
@@ -238,6 +240,11 @@ export function renderContentPagesField(host, opt, currentValue) {
           `;
         })}
       </div>
+      ${entries.some((entry) => entry.type === TEXT)
+        ? html`<div class="haui-field-hint">
+            ${t('mdi:lightbulb in a text shows that icon.')}
+          </div>`
+        : nothing}
       ${addButton({
         label: t('Add text page'),
         onClick: () => mutate((list) => list.push({ type: TEXT, text: '' })),

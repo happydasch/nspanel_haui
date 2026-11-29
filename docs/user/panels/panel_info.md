@@ -61,8 +61,8 @@ A **picture** page holds an address, or a file you pick in the editor:
   configuration, which Home Assistant already publishes at `/local`.
 
 The arrows on a page put the pages in order, and the bin removes one. A picture is
-drawn at the panel's picture area, cropped to fill it; the display draws it once, when
-the page is shown, so a page you leave and return to is drawn again.
+drawn at the panel's picture area, cropped to fill it; the display draws it when the
+page is shown, so a page you leave and return to is drawn again.
 
 ## How it behaves
 

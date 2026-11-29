@@ -9,14 +9,14 @@ picture like this:
   and declined — plus the open scope decisions.
 - [`CHANGELOG.md`](CHANGELOG.md) — What has shipped.
 
-Sections follow the roadmap's horizons. v0.6 is in development now: pictures on
-the panel (image drawing, live media cover, a camera page that keeps its snapshot
-current — all three shipped), the panel work — new pages, extended pages, and the idle and
-disconnected-page behaviour — a bigger background set, and the options that make
-them feel finished. Everything else stays in the open pool until it is selected.
-A candidate is promoted by moving it into a version section with a
-done-means sentence; when it ships it is recorded in `CHANGELOG.md` and the
-entry is deleted, so nothing here describes something that already works.
+Sections follow the roadmap's horizons. v0.6 is the cycle in progress: **0.6.0 opened it**
+with pictures on the panel (image drawing, live media cover, a camera page that keeps its
+snapshot current, an info panel of pages), the panel work that follows — new pages, extended
+pages, and the idle and disconnected-page behaviour — plus the options that make them feel
+finished. Everything else stays in the open pool until it is selected. A candidate is
+promoted by moving it into a version section with a done-means sentence; when it ships it is
+recorded in `CHANGELOG.md` and the entry is deleted, so nothing here describes something that
+already works.
 
 **HMI** means Nextion page or widget work in both `nextion/*.HMI` files and both
 TFTs; **FW** means the ESPHome package; **Hub** means Python only; **editor**
@@ -30,13 +30,13 @@ discussion it came from when there is one.
 
 ## v0.6 — In development now
 
-Content and everyday use: pictures on the panel first — an image the panel draws
-by itself, a media panel that shows its cover and a camera page that keeps its
-snapshot current, all three shipped — then the pages themselves: a fan, a graph,
-templated text, cover tilt, water heater and humidifier, an energy view, the spare climate
-slots, and the idle and disconnected-page behaviour. A refreshed and larger
-background set, plus the options that make a panel feel finished, close the
-cycle. Other candidates remain in the open pool until selected for it.
+Content and everyday use, opened by **0.6.0**: pictures on the panel — an image the panel
+draws by itself, a media panel that shows its cover and a camera page that keeps its
+snapshot current, plus an info panel of pages you write or upload. What the rest of the
+cycle carries: the pages themselves — a fan, a graph, templated text, cover tilt, water
+heater and humidifier, an energy view, the spare climate slots — and the idle and
+disconnected-page behaviour, plus the options that make a panel feel finished. Other
+candidates remain in the open pool until selected for it.
 
 ### Panels
 
@@ -98,12 +98,13 @@ experiences.
 
 ### Images
 
-The drawing path itself landed with this cycle: `nspanel_haui.show_image`
+The drawing path itself landed with 0.6.0: `nspanel_haui.show_image`
 rebuilds a picture from a few thousand `fill` rectangles and streams it to
 whatever page the panel is showing, `clear_image` takes it away again, and the
 editor preview and the card render replay it
 ([Images on the panel](docs/user/actions.md#images-on-the-panel)). What is left
-is to let the panel own a picture instead of an automation pushing one.
+is to let a *page* own a picture instead of an automation pushing one — the info
+panel covers the case where the picture is the content.
 
 - **Image item on a page** — Configure an image in the editor the way every other
   item is configured: a URL or a file in the `www` folder, and the rectangle it

@@ -24,30 +24,34 @@ Integration and firmware should match; otherwise **Diagnostics** shows **Firmwar
 
 The firmware update can appear before you have updated the integration, because both ship with the same release. Update the integration first anyway.
 
-### Media controls on TFT 1.1.4
+### The display update (TFT 1.1.3 to 1.1.7)
 
-Existing [Media panels](panels/panel_media.md) and player popups switch to the album sleeve layout after the display update. Tap the cover for sources. Volume keeps its slider; shuffle, repeat and the body power button are no longer on this screen.
+0.6.0 ships TFT **1.1.7**; a panel coming from 0.5.8 has 1.1.0 and installs all of it in one
+transfer, ~11.5 MB in landscape or ~11.3 MB in portrait, about 15 minutes at 921600 bps. The
+pages changed like this:
 
-### Shortcut rows, the single-content info page and the media favorites (TFT 1.1.5)
+- **The camera has its own page** (1.1.3) — a large picture area between two columns of mode
+  buttons in landscape and above the row of them in portrait, with the header's magnifier over
+  it. The [Info panel](panels/panel_info.md) keeps its own area.
+- **The Media page is an album sleeve** (1.1.4) — the cover fills the body, the track and artist
+  scroll above it, a volume slider replaces the −/+ buttons. Tap the cover for sources. Shuffle,
+  repeat and the body power button are gone; use the player in Home Assistant for grouping.
+- **One row of buttons for three pages** (1.1.5) — the six buttons under the Info and Camera
+  pages are the panel's **Shortcuts**, and the Media page has no shortcut row: its sleeve sits
+  beside the track rail, it keeps − / + beside the volume slider, and its title bar's free slot
+  carries a **favorites** star. That star offers the panel's **Media favorites** and **Sonos
+  favorites** in one list — a Sonos favorite selects a source, a media favorite starts with
+  `play_media` — and only appears on a panel that lists one.
+- **The Info panel shows pages again** — each entry of its **Pages** option is a text or a
+  picture, and a panel with more than one shows the next-page button in the header's inner right
+  slot, where the notification indicator otherwise sits. A text draws icons (`mdi:lightbulb`),
+  and a picture is an address, a `/local/…` path or a file you pick in the editor.
+- **New backgrounds** — **Cool Glow**, **Warm Glow** and **Dusk** join the set, **Modern** is
+  redrawn in the soft-glow style, and Spring, Summer, Autumn and Winter are distinct scenes.
 
-The Info, Camera and Media pages share one row of buttons, and all six are the panel's
-**Shortcuts** on the Info and Camera pages. The [Info panel](panels/panel_info.md) therefore
-shows one text or one picture instead of pages you turn: a text longer than the area is
-cut after the first screen, and its former **Pages** lines are read as that one text, so
-a picture that shared them needs its own panel. The Media page has no shortcut row: it
-shrank its sleeve to sit beside the track rail, keeps its − / + volume buttons beside the
-slider, and gives the title bar's free slot to a **favorites** star: the page has no
-favorites button of its own, and its **Media favorites** and **Sonos favorites** are
-offered on that star — a Sonos favorite selects a source, a media favorite starts with
-`play_media`. The star only appears on a panel that lists a favorite, and the media page
-has no power button. Use the player in Home Assistant for grouping. No panel needs to be
+The hub ships no layouts for the older display: a panel switches to the page its TFT compiles,
+so install the display update with the firmware, as the steps above say. No panel needs to be
 reconfigured.
-
-### Panels follow the current display
-
-The hub no longer keeps the older media layouts for displays that were not updated: a
-panel switches to the page the shipped TFT compiles. Install the display update with the
-firmware, as the steps above say.
 
 
 ### The first boot after 0.5.7
@@ -101,7 +105,7 @@ The hub validates the file before installing it. Choosing a file names it under 
 - **Try again.** Open the **Updates** sidebar, press **Install** beside **Firmware** or **Display (TFT)**, and choose an offered update, a release, **From URL** or **From local file**.
 - **Display update fails.** The sidebar, the **HAUI Display** entity and `nspanel_haui.update_tft` say why: the panel's own reason (no network, the server's answer, a refused display) or the reason the hub would not start the install. See [TFT Upload Failures](troubleshooting.md#tft-upload-failures).
 - **An install that will not start.** A second install while one is running is refused with its start time instead of being reported as started; wait for it, or power-cycle the panel if the transfer never finishes.
-- **A local file is refused as staged.** Home Assistant holds an uploaded image in memory until the panel has read it, and releases it five minutes after the panel last asked for a piece of it; a retry for the same panel replaces the file the earlier attempt left behind instead of adding another. The message names how long until room returns, and restarting Home Assistant clears the staged files at once.
+- **A local file is refused as staged.** Home Assistant holds an uploaded file in memory until the panel has read it, and releases it five minutes after the panel last asked for a piece of it — or twenty minutes after the upload when the panel never read it; a retry for the same panel replaces the file the earlier attempt left behind instead of adding another. The message names how long until room returns, and restarting Home Assistant clears the staged files at once.
 - **Go back to an older version.** The Marketplace does not downgrade. Restore a backup; see [Rollback](../develop/upgrading.md#rollback).
 
 ## Upgrading from older versions

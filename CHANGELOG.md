@@ -9,7 +9,7 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
-## [Unreleased]
+## [0.6.0] — 2026-11-29
 
 ### Added
 
@@ -31,7 +31,6 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Display: TFT **1.1.4** restyles the existing [Media panel and player popup](docs/user/panels/panel_media.md) around an edge-to-edge album sleeve — the cover art fills the body, the track and artist sit beside it in landscape and below it in portrait, a volume slider replaces the −/+ buttons, and shuffle and repeat are no longer on this screen. Tap the artwork for sources, the star for favorites and the group icon for speakers; playback stays one tap away.
 - Hub: the display install's step progress is estimated from the panel's own display link rate and the file's own size instead of a fixed 15 minutes — only the wire time follows them (`display_baud`, the rate the firmware's boot scan settled on, and the length the file reports, read off-worker when the upload starts), so a panel that fell back to 115200 bps gets about 31 minutes and its install timeout moves with it (20 minutes at 921600 bps, 36 at 115200) instead of failing a transfer that is still running, and the ~465 KB repair TFT reads about 13 minutes instead of 15. The rate and the size are frozen when the upload starts, because the new TFT can boot the link faster and a URL can be overwritten mid-transfer; a file that reports no length keeps the shipped file's, and the firmware estimate is unchanged, since that image flashes over the network ([Update process](docs/develop/update-process.md#progress)).
 - Panel: an **Info** panel saved with the old one-screen text option keeps that screen — its lines stay one text — and a line that starts with `image:` there becomes a page of its own, so a panel that mixed texts and pictures now shows them as pages instead of only its first line.
-
 - Hub: `show_image` `quality` reaches 12 000 rectangles instead of 769 — and it is the total for the whole draw, the coarse layers included, not extra — and a pass is streamed in slices the panel can hold instead of one program, so a larger rectangle is no longer limited by the panel's memory, and each run travels in a third less space (five base-36 numbers; the firmware decodes them back into `fill`) — the ceiling is now the time a caller is willing to wait: the hub plans 2 ms per rectangle, so the top of the range is at most about 24 s, and a photograph is still a mosaic that belongs in a page background picture ([Images on the panel](docs/user/actions.md#images-on-the-panel)).
 - Display: a draw no longer runs at the pacer's one-instruction-per-2-ms — the firmware switches the pacer off for the length of a `draw_runs` program and keeps a window of twelve `fill` instructions in flight, adding the next only when the display acknowledged one, so an image is drawn at the display's own rate instead of at `runs × 2 ms`: several times faster on a healthy panel, up to the serial link's ~3 700 instructions a second, while a display that needs longer is throttled rather than overrun and a stalled one fails the program instead of holding the pacer off; the hub's fence timer tolerates such a panel and the log line reports the runs per second it reached ([Pacing](docs/develop/nextion.md#a-draw-paces-itself-instead)).
 - Hub: `show_image` paints its rectangle as one `fill` in the picture's own most common colour plus only the blocks that differ from it — the canvas is found with the picture instead of being black, so a logo's field, a photo's sky and the margins a letterbox leaves cost a single instruction: half the runs on flat art, a quarter on a picture with a large area of one tone, and at the same `quality` a finer grid, since the budget then goes on the detail that is actually there ([Images on the panel](docs/user/actions.md#images-on-the-panel)).
@@ -45,7 +44,6 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Display: the **Spring**, **Summer**, **Autumn** and **Winter** backgrounds are redrawn as distinct illustrated scenes — blossoms over a dusk meadow, a sail on a warm evening coast, autumn canopy over layered hills, and moonlit alpine ridges — and dimmed less so their colours and details read more clearly without losing the dark text palette ([Editing the HMI](docs/develop/nextion-editor.md)).
 - Hub: an image now arrives in three passes instead of two — a coarse layer of 32-pixel blocks, then one of 8, then the picture — so a media panel's sleeve and an info panel's picture step from big blocks to the artwork they show instead of jumping from a colour wash to the finished draw, and the layers cost the picture nothing because they may only use the runs its own plan leaves over: the plan keeps the grid the same `quality` buys in one pass, where the old 60-run preview could cost it a block step ([Images on the panel](docs/user/actions.md#images-on-the-panel), [Panel Media](docs/user/panels/panel_media.md#how-it-behaves)).
 
-
 ### Fixed
 
 - Editor: the selected panel's Home and Idle toggles and its Edit, Duplicate and Delete buttons take a row each when their labels no longer fit beside each other, and a label wraps inside its own chip as a last resort, so a longer translation or a larger text size no longer pushes the label out of the card.
@@ -53,11 +51,7 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Updates: **From local file** takes a file every time it is chosen — the input holds the file it was given, so choosing the same one again (the retry after a failed upload, or a rebuilt `.tft` of the same name) raised no change and kept the first contents queued; the chosen file's name is shown under the field, and picking any file, the same included, replaces what the install sends ([Installing a local TFT or firmware image](docs/user/update.md#installing-a-local-tft-or-firmware-image)).
 - Updates: **From local file** no longer fills the staging area — a staged file is released five minutes after the panel last read it (it asks for 4 KB at a time, so a running transfer keeps it) or 20 minutes after the upload when the panel never read it, instead of an hour; a retry for the same panel replaces the file its earlier attempt left behind, and the *Too many update files are currently staged* refusal names the wait instead of saying *shortly* ([Installing a local TFT or firmware image](docs/user/update.md#installing-a-local-tft-or-firmware-image)).
 - Panels: the **Camera**, **Info** and **Clock** pages' shortcut buttons sit flat instead of on a lighter card — a filled tile behind an icon read as a switch, and these buttons only ever showed their item's state in the icon's colour; the solid pages now use the page colour and the clock page the tone of the *Background* picture itself, and the press still lifts ([Panel Camera](docs/user/panels/panel_camera.md), [Panel Info](docs/user/panels/panel_info.md), [Panel Clock](docs/user/panels/panel_clock.md)).
-
-
-
 - Preview: replay confirmed image and camera updates for late viewers, preserve unrelated drawings during repaints, and keep stale page acknowledgements or reconnects from clearing or restoring the wrong screen ([Preview](docs/develop/preview.md)).
-
 - Camera: show the first snapshot in progressively finer layers, recover from lost draw reports, and avoid repainting the scene when a sharper grid cannot fit.
 - Camera: the **Picture quality** now draws the picture it names — a whole paint could only merge neighbouring cells whose colours were *identical*, so a photograph cost one `fill` per cell and the run budget then coarsened the grid a step, leaving every quality one coarser than promised (*High* drew 3-pixel cells, with a quarter more error than the 2-pixel picture it replaced) and never sharpening back; neighbours within twelve colour steps now share one rectangle on the paint that shows the picture, which fits 2-pixel cells inside *High*'s budget on every camera area, while an update stays exact ([Panel Camera](docs/user/panels/panel_camera.md)).
 - Camera: a stream pauses while the display is dark and paints the whole area again when it wakes, and a camera that stops answering is retried (slowing to one attempt every 30 s) instead of ending the stream — both used to leave the panel frozen on its last picture until the page was opened again.
@@ -850,6 +844,7 @@ See [Updating](docs/user/update.md) for the steps.
 - The notification indicator takes the idle button's slot when no right header
   slot is free.
 
+[0.6.0]: https://github.com/happydasch/nspanel_haui/compare/v0.5.8...v0.6.0
 [0.5.8]: https://github.com/happydasch/nspanel_haui/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/happydasch/nspanel_haui/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/happydasch/nspanel_haui/compare/v0.5.5...v0.5.6

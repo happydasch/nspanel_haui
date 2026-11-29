@@ -70,6 +70,8 @@ class PageOption:
       - list_entities → list editor for entity IDs with one entity picker per item
                         plus add/remove buttons; ``domain`` filters the picker
       - list_str     → multi-line text input, one item per line
+      - list_content → list editor of text-or-picture entries, each one page of an
+                        info panel, with a file picker for a picture
       - item_list    → item list editor with modal config dialog
     """
 

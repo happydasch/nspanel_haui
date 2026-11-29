@@ -276,6 +276,12 @@ def select(selector: str) -> Step:
     return Step("select", selector)
 
 
+# The panel editor's sections all start folded: the two panel-editor shots open the list of
+# tiles, which their picture and their alt text show.
+ITEMS_OPEN = select(
+    ".haui-panel-editor-sidebar details.haui-config-section:has(.haui-entry) > summary"
+)
+
 SHOTS: list[Shot] = [
     Shot("editor-fleet-light", "light", "#/"),
     Shot("editor-fleet-dark", "dark", "#/"),
@@ -283,8 +289,8 @@ SHOTS: list[Shot] = [
     Shot("editor-device-preview-dark", "dark", "#/device/Bedroom"),
     Shot("editor-panels-light", "light", "#/device/Living%20Room/panels"),
     Shot("editor-panels-dark", "dark", "#/device/Living%20Room/panels"),
-    Shot("editor-edit-panel-light", "light", "#/device/Living%20Room/panel/grid_0"),
-    Shot("editor-edit-panel-dark", "dark", "#/device/Hallway/panel/grid_0"),
+    Shot("editor-edit-panel-light", "light", "#/device/Living%20Room/panel/grid_0", (ITEMS_OPEN,)),
+    Shot("editor-edit-panel-dark", "dark", "#/device/Hallway/panel/grid_0", (ITEMS_OPEN,)),
     Shot("editor-settings-light", "light", "#/device/Living%20Room/panels", (click("Settings"),)),
     Shot("editor-settings-dark", "dark", "#/device/Living%20Room/panels", (click("Settings"),)),
     # The quick start and its choices are only offered to a device without panels.

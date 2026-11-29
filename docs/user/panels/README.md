@@ -50,7 +50,7 @@ Panels for special tasks.
 | <a href="panel_timer.md"><img src="../../assets/screens/landscape/timer.png" alt="timer panel" width="120" height="85"></a> | [Timer](panel_timer.md) | `timer` | A countdown timer or stopwatch. Needs no entity. |
 | <a href="panel_qr.md"><img src="../../assets/screens/landscape/qr.png" alt="qr panel" width="120" height="85"></a> | [QR Code](panel_qr.md) | `qr` | A QR code for your Wi-Fi |
 | <a href="panel_alarm.md"><img src="../../assets/screens/landscape/alarm.png" alt="alarm panel" width="120" height="85"></a> | [Alarm](panel_alarm.md) | `alarm` | A keypad to arm and disarm an alarm system |
-| <a href="panel_info.md"><img src="../../assets/screens/landscape/info.png" alt="info panel" width="120" height="85"></a> | [Info](panel_info.md) | `info` | A text or a picture you write yourself, with the panel's shortcuts under it |
+| <a href="panel_info.md"><img src="../../assets/screens/landscape/info.png" alt="info panel" width="120" height="85"></a> | [Info](panel_info.md) | `info` | Pages of text or pictures you write yourself, with the panel's shortcuts under them |
 
 ## Popups
 

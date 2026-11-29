@@ -156,6 +156,7 @@ The preview is interactive: tap, drag sliders and swipe from the screen edges. I
 - It follows every save immediately.
 - Notifications waiting on the real panel appear here; dismissing one here does not dismiss it on the panel.
 - It never checks for or installs updates.
+- A camera panel keeps moving here, and a picture an action drew — [`show_image`](../actions.md#images-on-the-panel) — appears where it went, because the preview copies the fills the panel confirmed. That needs both to show the same panel: a picture drawn before the preview opened, or while the panel is on another page, is not part of the replay.
 - A device has one simulated copy; several browser tabs show the same screen.
 
 ### Live

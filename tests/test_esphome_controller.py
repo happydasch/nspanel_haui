@@ -427,6 +427,43 @@ def test_a_page_switch_cancels_the_draw_in_flight() -> None:
     assert controller._draw_timer is None
 
 
+def test_a_stream_pass_is_dropped_when_its_rectangle_goes_away() -> None:
+    """A full pass is seconds of bands, and the page shows another area now.
+
+    The slice on the panel finishes; nothing after it may paint the picture of a
+    layout the page has already cleared, and the display must be free for the
+    stream that took the rectangle over.
+    """
+    controller, proxy, _app = _drawing(draw_format=2)
+    results: list[bool] = []
+    controller.draw_stream_frame(_runs(1200), on_done=results.append)
+    sent = len(proxy.programs)
+
+    assert controller.cancel_stream_draw()
+
+    assert not controller.drawing, "the display is free for the next picture"
+    assert results == [False]
+    controller.on_draw_report(True)
+    assert len(proxy.programs) == sent, "no slice followed the cancelled pass"
+
+
+def test_an_image_somebody_else_asked_for_is_not_dropped() -> None:
+    """Only a stream's own pass: a service image is a picture someone wanted."""
+    controller, _proxy, _app = _drawing(draw_format=2)
+    controller.draw_overlay(_runs(1200))
+
+    assert controller.cancel_stream_draw() is False
+
+    assert controller.drawing
+
+
+def test_nothing_in_flight_is_nothing_to_drop() -> None:
+    """A page that starts a picture over an idle display drops nothing."""
+    controller, _proxy, _app = _drawing()
+
+    assert controller.cancel_stream_draw() is False
+
+
 # ── a picture the panel may not have ─────────────────────────────────────────
 
 

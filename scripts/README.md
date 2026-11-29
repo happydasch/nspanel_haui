@@ -57,7 +57,7 @@ with `ZiLib.dll` for the Nextion font generator.
 | `preview_gallery/gallery.html`, `gallery.js`, `capture.mjs`, `docs_overview.py` | Gallery page, headless capture and docs comparison |
 | `check_preview_coverage.py` | Verify every panel type maps to a page in both layouts |
 | `check_frontend_styles.py` | Check the frontend CSS against the design tokens and scale |
-| `readme_images/gen_readme_images.py` | Capture the README hero and step images from `readme_images/src/` |
+| `readme_images/gen_readme_images.py` | Capture the README figures from `readme_images/src/`, their screens rendered by the hub (`--only` writes one figure) |
 | `readme_images/gen_editor_screenshots.py`, `capture_editor.mjs` | Capture the README editor and dashboard card screenshots from a throwaway Home Assistant |
 
 ### Translations, versions and releases

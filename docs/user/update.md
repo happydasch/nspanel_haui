@@ -101,6 +101,7 @@ The hub validates the file before installing it. Choosing a file names it under 
 - **Try again.** Open the **Updates** sidebar, press **Install** beside **Firmware** or **Display (TFT)**, and choose an offered update, a release, **From URL** or **From local file**.
 - **Display update fails.** The sidebar, the **HAUI Display** entity and `nspanel_haui.update_tft` say why: the panel's own reason (no network, the server's answer, a refused display) or the reason the hub would not start the install. See [TFT Upload Failures](troubleshooting.md#tft-upload-failures).
 - **An install that will not start.** A second install while one is running is refused with its start time instead of being reported as started; wait for it, or power-cycle the panel if the transfer never finishes.
+- **A local file is refused as staged.** Home Assistant holds an uploaded image in memory until the panel has read it, and releases it five minutes after the panel last asked for a piece of it; a retry for the same panel replaces the file the earlier attempt left behind instead of adding another. The message names how long until room returns, and restarting Home Assistant clears the staged files at once.
 - **Go back to an older version.** The Marketplace does not downgrade. Restore a backup; see [Rollback](../develop/upgrading.md#rollback).
 
 ## Upgrading from older versions

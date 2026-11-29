@@ -2,7 +2,7 @@
 """Export the README images to ``docs/assets/readme/``.
 
 Each image is an HTML page in ``src/`` captured with headless Chrome at twice its CSS
-size. The hero's two screens are the hub's own renders of the sample panels in
+size. The screens a figure shows are the hub's own renders of the panels in
 ``SCREENS``, taken through the card gallery like ``gen_preview_gallery.py --png``.
 
 The README links the images by absolute ``raw.githubusercontent.com`` URLs: the
@@ -11,6 +11,7 @@ Marketplace shows the README, and mermaid diagrams are not drawn there.
 Usage::
 
     python -m scripts.readme_images.gen_readme_images
+    python -m scripts.readme_images.gen_readme_images --only camera
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ IMAGES = {
     "editor": (1000, 236),
     "quick-start": (1000, 236),
     "panels": (1000, 236),
+    "camera": (1000, 320),
 }
 WHITE = "#ffffff"
 
@@ -57,45 +59,65 @@ def _tile(entity: str, name: str, icon: str, color: str) -> dict[str, str]:
     }
 
 
-# The hero's screens, one panel per orientation: src/hero.html shows
-# screens/<orientation>/<key>.png
-SCREENS: dict[str, dict[str, Any]] = {
+def _camera_panel() -> dict[str, Any]:
+    """The camera panel the camera figure shows: the sample world's front door."""
+    return {
+        "type": "camera",
+        "key": "camera",
+        "title": "Front Door",
+        "item": {"item": "camera.front_door"},
+    }
+
+
+# The figures' screens, per orientation: src/<figure>.html shows
+# screens/<orientation>/<key>.png: the hero `grid` and `clock`, the camera figure both
+# `camera` pages.
+SCREENS: dict[str, dict[str, dict[str, Any]]] = {
     "landscape": {
-        "type": "grid",
-        "key": "grid",
-        "title": "Living Room",
-        "items": [
-            _tile("light.lamp", "Light", "mdi:lightbulb", "#e6cf1c"),
-            _tile("cover.blind", "Cover", "mdi:blinds-horizontal", "#f2801d"),
-            _tile("media_player.tv", "Music", "mdi:music", "#e58fce"),
-            _tile("vacuum.robot", "Vacuum", "mdi:robot-vacuum", "#63c31e"),
-            _tile("scene.movie", "Scenes", "mdi:play-box-outline", "#2f9be0"),
-            _tile("climate.living", "Climate", "mdi:snowflake", "#6b63e6"),
-        ],
+        "grid": {
+            "type": "grid",
+            "key": "grid",
+            "title": "Living Room",
+            "items": [
+                _tile("light.lamp", "Light", "mdi:lightbulb", "#e6cf1c"),
+                _tile("cover.blind", "Cover", "mdi:blinds-horizontal", "#f2801d"),
+                _tile("media_player.tv", "Music", "mdi:music", "#e58fce"),
+                _tile("vacuum.robot", "Vacuum", "mdi:robot-vacuum", "#63c31e"),
+                _tile("scene.movie", "Scenes", "mdi:play-box-outline", "#2f9be0"),
+                _tile("climate.living", "Climate", "mdi:snowflake", "#6b63e6"),
+            ],
+        },
+        "camera": _camera_panel(),
     },
     "portrait": {
-        "type": "clock",
-        "key": "clock",
-        "title": "Clock",
-        "background": "autumn",
-        "item": {"item": "weather.home"},
-        "items": [],
+        "clock": {
+            "type": "clock",
+            "key": "clock",
+            "title": "Clock",
+            "background": "autumn",
+            "item": {"item": "weather.home"},
+            "items": [],
+        },
+        "camera": _camera_panel(),
     },
 }
 
 
 def _render_panel(
-    loop: asyncio.AbstractEventLoop, display_model: str, panel: dict[str, Any]
+    loop: asyncio.AbstractEventLoop,
+    display_model: str,
+    panels: dict[str, dict[str, Any]],
+    panel: dict[str, Any],
 ) -> dict[str, Any]:
     import custom_components.nspanel_haui as nspanel_haui
     from custom_components.nspanel_haui.web.preview.virtual_panel import VirtualPanelHost
 
-    # Both panels: with a single one the header has no previous/next arrows
+    # Every panel of the orientation: with a single one the header has no arrows
     store = {
         "devices": {
             "kitchen": {
                 "config": {"home_panel": panel["key"], "display_model": display_model},
-                "panels": list(SCREENS.values()),
+                "panels": list(panels.values()),
             }
         }
     }
@@ -122,12 +144,13 @@ def render_screens() -> dict[str, dict[str, Any]]:
     try:
         sample_world.install_runtime_stubs(loop)
         with time_machine.travel(gallery.FROZEN_NOW, tick=False):
-            return {
-                orientation: {
-                    panel["key"]: _render_panel(loop, gallery.DEVICES[orientation], panel)
+            renders: dict[str, dict[str, Any]] = {}
+            for orientation, panels in SCREENS.items():
+                renders[orientation] = {
+                    key: _render_panel(loop, gallery.DEVICES[orientation], panels, panel)
+                    for key, panel in panels.items()
                 }
-                for orientation, panel in SCREENS.items()
-            }
+            return renders
     finally:
         loop.call_soon_threadsafe(loop.stop)
         thread.join(timeout=5)
@@ -158,7 +181,16 @@ def serve_gallery(renders: dict[str, dict[str, Any]]) -> http.server.ThreadingHT
 def main() -> None:
     parser = argparse.ArgumentParser(description="Export the README images.")
     parser.add_argument("--chrome", help="Chrome or Chromium executable")
+    parser.add_argument(
+        "--only",
+        help="Comma-separated figure names to write, so a change to one figure leaves "
+        f"the others alone (any of: {', '.join(IMAGES)})",
+    )
     args = parser.parse_args()
+    wanted = [name.strip() for name in args.only.split(",")] if args.only else list(IMAGES)
+    unknown = [name for name in wanted if name not in IMAGES]
+    if unknown:
+        parser.error(f"unknown figure(s) {', '.join(unknown)}; pick from {', '.join(IMAGES)}")
     chrome = gallery.find_chrome(args.chrome)
     # The gallery page draws the screens' icons with this webfont
     gallery.unpack_icons()
@@ -181,7 +213,8 @@ def main() -> None:
             server.shutdown()
 
         TARGET.mkdir(parents=True, exist_ok=True)
-        for name, (width, height) in IMAGES.items():
+        for name in wanted:
+            width, height = IMAGES[name]
             path = TARGET / f"{name}.png"
             subprocess.run(
                 [

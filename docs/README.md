@@ -46,6 +46,7 @@ The integration in Home Assistant decides what the panel shows. The firmware on 
 - **The display dims and turns off** after its timeouts. A touch wakes it; if an idle page is shown, the touch leaves that page. See [Screen](user/editor/device.md#screen).
 - **An idle page** can open after inactivity, like a screensaver, and returns to the previous panel on wake. See [Home & idle](user/editor/device.md#home-idle).
 - **Notifications queue** on the panel and blink the notification indicator until they are read. See [Actions → Notifications](user/actions.md#notifications).
+- **A picture is not a widget**: a [camera panel](user/panels/panel_camera.md) keeps one camera's picture current on the glass, and [`show_image`](user/actions.md#images-on-the-panel) draws an image into a rectangle of whatever page is showing. See [A camera on the panel](user/actions.md#a-camera-on-the-panel).
 
 ## User guide
 

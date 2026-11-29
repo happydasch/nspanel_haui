@@ -43,6 +43,15 @@ from .panel_edits import edit_panels
 _LOGGER = logging.getLogger(__name__)
 
 _UPDATE_UPLOAD_TTL = 60 * 60
+# How long a staged file survives once the panel has stopped reading it. The
+# panel fetches a TFT one 4 KB range at a time, so a running transfer keeps
+# asking for bytes while an install that never downloaded (or one the hub gave
+# up on) frees its memory within minutes instead of at the hour-long TTL.
+_STAGED_UPLOAD_LEASE = 5 * 60
+# A file no one has read yet: the install it was staged for gives up after the
+# controller's own timeout (``INSTALL_TIMEOUT_SECONDS``, 20 min), so a file the
+# panel never asked for cannot be needed after that.
+_STAGED_UPLOAD_UNREAD_TTL = 20 * 60
 _TFT_UPLOAD_MAX_BYTES = 16 * 1024 * 1024
 _UPLOAD_MAX_BYTES = {"tft": _TFT_UPLOAD_MAX_BYTES, "firmware": FIRMWARE_MAX_BYTES}
 _STAGED_UPLOAD_MAX_BYTES = 64 * 1024 * 1024
@@ -57,6 +66,12 @@ _StartInstall = Callable[[Any, str | None, str | None], Awaitable[Any]]
 class _StagedUpdate:
     content: bytes
     expires_at: float
+    # ``(entry_id, device, kind)`` of the upload this file belongs to: a retry in
+    # the same slot replaces the file it stands for instead of adding a copy.
+    scope: tuple[str, str, str] | None = None
+    # The end of ``_UPDATE_UPLOAD_TTL`` counted from the upload; a second lease
+    # never outlives it, and None means ``expires_at`` is still that end.
+    hard_expires_at: float | None = None
 
 
 def _staged_updates(hass: Any) -> dict[str, _StagedUpdate]:
@@ -71,33 +86,104 @@ def _prune_staged_updates(artifacts: dict[str, _StagedUpdate]) -> None:
             del artifacts[token]
 
 
+def _same_slot(
+    artifacts: dict[str, _StagedUpdate], scope: tuple[str, str, str]
+) -> dict[str, _StagedUpdate]:
+    """Return the staged files a new upload for ``scope`` stands for."""
+    return {token: artifact for token, artifact in artifacts.items() if artifact.scope == scope}
+
+
+def _staging_full_error(artifacts: dict[str, _StagedUpdate]) -> ApiError:
+    """Refuse a file and say when the staging area has room again."""
+    total_bytes = sum(len(artifact.content) for artifact in artifacts.values())
+    _LOGGER.warning(
+        "Refused an update upload: %d staged files (%d MiB) fill the staging area",
+        len(artifacts),
+        total_bytes // (1024 * 1024),
+    )
+    frees_in = (
+        min((artifact.expires_at for artifact in artifacts.values()), default=time.monotonic())
+        - time.monotonic()
+    )
+    minutes = max(1, round(frees_in / 60))
+    return ApiError(
+        "Too many update files are currently staged; "
+        f"the oldest one is released in about {minutes} min",
+        429,
+    )
+
+
+def _lease_staged_update(artifact: _StagedUpdate) -> None:
+    """Hold a staged file while the panel is still reading it.
+
+    Every served request moves the release deadline to ``_STAGED_UPLOAD_LEASE``
+    from now, so a transfer that is running (the panel asks for one range per
+    chunk) keeps its file, and one that stopped — a failed download, an install
+    the hub gave up on, a finished one — releases its memory minutes later
+    instead of an hour later. Never beyond ``_UPDATE_UPLOAD_TTL`` from the upload.
+    """
+    hard = artifact.hard_expires_at if artifact.hard_expires_at is not None else artifact.expires_at
+    artifact.expires_at = min(hard, time.monotonic() + _STAGED_UPLOAD_LEASE)
+
+
 async def _expire_staged_update(hass: Any, token: str, expires_at: float) -> None:
     """Release staged bytes even if no later API request arrives."""
-    await asyncio.sleep(max(0, expires_at - time.monotonic()))
-    artifact = _staged_updates(hass).get(token)
-    if artifact is not None and artifact.expires_at == expires_at:
-        del _staged_updates(hass)[token]
+    while True:
+        await asyncio.sleep(max(0, expires_at - time.monotonic()))
+        artifact = _staged_updates(hass).get(token)
+        if artifact is None:
+            return
+        if artifact.expires_at <= time.monotonic():
+            del _staged_updates(hass)[token]
+            return
+        # A served request extended the lease; wait for its new deadline.
+        expires_at = artifact.expires_at
 
 
-def _stage_update(hass: Any, image: bytes) -> str:
-    """Keep ``image`` for ``_UPDATE_UPLOAD_TTL`` seconds and return its download token.
+def _stage_update(hass: Any, image: bytes, scope: tuple[str, str, str]) -> str:
+    """Stage ``image`` and return the token the panel downloads it with.
+
+    The file is held for ``_STAGED_UPLOAD_UNREAD_TTL`` until the panel first
+    reads it, then for ``_STAGED_UPLOAD_LEASE`` after each read, and never longer
+    than ``_UPDATE_UPLOAD_TTL``.
+
+    Args:
+        image (bytes): The uploaded display or firmware image
+        scope (tuple[str, str, str]): ``(entry_id, device, kind)`` the file is for;
+            the earlier file of the same slot does not count against the staging
+            budget, because this upload replaces it once its install has started.
 
     Raises:
         ApiError: When the staging area is full
     """
     artifacts = _staged_updates(hass)
     _prune_staged_updates(artifacts)
-    total_bytes = sum(len(artifact.content) for artifact in artifacts.values())
+    superseded = _same_slot(artifacts, scope)
+    retained = {token: artifact for token, artifact in artifacts.items() if token not in superseded}
+    total_bytes = sum(len(artifact.content) for artifact in retained.values())
     if (
-        len(artifacts) >= _STAGED_UPLOAD_MAX_COUNT
+        len(retained) >= _STAGED_UPLOAD_MAX_COUNT
         or total_bytes + len(image) > _STAGED_UPLOAD_MAX_BYTES
     ):
-        raise ApiError("Too many update files are currently staged; try again shortly", 429)
+        raise _staging_full_error(retained)
     token = secrets.token_urlsafe(32)
-    expires_at = time.monotonic() + _UPDATE_UPLOAD_TTL
-    artifacts[token] = _StagedUpdate(image, expires_at)
+    hard_expires_at = time.monotonic() + _UPDATE_UPLOAD_TTL
+    expires_at = time.monotonic() + _STAGED_UPLOAD_UNREAD_TTL
+    artifacts[token] = _StagedUpdate(image, expires_at, scope, hard_expires_at)
     hass.async_create_task(_expire_staged_update(hass, token, expires_at))
     return token
+
+
+def _drop_superseded_updates(hass: Any, scope: tuple[str, str, str], token: str) -> None:
+    """Release the earlier files of a slot once its new install has started.
+
+    Not before: until the install starts the panel may still be downloading the
+    file this upload replaces, and taking its bytes away would end that transfer
+    mid-flight.
+    """
+    artifacts = _staged_updates(hass)
+    for old_token in [t for t, a in artifacts.items() if a.scope == scope and t != token]:
+        del artifacts[old_token]
 
 
 def _artifact_base_url(hass: Any) -> str | None:
@@ -280,7 +366,8 @@ class DeviceUpdateUploadView(HomeAssistantView):
         if validation_error:
             raise ApiError(validation_error, 400)
 
-        token = _stage_update(hass, image)
+        scope = (entry_id, device_name, kind)
+        token = _stage_update(hass, image, scope)
         download_url = f"{base_url}/api/nspanel_haui/update_artifact/{token}"
         start, install_error = (
             (_start_tft_install, _tft_install_error)
@@ -298,6 +385,8 @@ class DeviceUpdateUploadView(HomeAssistantView):
             _staged_updates(hass).pop(token, None)
             raise ApiError(update_error, 502)
 
+        # The install is running, so the file this one replaces is done with.
+        _drop_superseded_updates(hass, scope, token)
         return self.json({"status": "ok", "devices_updated": [device_name], "update": result})
 
 
@@ -359,10 +448,17 @@ class DeviceUpdateArtifactView(HomeAssistantView):
         artifact = self._artifact(request)
         if artifact is None:
             return web.Response(status=404)
-        return self._response(request, artifact)
+        response = self._response(request, artifact)
+        if response.status in (200, 206):
+            _lease_staged_update(artifact)
+        return response
 
     async def head(self, request: web.Request, token: str) -> web.Response:
-        """Return image headers for clients that probe before downloading."""
+        """Return image headers for clients that probe before downloading.
+
+        A ``HEAD`` keeps no lease: it is the hub's own size estimate for the
+        install's progress, not the panel reading the file.
+        """
         artifact = self._artifact(request)
         if artifact is None:
             return web.Response(status=404)

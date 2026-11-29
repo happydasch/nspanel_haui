@@ -62,6 +62,31 @@ from .image_program import Rect, cover_image, fill_run, fit_image
 #: room or a noisier sensor without repainting the frame, and is still a quarter of
 #: a channel, so what it hides is invisible on the panel.
 DEAD_BAND: Final = 24
+#: Per-channel distance two neighbouring cells may differ by and still share one
+#: fill in **a whole paint** - the paint that shows the picture, not an update.
+#:
+#: Without it a photograph costs about one fill per cell however small the cell is,
+#: and that is what decided the picture's detail: measured on photographic frames
+#: with sensor noise at the camera page's 320x240 landscape area, a whole paint at
+#: cell 2 cost 15 400-16 600 runs against ``high``'s 12 000, so the planner coarsened
+#: to 3 px - the option promised 2 px and drew 25 % fewer cells, on every area and
+#: every quality, with the finer probe re-priced the same way so it never came back.
+#: Merging within twelve costs 5 400-11 200 runs there (magnified portrait: 8 700-
+#: 11 200), which fits, and lands 25 % closer to the frame than the 3 px picture it
+#: replaces - measured as mean absolute error against the frame the camera sent.
+#:
+#: Twelve is the largest tolerance that stays **inside** ``DEAD_BAND``, and that is
+#: the rule: every cell a span covers is within this of the span's colour, so the
+#: next update sees a difference its dead band already hides and does not repaint
+#: the cell for the merge's sake. A merged cell can never be the cell's own colour,
+#: so a span carries the colour of the cell it started from and compares every cell
+#: it grows over with that same colour, never with its neighbour - otherwise the
+#: error the band hides would accumulate a row at a time.
+#:
+#: An **update** never uses it: there a span covers cells that changed, and joining
+#: a changed cell with a neighbour that is already right on the panel would paint
+#: that neighbour again for nothing (``_merged``).
+PAINT_TOLERANCE: Final = 12
 #: Cell sizes a stream may use, in display pixels. Two is fine detail for a small
 #: rectangle, twenty-four is a full-page mosaic that keeps a panning camera at a
 #: frame or two a second.
@@ -348,7 +373,7 @@ class DeltaPlanner:
             full = self._painted is None or self._repaint or refresh_due
             if full and self._startup_cell is not None:
                 # Paint over the coarse image instead of clearing it for every pass.
-                spans = _merged(grid)
+                spans = _merged(grid, tolerance=PAINT_TOLERANCE)
                 # A clear can sometimes fit a finer grid. Keep that quality rather
                 # than coarsening just to avoid the clear.
                 if len(spans) > self.first_runs:
@@ -392,7 +417,11 @@ class DeltaPlanner:
                 break
             while self._startup_cell is None or cell < self._startup_cell:
                 grid = _grid(canvas, self.rect, cell)
-                spans = _full_spans(grid) if self._startup_cell is None else _merged(grid)
+                spans = (
+                    _full_spans(grid)
+                    if self._startup_cell is None
+                    else _merged(grid, tolerance=PAINT_TOLERANCE)
+                )
                 if len(spans) <= budget:
                     self._startup_cell = cell
                     self.frames += 1
@@ -459,10 +488,22 @@ def _far(a: int, b: int, band: int) -> bool:
     )
 
 
+def _within(a: int, b: int, tolerance: int) -> bool:
+    """Whether two RGB565 colours are within ``tolerance`` on every channel.
+
+    The mirror of ``_far`` with the same measure, so a whole paint's merge
+    (``PAINT_TOLERANCE``) and an update's dead band are one language. Equal
+    colours answer without decoding, which is the whole of an update's merge and
+    most of a flat picture's.
+    """
+    return a == b or not _far(a, b, tolerance)
+
+
 def _merged(
     grid: list[list[int]],
     painted: list[list[int]] | None = None,
     band: int = 0,
+    tolerance: int = 0,
 ) -> list[_Span]:
     """Merge ``grid`` into spans, skipping what ``painted`` already covers.
 
@@ -472,14 +513,22 @@ def _merged(
     neighbour - already right on the panel - never joins a span, and what is
     painted is only what changed.
 
-    Deliberately not ``image_program._spans``: that one merges *neighbours within a
-    colour tolerance* on source colours, which is right for a still image painted
-    once, and wrong here - a span merged with tolerance would paint a colour the
-    grid does not hold, so the model the next frame compares against would drift
-    from the display by the tolerance every frame. This one merges exact display
-    colours only, and skips the cells a dead band already covers; the two agree on
-    a full paint of the same grid, which is what
-    ``tests/test_image_stream.py::test_the_two_merges_agree_on_a_full_paint`` pins.
+    ``tolerance`` widens "equal" to "within that many eight-bit steps a channel",
+    and it is for a **whole paint** only (``_full_spans``): every cell is painted
+    there anyway, so a photograph - whose neighbouring cells all differ slightly -
+    collapses into spans instead of costing one fill per cell, which is the
+    difference between a 2 px picture fitting a stream's budget and not
+    (``PAINT_TOLERANCE``). Each cell it grows over is compared with the span's own
+    colour, so no cell a span covers is further off than the tolerance, and a
+    ten-cell span cannot drift ten times as far.
+
+    Deliberately not ``image_program._spans`` even so: that one merges *source*
+    colours on a still image painted once and drops spans the canvas colour already
+    covers, while this one works on the display's own RGB565 cells and keeps every
+    span except the clear, so the model the next frame compares against stays the
+    grid the panel shows (``_painted_after``). An update's merge is exact for the
+    same reason it is the one that must be:
+    ``tests/test_image_stream.py::test_an_update_merge_never_mixes_two_display_colours``.
     """
     spans: list[_Span] = []
     previous: dict[tuple[int, int], _Span] = {}
@@ -488,16 +537,20 @@ def _merged(
         for col, colour in enumerate(cells):
             if painted is not None and not _far(painted[row][col], colour, band):
                 continue
-            if current and current[-1].rgb565 == colour and current[-1].x + current[-1].w == col:
+            if (
+                current
+                and current[-1].x + current[-1].w == col
+                and _within(current[-1].rgb565, colour, tolerance)
+            ):
                 current[-1].w += 1
                 continue
             current.append(_Span(col, row, 1, 1, colour))
         # A span grows down into the row above it when that row has one with the
-        # same width and colour: a flat block is then one run, not one per row.
+        # same width and the same colour: a flat block is then one run, not one per row.
         grown: dict[tuple[int, int], _Span] = {}
         for span in current:
             above = previous.get((span.x, span.w))
-            if above is not None and above.rgb565 == span.rgb565:
+            if above is not None and _within(above.rgb565, span.rgb565, tolerance):
                 above.h += span.h
                 grown[(above.x, above.w)] = above
                 continue
@@ -507,12 +560,17 @@ def _merged(
     return spans
 
 
-def _full_spans(grid: list[list[int]]) -> list[_Span]:
-    """Clear to the dominant colour, then paint the cells that differ."""
+def _full_spans(grid: list[list[int]], tolerance: int = PAINT_TOLERANCE) -> list[_Span]:
+    """Clear to the dominant colour, then paint the cells that differ.
+
+    The clear covers the cells the most common colour is already right for; the
+    rest are merged within ``tolerance``, because a whole paint covers every pixel
+    of the rectangle anyway (``_merged``).
+    """
     clearing = _canvas_colour(grid)
     return [
         _Span(0, 0, len(grid[0]), len(grid), clearing),
-        *(span for span in _merged(grid) if span.rgb565 != clearing),
+        *(span for span in _merged(grid, tolerance=tolerance) if span.rgb565 != clearing),
     ]
 
 

@@ -181,9 +181,9 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         # sleeve. The cover art is drawn into exactly the sleeve's rectangle
         # (``haui/page/media.py`` ``ICON_RECT``), so its size is the sleeve's.
         "tIcon": (12, 76, 170, 170),
-        "tMTitle": (190, 76, 248, 30),
-        "tMInterpret": (190, 107, 248, 24),
-        "jProgress": (190, 134, 248, 12),
+        "tMTitle": (196, 76, 242, 30),
+        "tMInterpret": (196, 107, 242, 24),
+        "jProgress": (196, 134, 242, 12),
         "bPrev": (225, 170, 50, 50),
         "bPlay": (290, 170, 50, 50),
         "bNext": (355, 170, 50, 50),

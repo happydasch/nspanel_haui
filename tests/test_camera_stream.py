@@ -469,6 +469,32 @@ def test_a_page_that_asks_for_the_picture_already_running_keeps_it():
 
     assert camera_stream.stream_for(app) is running
     app.hass.async_create_task.assert_not_called()
+    app.controller["esphome"].cancel_stream_draw.assert_not_called()
+
+
+def test_another_rectangle_drops_the_pass_the_old_one_still_painted():
+    """An enlarged picture is seconds of bands, and the page took its area back.
+
+    Left alone, the old pass keeps painting the full-screen picture over the page
+    that replaced it, and the stream that owns the new area cannot send a frame
+    until the panel says it is free - so the picture would be missing for as long
+    as the abandoned pass would have taken.
+    """
+    app = _app()
+    hass, _created = _loop_hass()
+    # The replacement is the loop's step; this test only cares what the worker did.
+    hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+    app.hass = hass
+    quality = PictureQuality(
+        cell=4, fps=4.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
+    )
+    _stream(app, fps=4.0, cell=4, min_cell=4, cover=True, progressive=True, external=False)
+
+    camera_stream.start_page_stream(
+        app, entity_id="camera.front_door", rect=Rect(0, 0, 32, 24), quality=quality
+    )
+
+    app.controller["esphome"].cancel_stream_draw.assert_called_once_with()
 
 
 @pytest.mark.asyncio
@@ -599,6 +625,22 @@ async def test_leaving_the_page_stops_the_stream_from_the_worker():
     assert len(created) == 1
     await created[0]
     assert camera_stream.stream_for(app) is None
+
+
+@pytest.mark.asyncio
+async def test_a_stopping_stream_drops_the_pass_the_panel_is_painting():
+    """Cancelling the loop ends the frames, not the picture already on its way.
+
+    A pass is seconds of bands and the slices still to send describe a rectangle
+    nobody owns any more, so a stop - the service, a page that goes away, an
+    unload - has to take the pass down with it.
+    """
+    app = _app()
+    stream = _stream(app)
+
+    await stream.async_stop()
+
+    app.controller["esphome"].cancel_stream_draw.assert_called_once_with()
 
 
 def test_leaving_a_page_with_no_stream_schedules_nothing():

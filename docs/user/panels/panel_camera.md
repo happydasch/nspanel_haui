@@ -34,9 +34,13 @@ of the picture and the number of frames it can show are the same budget:
 | **Low** | 6-pixel cells | up to 3 000 rectangles | 4 |
 
 *High* is the finest the panel gets: a face is a face, and a large plate or a
-sign is readable. It costs the most to paint, so it aims at one frame a second.
-*Low* is a coarse mosaic that keeps moving scenes honest at four frames a second.
-Whatever you pick, an update only ever pays for the cells that actually changed.
+sign is readable. It costs the most to paint, so it aims at one frame a second —
+and a scene that keeps moving settles nearer half that, because the same picture
+is two and a quarter times as many rectangles as *Medium* makes of it. *Low* is a
+coarse mosaic that keeps moving scenes honest at four frames a second. Whatever
+you pick, an update only ever pays for the cells that actually changed, and
+neighbouring cells of almost the same shade share one rectangle, so a photograph
+does not cost the picture a step of detail.
 
 ## How it behaves
 
@@ -80,4 +84,4 @@ Whatever you pick, an update only ever pays for the cells that actually changed.
   a long stream the panel may no longer be able to describe that picture from what
   it recorded, and the stream then paints it whole for the viewer instead.
 
-The picture is drawn over the page, so the stream ends the moment any other panel opens on top of it — a notification popup included — and it starts again when the camera page is shown again. Closing a popup therefore brings the picture back with a full frame. The magnifier's other area is a different rectangle, so it is a different stream: the old one ends and the new one paints its whole area, which is also why the area the old layout left goes back to the page's background colour first.
+The picture is drawn over the page, so the stream ends the moment any other panel opens on top of it — a notification popup included — and it starts again when the camera page is shown again. Closing a popup therefore brings the picture back with a full frame. The magnifier's other area is a different rectangle, so it is a different stream: the old one ends, the picture it was still painting into the area it gives up is dropped at once instead of finishing, and the new one paints its whole area, which is also why the area the old layout left goes back to the page's background colour first.

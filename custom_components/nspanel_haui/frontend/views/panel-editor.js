@@ -218,10 +218,11 @@ class PanelEditor extends HauiDialog {
 
           ${getPanelOptionGroups(descriptor).map(group => {
             const sectionLabel = group.section ? group.section : t('Configuration');
-            // A section holding lists counts their entries; the one with the panel's items opens with the form.
+            // A section holding lists counts their entries. Every section starts folded, so the
+            // form opens on the preview and the headings alone, whatever the panel type.
             const lists = group.options.filter((opt) => ITEM_LIST_KINDS.includes(opt.kind));
             return html`
-              <details class="haui-config-section" ?open=${lists.some((opt) => opt.kind === 'item_list')}>
+              <details class="haui-config-section">
                 <summary>
                   ${sectionLabel}
                   ${lists.length ? countBadge(itemCount(lists), {

@@ -37,8 +37,8 @@ ICON_RECT = {"landscape": Rect(12, 76, 170, 170), "portrait": Rect(76, 155, 166,
 # window it is shown through; ``tests/test_page_media.py`` checks it against both layouts.
 _METADATA_BOXES: dict[str, dict[str, TextBox]] = {
     "landscape": {
-        "tMTitle": TextBox(248, 30, 2, 30),
-        "tMInterpret": TextBox(248, 24, 2, 30),
+        "tMTitle": TextBox(242, 30, 2, 30),
+        "tMInterpret": TextBox(242, 24, 2, 30),
     },
     "portrait": {
         "tMTitle": TextBox(296, 28, 2, 30),

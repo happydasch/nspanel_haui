@@ -5,6 +5,7 @@ checks what the page gets: fills that stay inside the icon's rectangle.
 """
 
 import io
+import random
 
 import pytest
 
@@ -48,6 +49,27 @@ def _photo(size=(120, 120)):
     draw = ImageDraw.Draw(image)
     draw.ellipse((10, 10, width // 2, height // 2), fill=(240, 200, 30))
     draw.rectangle((width // 3, height // 2, width - 10, height - 10), fill=(20, 30, 200))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _photograph(size=(170, 170)):
+    """A PNG as dear to draw as a photograph: fine detail over a smooth ramp.
+
+    Deterministic noise, from a fixed seed, on top of a two-way gradient - the
+    shape a cover's detail has, and the one the run budget decides between a 2 px
+    mosaic and one fill per pixel.
+    """
+    from PIL import Image
+
+    rnd = random.Random(7)
+    image = Image.new("RGB", size)
+    width, height = size
+    for y in range(height):
+        for x in range(width):
+            base = (x * 200 // width + 40, y * 200 // height + 30, 128)
+            image.putpixel((x, y), tuple(max(0, min(255, c + rnd.randint(-11, 11))) for c in base))
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()
@@ -148,20 +170,21 @@ def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):
 def test_a_photographic_cover_is_drawn_as_a_picture_not_a_mosaic(rect):
     """The default budget is what decides the sleeve's detail (``COVER_RUN_BUDGET``).
 
-    A sleeve is 170 px square in landscape and 166 px in portrait, so a 10-11 px
-    cell - what the ``show_image`` default of 300 runs plans - is a mosaic on
-    either. The cover's own budget and tolerance must reach 2 px cells on both,
-    and they are one decision: lower either and this test fails.
+    A sleeve is 170 px square in landscape and 166 px in portrait, so a 2 px cell
+    - what this budget buys before it is worth the wire - still reads as a mosaic
+    on a photograph. On the ``show_image`` default of 300 runs the same picture is
+    10-11 px blocks. The cover's budget and tolerance are one decision: lower
+    either and this test fails.
     """
     _programs, cell = image_plan(
-        _photo((rect.w, rect.h)),
+        _photograph((rect.w, rect.h)),
         rect,
         budget=media_cover.COVER_RUN_BUDGET,
         progressive=True,
         tolerance=media_cover.COVER_TOLERANCE,
     )
 
-    assert cell <= 2
+    assert cell == 1
 
 
 def test_a_flat_cover_spends_a_fraction_of_its_budget(monkeypatch):

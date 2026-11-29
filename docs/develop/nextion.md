@@ -79,6 +79,7 @@ So `draw_runs` switches the pacer off for the duration of a program (`draw_spaci
 - A run counts as sent only when the queue grew: `send_command()` answers for the display's state, not for the entry, and a full queue or a failed allocation drops the run without an error. Counting it would leave a gap the report calls a success, so the slice fails instead and the hub re-sends the pass. Since the window check (`queue_size() < draw_window`) runs before every send, the queue can only be full through something other than this program — the check makes that visible rather than silent.
 - A finished program is forgotten: `haui_draw_report` clears `haui_draw_program`, `ok` and `awaiting` after it built the payload and before it publishes it. A later buffer overflow therefore cannot re-send a band of an image that is long done, and `haui_draw_retry` gets a `retry` parameter so a re-send starts with the one-shot guard already set instead of clearing it.
 - A page change ends a draw. The hub cancels its slice queue when it sends `goto_page`, and `goto_page` (the firmware script) stops `haui_draw_runs` and `haui_draw_enqueue_batch`, clears the same program state and restores the pacer before it queues the page — the band already sent finishes on the old page and nothing follows it onto the new one. `_handle_page_event` cancels again for a page the display switched to on its own, and a report that still arrives for the cancelled pass finds no draw in flight and is ignored.
+- A camera stream's rectangle can change without a page change: the camera page's magnifier clears the area it gives up and hands the stream another one. The hub drops the rest of the pass in flight in that same worker turn (`cancel_stream_draw`), because a full-screen frame is seconds of bands — the abandoned pass would paint the picture of a layout that is gone, and the stream that owns the new rectangle cannot send a frame while the display is busy (`CameraStream._frame_status`). The slice already on the wire finishes, and the new stream's first frame follows it. Only a stream's own pass is cut: a service image or a page's own draw is left to the next pass that replaces it.
 - The enqueue pass keeps `draw_window` fills in flight — unsent or unacknowledged, which is exactly what `queue_size()` counts — and looks again every `draw_queue_poll` (one component phase). A run only goes out when an acknowledgement freed a place, so **the display's own rate is the rate of the draw**: a slow display is never overrun (12 × a 40-byte fill is a fifth of its 1 KB buffer) and a quick one is streamed until the UART is the limit — 921600 baud carries a 25-byte `fill` every 0.27 ms, about 3 700 a second against the pacer's 500.
 - With the pacer off, one phase transmits everything queued up to `max_commands_per_loop` (12, matching the window), so no phase can dump more than ~300 bytes at the display.
 - A display that stops acknowledging is caught by the draw itself: after `draw_stall_polls` passes with neither a freed place nor a queued run it fails the program and reports — the queue's own 8 s `max_queue_age` would be a long time to leave the pacer off.
@@ -165,6 +166,45 @@ What is *not* the limit: the hub. A delta frame costs 0.9–3 ms at cell 8–12 
 A **failing camera** is not a verdict either: `MAX_CAMERA_FAILURES` consecutive misses are reported once and the retry interval drops to `CAMERA_RETRY_INTERVAL` (30 s), so a doorbell that renegotiates or an integration that reloads carries on by itself. The picture the panel already has stays until then, which is the honest state.
 
 Two smaller rules of the loop: the frame is planned on a `DeltaPlanner.clone()` **taken on the worker** (`deepcopy` on the executor read state the worker was replacing), and a snapshot is shared between the hub's streams of the same entity at the same size for `SNAPSHOT_SHARE_SECONDS` — two panels drawing one camera used to fetch and decode it twice per frame.
+
+### A whole paint merges before it is drawn
+
+An update's merge is exact (`_merged` in `haui/utils/image_stream.py`) and has to
+be: it paints the cells that *changed*, so joining one with a neighbour that is
+already right on the panel repaints that neighbour for nothing. A **whole paint**
+is the opposite case - every cell in the rectangle is painted whatever the merge
+does - so it merges neighbours within `PAINT_TOLERANCE` (12 a channel) and a
+photograph, whose neighbouring cells always differ slightly, collapses into spans
+instead of costing one `fill` per cell.
+
+That is what decides the picture's detail, and missing it made every quality one
+cell coarser than the editor promised. Measured on photographic frames with sensor
+noise across the camera page's four areas (320x240 landscape, 290x290 portrait,
+450x270 and 320x430 enlarged):
+
+| Whole paint, *High*'s 12 000-run budget | fills | cell it lands on | error vs the frame |
+|-----------------------------------------|-------|------------------|--------------------|
+| exact merge | 15 441-28 912 | 3 px (4 px on the busiest) | 10.5-11.0 |
+| merged within 12 | 5 438-11 289 | 2 px on every area | 7.8-8.2 |
+
+The error is the mean absolute difference per channel against the frame the camera
+sent, so the finer picture costs no accuracy: 2 px merged is a quarter closer to
+the frame than the 3 px picture it replaces, and *Medium*/*Low* move to their own
+cells for the same reason. The price is at the other end of the stream - a delta
+at cell 2 is about 1 050-1 250 runs instead of 520 at cell 3, so a scene that keeps
+moving lands nearer half a frame a second at *High* instead of one. The loop drops
+a frame the panel cannot paint, so this is a rate the stream settles at, not a
+backlog.
+
+Two rules keep the merge honest, and both are tested:
+
+- **The tolerance stays inside `DEAD_BAND`.** Every cell a span covers is within
+  `PAINT_TOLERANCE` of the span's colour, so the next update sees a difference its
+  dead band already hides and does not repaint the cell for the merge's sake. A
+  merge wider than the band would churn exactly the cells it saved.
+- **A span is compared with its own colour, never with its neighbour.** Comparing
+  each cell with the one before it would walk the error across a row, so a ten-cell
+  span could be ten times the tolerance away from the cell it started on.
 
 ### Refining waits
 

@@ -40,21 +40,26 @@ if TYPE_CHECKING:
 COVER_MAX_BYTES: Final = 4 * 1024 * 1024
 #: Runs a cover may cost. A cover is a **full paint**, not a stream's update: it
 #: goes up once per track, so it spends the wire on detail the way a camera's
-#: first frame does (``image_stream.FIRST_FRAME_RUNS``). Measured on both sleeves
-#: (170 px in landscape, 165 px in portrait): the ``show_image`` default of 300
-#: runs lands on 10-11 px blocks, which reads as a mosaic, and 4 000 reaches 2 px
-#: blocks, where the picture is the picture (a photo costs 2 077-2 646 runs on the
-#: 170 px sleeve, and simpler art reaches 1 px blocks well inside the cap). The
-#: budget is a cap, not a cost - a flat station logo stops at one pixel per cell
-#: after a few hundred runs either way, and the pass that shows the sleeve at once
-#: comes out of this budget too.
-COVER_RUN_BUDGET: Final = 4000
+#: first frame does (``image_stream.FIRST_FRAME_RUNS``). Measured over the 12
+#: sample backgrounds (``nextion/src_images/bkg``) at ``COVER_TOLERANCE``, on both
+#: sleeves (170 px in landscape, 166 px in portrait) and on both info picture
+#: areas: at 4 000 runs flat art, gradients and station logos already land on one
+#: fill per display pixel (300-1 500 runs, where they stop - the budget is a cap,
+#: not a cost), but every photographic one stays on 2 px blocks (2 129-2 702 runs
+#: on a sleeve), which reads as a mosaic. The last step to cell 1 costs 6 200-
+#: 8 000 runs on a sleeve and 5 965-6 153 on the larger info area, so 8 000 is
+#: what buys it; the worst case is then about 12 s at a panel's measured 657
+#: fills/s, while the coarse pass in front of it shows the picture in ~0.1 s and a
+#: new track replaces a pass in flight instead of queueing behind this one.
+COVER_RUN_BUDGET: Final = 8000
 #: Per-channel delta that still merges into one run, coarser than the module
 #: default (``image_program.COLOUR_TOLERANCE``) because a cover is small art seen
-#: from across a room: at the same budget 16 buys a grid 8 cannot fit - on the
-#: 170 px sleeve a photo reaches cell 2 in 2 077-2 646 runs at 16 where the module
-#: default spends 3 059-3 826 for the same grid - and the banding it can introduce
-#: is invisible at that size.
+#: from across a room. It is what the sleeve's last step is made of: at
+#: ``COVER_RUN_BUDGET`` a photograph reaches one fill per display pixel with this
+#: tolerance (6 200-7 990 runs on either sleeve) and stops at 2 px blocks with the
+#: module default (3 681-3 886) or with 12 (6 741-6 960) - and on the larger info
+#: area it is also the cheapest of the three, 5 965-6 153 runs against 7 112-7 608.
+#: The banding it can introduce is invisible at this size.
 COVER_TOLERANCE: Final = 16
 #: Seconds a cover may take to arrive. Long enough for a slow station logo, short
 #: enough that the off-worker pool is not held by a server that will not answer.
@@ -116,15 +121,15 @@ def cover_runs(
 
     The picture is planned **progressively**: a coarse pass first, then the full
     program over it, so a picture that takes a moment to cross the link shows
-    something at once instead of leaving the sleeve empty. Both passes come out of
+    something at once instead of leaving its area empty. Both passes come out of
     the one budget, and a picture whose coarse pass is already its finest grid is
     sent once (``image_plan``).
 
     Args:
         url: The full address of the picture.
         rect: The widget rectangle the picture goes in, in display pixels.
-        budget: Runs the program may cost; the default is what a full paint of the
-            sleeve is worth (``COVER_RUN_BUDGET``).
+        budget: Runs the program may cost; the default is what a full paint of a
+            page's picture is worth (``COVER_RUN_BUDGET``).
         tolerance: Per-channel delta that still merges into one run
             (``COVER_TOLERANCE``).
 

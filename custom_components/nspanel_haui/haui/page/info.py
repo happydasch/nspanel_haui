@@ -1,22 +1,22 @@
-"""An info panel: a text or a picture, with the panel's shortcut row under it.
+"""An info panel: pages of a text or a picture, with the panel's shortcut row under them.
 
 Where the notification page shows what the hub pushes to it, this page is a panel
-the user fills in: the lines of its `content` option are one text, fitted to the
-page's text area, or - marked with a prefix - a picture::
+the user fills in: its ``pages`` option lists one or more pages, each a text or a
+picture, and the panel shows one at a time. A text is fitted to the page's text
+area, a picture is drawn into it, and the header's inner right button turns to the
+next page once there is more than one.
 
-    Doors are locked after 22:00.
-    image: /local/hallway.jpg
-
-The address is a full `http(s)` URL or a path Home Assistant serves, so a file in the
-configuration's `www` folder is `/local/…`. A picture is drawn into the info page's own
-text area as a program of `fill` rectangles - the display has no image buffer (see
-`haui/page/camera.py`) - and the text widget names the picture until it is painted. A
-card or a thumbnail has no picture to fetch, so it shows that name, not a guess at
+A picture's address is a full ``http(s)`` URL, a path Home Assistant serves - a file
+in the configuration's ``www`` folder is ``/local/…`` - or the address an uploaded
+file got (``/api/nspanel_haui/image/…``). A picture is drawn into the info page's own
+text area as a program of ``fill`` rectangles - the display has no image buffer (see
+``haui/page/camera.py``) - and the text widget names the picture until it is painted.
+A card or a thumbnail has no picture to fetch, so it shows that name, not a guess at
 the picture.
 
-The area is the display's own `info` page: its big text widget, with the six buttons
+The area is the display's own ``info`` page: its big text widget, with the six buttons
 of the panel's shortcut row below it, so the rectangle is the one the HMI compiled
-and `tests/test_page_info.py` checks it against both generated layouts.
+and ``tests/test_page_info.py`` checks it against both generated layouts.
 """
 
 from __future__ import annotations
@@ -31,17 +31,21 @@ from ..abstract.haui_page import HAUIPage
 from ..abstract.haui_panel import HAUIPanel
 from ..abstract.mixins.entity_bar_mixin import EntityBarMixin, item_bar_option
 from ..mapping.descriptor import PageDescriptor, PageOption, _
+from ..mapping.icons import ICO_NEXT_PAGE
 from ..utils.image_program import Rect
 from ..utils.text import TextBox, fit_line, fit_text
 from ..version import firmware_supports_draw_runs
 
-#: What marks a picture; everything else is text. Both prefixes are accepted, so
-#: a text that starts with "image:" can still be a text.
+#: What marks a picture; everything else is text. The same two words are the ``type``
+#: of a stored entry, so a page reads the same whichever shape it is saved in.
 _PICTURE_PREFIX = "image"
 _TEXT_PREFIX = "text"
 
-#: Where a picture goes: the info page's text area (`tText`), in the display pixels
-#: of each HMI. A Nextion reads back a widget's `.txt` and `.val`, never its position or
+#: The function name of the header button that turns to the next page.
+_NEXT_PAGE = "info_next_page"
+
+#: Where a picture goes: the info page's text area (``tText``), in the display pixels
+#: of each HMI. A Nextion reads back a widget's ``.txt`` and ``.val``, never its position or
 #: size, so the values are the ones its layout was compiled from.
 PICTURE_RECT: dict[str, Rect] = {
     "landscape": Rect(12, 65, 426, 180),
@@ -49,7 +53,7 @@ PICTURE_RECT: dict[str, Rect] = {
 }
 
 #: The page's text widget per orientation, as the HMIs compile it (w, h, borderw,
-#: txt_maxl); `tests/test_page_info.py` checks it against both layouts.
+#: txt_maxl); ``tests/test_page_info.py`` checks it against both layouts.
 _TEXT_BOXES: dict[str, TextBox] = {
     "landscape": TextBox(426, 180, 2, 200),
     "portrait": TextBox(296, 293, 2, 200),
@@ -59,12 +63,12 @@ _AUTO_FONTS = (3, 2, 1)
 
 
 def picture_rect(portrait: bool) -> Rect:
-    """The picture area of a display of this orientation (`PICTURE_RECT`)."""
+    """The picture area of a display of this orientation (``PICTURE_RECT``)."""
     return PICTURE_RECT["portrait" if portrait else "landscape"]
 
 
 def text_box(portrait: bool) -> TextBox:
-    """The text widget of a display of this orientation (`_TEXT_BOXES`)."""
+    """The text widget of a display of this orientation (``_TEXT_BOXES``)."""
     return _TEXT_BOXES["portrait" if portrait else "landscape"]
 
 
@@ -80,40 +84,64 @@ def picture_label(url: str) -> str:
 
 @dataclass(frozen=True)
 class PageContent:
-    """What an Info panel shows: a text, or the address of a picture."""
+    """One page of an Info panel: a text, or the address of a picture."""
 
     text: str = ""
     picture: str = ""
 
     @property
     def is_picture(self) -> bool:
-        """Whether this shows a picture instead of a text."""
+        """Whether this page shows a picture instead of a text."""
         return bool(self.picture)
 
 
 def parse_pages(value: object) -> list[PageContent]:
-    """The panel's content option as its entries, in the order it lists them.
+    """The panel's content option as its pages, in the order it lists them.
 
-    A textarea keeps one entry per line, so a plain string is split on its line
-    breaks; a list is accepted too, and either shape may carry blank lines.
+    Two shapes are read. The editor stores a list of entries, one page each - a text,
+    whose own line breaks stay together, or a picture::
+
+        [{"type": "text", "text": "…"}, {"type": "image", "image": "…"}]
+
+    A panel saved before the option became a list holds text instead: one line per
+    entry, *image:* and *text:* marking the kind. It keeps the one screen it used to
+    show - its lines make one text - unless it names pictures, which then become
+    pages of their own.
 
     Args:
-        value: The stored option: a string, a list of strings, or a list of
-            {"item": …} entries.
+        value: The stored option: a list of entries, or the older string, list of
+            strings or list of {"item": …} entries.
 
     Returns:
-        The entries, a text or a picture each.
+        The pages, a text or a picture each.
     """
-    lines: list[str] = []
-    if isinstance(value, str):
-        lines = value.splitlines()
-    elif isinstance(value, (list, tuple)):
-        for entry in value:
-            raw = entry.get("item", "") if isinstance(entry, dict) else entry
-            lines.extend(str(raw).splitlines())
+    if isinstance(value, (list, tuple)) and any(_is_entry(entry) for entry in value):
+        return [page for page in map(_page_from_entry, value) if page is not None]
+    return _saved_pages(value)
 
+
+def _is_entry(entry: object) -> bool:
+    """Whether a stored entry is one of the option's own pages."""
+    if not isinstance(entry, dict):
+        return False
+    return str(entry.get("type", "")).strip().lower() in (_PICTURE_PREFIX, _TEXT_PREFIX)
+
+
+def _page_from_entry(entry: object) -> PageContent | None:
+    """One stored entry as a page, or None when it holds nothing to show."""
+    if not isinstance(entry, dict):
+        return None
+    if str(entry.get("type", "")).strip().lower() == _PICTURE_PREFIX:
+        picture = str(entry.get("image", "")).strip()
+        return PageContent(picture=picture) if picture else None
+    text = str(entry.get("text", "")).strip()
+    return PageContent(text=text) if text else None
+
+
+def _saved_pages(value: object) -> list[PageContent]:
+    """An older content option as pages, keeping the one screen it used to be."""
     entries: list[PageContent] = []
-    for line in lines:
+    for line in _saved_lines(value):
         stripped = line.strip()
         if not stripped:
             continue
@@ -128,7 +156,22 @@ def parse_pages(value: object) -> list[PageContent]:
                 continue
             stripped = content
         entries.append(PageContent(text=stripped))
-    return entries
+    if any(entry.is_picture for entry in entries):
+        return entries
+    text = "\n".join(entry.text for entry in entries)
+    return [PageContent(text=text)] if text else []
+
+
+def _saved_lines(value: object) -> list[str]:
+    """The lines an older content option holds: a textarea keeps one per line."""
+    if isinstance(value, str):
+        return value.splitlines()
+    lines: list[str] = []
+    if isinstance(value, (list, tuple)):
+        for entry in value:
+            raw = entry.get("item", "") if isinstance(entry, dict) else entry
+            lines.extend(str(raw).splitlines())
+    return lines
 
 
 class InfoPage(EntityBarMixin, HAUIPage):
@@ -137,14 +180,14 @@ class InfoPage(EntityBarMixin, HAUIPage):
         page_name="info",
         page_id=5,
         label=_("Info"),
-        description=_("A text or a picture, with the panel's shortcuts under it."),
+        description=_("Pages of a text or a picture, with the panel's shortcuts under them."),
         category="tools",
         options=[
             PageOption(
                 key="pages",
-                kind="list_str",
-                label=_("Content"),
-                description=_("A text, or image: and the address of a picture."),
+                kind="list_content",
+                label=_("Pages"),
+                description=_("A page per entry: a text, or a picture from an address or a file."),
                 section=_("Content"),
             ),
             item_bar_option(6),
@@ -167,7 +210,7 @@ class InfoPage(EntityBarMixin, HAUIPage):
         fnc_left_sec=Component(5, "bFncLSec"),
         fnc_right_pri=Component(6, "bFncRPri"),
         fnc_right_sec=Component(7, "bFncRSec"),
-        # the text area: the panel's text, the picture's name while its picture is
+        # the text area: the page's text, the picture's name while its picture is
         # on its way, and the area a picture is painted into
         text_area=Component(8, "tText"),
         entity_1=Component(9, "bEntity1"),
@@ -185,9 +228,14 @@ class InfoPage(EntityBarMixin, HAUIPage):
     def prepare(self) -> None:
         self._init_entity_bar()
         self._title = ""
-        self._content = PageContent()
+        # the pages, and what each one puts on the display: a fitted text, or an
+        # empty string for a picture, with the font its text is shown in
+        self._pages: list[PageContent] = []
+        self._page_texts: list[str] = []
+        self._page_fonts: list[int] = []
+        self._current_page = 0
         self._font = _AUTO_FONTS[-1]
-        self._font_sent = False
+        self._sent_font: int | None = None
         # the picture: its address, whether the display holds it, and a token that
         # drops an answer meant for content that is no longer shown
         self._picture_url = ""
@@ -197,71 +245,87 @@ class InfoPage(EntityBarMixin, HAUIPage):
 
     def start_panel(self, panel: HAUIPanel) -> None:
         self._title = panel.get_title()
-        self._content = self._plan_content(parse_pages(self.option(panel, "pages")))
+        self._plan_pages(parse_pages(self.option(panel, "pages")))
+        self._current_page = self._saved_page(panel)
         self._picture_supported = firmware_supports_draw_runs(
             (self.app.device.device_info or {}).get("yaml_version")
         )
-        if not self._picture_supported and self._content.is_picture:
+        if not self._picture_supported and any(page.is_picture for page in self._pages):
             self.log(
-                "info page: this panel's firmware cannot draw an image, so the picture's "
+                "info page: this panel's firmware cannot draw an image, so a picture's "
                 "name stays instead. Update the firmware to show it.",
                 level="WARNING",
             )
+        # The header's inner right button turns the page; with one page it keeps
+        # the notification indicator it usually shows.
+        btn_right_sec: tuple | dict = self.COMPONENTS.fnc_right_sec
+        if len(self._pages) > 1:
+            btn_right_sec = {
+                "fnc_component": self.COMPONENTS.fnc_right_sec,
+                "fnc_name": _NEXT_PAGE,
+                "fnc_args": {
+                    "icon": ICO_NEXT_PAGE,
+                    "color": self.get_color("header_accent"),
+                    "visible": True,
+                },
+            }
         self.set_function_buttons(
             self.COMPONENTS.fnc_left_pri,
             self.COMPONENTS.fnc_left_sec,
             self.COMPONENTS.fnc_right_pri,
-            self.COMPONENTS.fnc_right_sec,
+            btn_right_sec,
         )
         self.setup_entity_bar(panel)
 
     def render_panel(self, panel: HAUIPanel) -> None:
-        if not self._font_sent:
-            self.send_cmd(f"{self.COMPONENTS.text_area.name}.font={self._font}")
-            self._font_sent = True
         self.set_title(self._title)
-        self._show_content()
+        self._show_page()
         self.update_entity_bar()
 
     def _stop_panel(self, panel: HAUIPanel) -> None:
         # a picture still on its way belongs to a panel that is gone
         self._picture_token += 1
 
-    def _plan_content(self, entries: list[PageContent]) -> PageContent:
-        """The one content this panel shows, in the largest font that holds it.
+    def _plan_pages(self, pages: list[PageContent]) -> None:
+        """What each page shows, its text in the largest font that holds it.
 
-        The page has no pager, so it shows one screen: the panel's texts make one
-        text, and a picture is shown when the panel's single entry is one.
+        The panel shows one page at a time, so every text gets the font of its own
+        screen instead of the smallest one all of them would need. A picture's name
+        is fitted in the smallest font, the size a name is most likely to fit whole
+        in.
         """
-        pictures = [entry for entry in entries if entry.is_picture]
-        if pictures and len(entries) > 1:
-            self.log(
-                "info page: this page shows one thing, so a text and a picture cannot "
-                "share it; the first line is shown. Give the picture its own panel.",
-                level="WARNING",
-            )
-            return entries[0]
-        if pictures:
-            return pictures[0]
-        text = "\n".join(entry.text for entry in entries)
-        if not text:
-            return PageContent()
-        # the largest font that still fits the text on the one screen the page shows
+        self._pages = pages
+        self._page_texts = []
+        self._page_fonts = []
         box = text_box(self.app.device.is_portrait)
-        pages: list[str] = []
-        for font in _AUTO_FONTS:
-            pages = fit_text(text, font, box)
-            if len(pages) <= 1:
-                break
-        self._font = font
-        if len(pages) > 1:
-            self.log(
-                "info page: the text is longer than the page's area at the smallest "
-                "font, so it is cut after the first screen. Shorten it, or give the "
-                "rest its own info panel.",
-                level="WARNING",
-            )
-        return PageContent(text=pages[0] if pages else text)
+        for number, page in enumerate(pages, start=1):
+            if page.is_picture:
+                self._page_texts.append("")
+                self._page_fonts.append(_AUTO_FONTS[-1])
+                continue
+            font = _AUTO_FONTS[-1]
+            screens: list[str] = []
+            for candidate in _AUTO_FONTS:
+                screens = fit_text(page.text, candidate, box)
+                if len(screens) <= 1:
+                    font = candidate
+                    break
+            if len(screens) > 1:
+                self.log(
+                    f"info page: page {number} is longer than the area at the smallest "
+                    "font, so it is cut after the first screen. Shorten it, or give the "
+                    "rest its own page.",
+                    level="WARNING",
+                )
+            self._page_texts.append(screens[0] if screens else page.text)
+            self._page_fonts.append(font)
+
+    def _saved_page(self, panel: HAUIPanel) -> int:
+        """The page the panel was left on, kept only while the panel still has it."""
+        saved = panel.get_state("current_page", 0)
+        if isinstance(saved, int) and 0 <= saved < len(self._pages):
+            return saved
+        return 0
 
     # display
 
@@ -270,18 +334,42 @@ class InfoPage(EntityBarMixin, HAUIPage):
         """The rectangle of the info page's picture area on this display."""
         return picture_rect(self.app.device.is_portrait)
 
-    def _show_content(self) -> None:
-        """Put the panel's content on the display."""
+    def _show_page(self) -> None:
+        """Put the current page on the display."""
         with self.rec_cmd:
-            if not self._content.text and not self._content.is_picture:
+            if not self._pages:
+                self._set_font(_AUTO_FONTS[-1])
                 self._show_text(self.translate("Nothing to show"))
-            elif self._content.is_picture:
-                self._show_picture(self._content.picture)
+                return
+            page = self._pages[self._current_page]
+            self._set_font(self._page_fonts[self._current_page])
+            if page.is_picture:
+                self._show_picture(page.picture)
             else:
-                self._show_text(self._content.text)
+                self._show_text(self._page_texts[self._current_page])
+
+    def _set_font(self, font: int) -> None:
+        """Put the text area on a page's font, unless the display is already on it.
+
+        The font is the widget's, so it outlives a panel; changing pages sends it
+        only when the next page asks for another size.
+        """
+        self._font = font
+        if self._sent_font == font:
+            return
+        self.send_cmd(f"{self.COMPONENTS.text_area.name}.font={font}")
+        self._sent_font = font
+
+    def _advance_page(self) -> None:
+        """Turn to the next page, wrapping, and remember it on the panel."""
+        if len(self._pages) < 2:
+            return
+        self._current_page = (self._current_page + 1) % len(self._pages)
+        if self.panel is not None:
+            self.panel.set_state("current_page", self._current_page)
 
     def _show_text(self, text: str) -> None:
-        """Show the panel's text; the text widget covers the picture area.
+        """Show a page's text; the text widget covers the picture area.
 
         A picture still on its way belongs to content that is no longer shown: the
         token drops it, so a slow fetch cannot paint over the text.
@@ -293,7 +381,7 @@ class InfoPage(EntityBarMixin, HAUIPage):
         self.show_component(self.COMPONENTS.text_area)
 
     def _show_picture(self, url: str) -> None:
-        """Show the panel's picture, or its name until the picture is on the display."""
+        """Show a page's picture, or its name until the picture is on the display."""
         if self._picture_url == url and self._picture_shown:
             # a refresh repaints widgets, not the page: the picture stays as it is
             return
@@ -315,9 +403,9 @@ class InfoPage(EntityBarMixin, HAUIPage):
     def _picture_ready(
         self, token: int, runs: list[str] | None, error: BaseException | None
     ) -> None:
-        """Paint the picture the hub prepared, once it is still this panel's."""
+        """Paint the picture the hub prepared, once it is still this page's."""
         if token != self._picture_token:
-            # other content, another panel or a closed page took its place
+            # other content, another page, another panel or a closed page took its place
             return
         if error is not None or not runs:
             self.log(
@@ -334,6 +422,10 @@ class InfoPage(EntityBarMixin, HAUIPage):
     # callback
 
     def callback_function_component(self, fnc_id: str, fnc_name: str) -> None:
-        """Handle a press on one of the panel's shortcut buttons."""
+        """Handle a press on the page's button or on one of the panel's shortcuts."""
+        if fnc_name == _NEXT_PAGE:
+            self._advance_page()
+            self._show_page()
+            return
         if not self.callback_entity_bar(fnc_id, fnc_name):
             self.log(f"{fnc_id}, {fnc_name}")

@@ -18,12 +18,14 @@ from PIL import Image, ImageDraw
 from custom_components.nspanel_haui.haui.utils.color import rgb_to_rgb565
 from custom_components.nspanel_haui.haui.utils.image_program import Rect, fit_image
 from custom_components.nspanel_haui.haui.utils.image_stream import (
+    DEAD_BAND,
     DEFAULT_CELL_PX,
     DEFAULT_FRAME_RUNS,
     FIRST_FRAME_RUNS,
     MAX_CELL_PX,
     MIN_CELL_PX,
     MIN_FRAME_RUNS,
+    QUALITY,
     DeltaPlanner,
     ImageStreamError,
 )
@@ -76,6 +78,24 @@ def _noisy(image: Image.Image, sigma: float, seed: int) -> Image.Image:
                 max(0, min(255, int(blue + shift))),
             )
     return noisy
+
+
+def _photograph(rect: Rect, seed: int = 7) -> Image.Image:
+    """A frame as dear to paint as a camera's: per-channel detail over a ramp.
+
+    Deterministic noise from a fixed seed - the shape a snapshot has, and the one
+    that decides whether a quality's budget buys its own cell or one coarser.
+    """
+    rnd = random.Random(seed)
+    image = Image.new("RGB", (rect.w, rect.h))
+    pixels = image.load()
+    for y in range(rect.h):
+        for x in range(rect.w):
+            base = (x * 200 // rect.w + 40, y * 200 // rect.h + 30, 128)
+            pixels[x, y] = tuple(
+                max(0, min(255, channel + rnd.randint(-11, 11))) for channel in base
+            )
+    return image
 
 
 def test_the_first_frame_paints_the_rectangle_and_an_identical_one_sends_nothing():
@@ -454,21 +474,22 @@ def test_a_refinement_waits_before_sharpening_again():
     )
 
 
-def test_the_stream_merge_never_mixes_two_display_colours():
-    """The stream's merge is exact, and that is what keeps its model true.
+def test_an_update_merge_never_mixes_two_display_colours():
+    """An update's merge is exact, and that is what keeps its model true.
 
-    It is a separate function from ``image_program._spans`` on purpose: a still
-    image may merge neighbours within a colour tolerance because it is painted
-    once, while a span here that carried a colour its cells do not have would make
-    the model the next frame compares against drift from the display by that
-    tolerance, every frame.
+    An update paints the cells that changed, so joining a changed cell with a
+    neighbour that is already right on the panel would repaint that neighbour for
+    nothing - and the neighbour's cell would be overwritten with a colour that is
+    not it. A **whole** paint is the opposite case and merges within
+    ``PAINT_TOLERANCE`` (``test_a_whole_paint_merges_neighbours_within_the_paint_tolerance``).
     """
     from custom_components.nspanel_haui.haui.utils.image_stream import _merged
 
     rnd = random.Random(11)
     grid = [[rgb_to_rgb565((rnd.randrange(0, 40, 8), 32, 64)) for _ in range(9)] for _ in range(6)]
+    painted = [[0] * 9 for _ in range(6)]
 
-    spans = _merged(grid)
+    spans = _merged(grid, painted, DEAD_BAND)
 
     assert spans, "the fixture has to merge into something"
     for span in spans:
@@ -477,3 +498,72 @@ def test_the_stream_merge_never_mixes_two_display_colours():
                 assert grid[row][col] == span.rgb565, (
                     f"the span at ({span.x}, {span.y}) paints {span.rgb565} over {grid[row][col]}"
                 )
+
+
+def test_a_whole_paint_merges_neighbours_within_the_paint_tolerance():
+    """A whole paint covers every cell anyway, so near colours may share one fill.
+
+    This is what decides a photograph's detail: merged exactly, a 2 px picture of
+    the camera page's landscape area costs 15 400-16 600 fills against ``high``'s
+    12 000, so the planner coarsens it to 3 px. Nothing a span covers may be off by
+    more than ``PAINT_TOLERANCE``, and that tolerance has to stay inside
+    ``DEAD_BAND``: the next update compares each cell with what was painted over it,
+    so a merge wider than the band would be repainted again for the merge's sake.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import (
+        PAINT_TOLERANCE,
+        _full_spans,
+        _within,
+    )
+
+    assert PAINT_TOLERANCE <= DEAD_BAND, "a merge the dead band cannot hide would churn"
+    rnd = random.Random(5)
+    grid = [
+        [
+            rgb_to_rgb565((rnd.randrange(30, 34) * 8, rnd.randrange(30, 34) * 4, 96))
+            for _ in range(9)
+        ]
+        for _ in range(6)
+    ]
+
+    exact = _full_spans(grid, tolerance=0)
+    whole = _full_spans(grid)
+
+    assert len(whole) < len(exact), "merging within the tolerance has to save fills"
+    for span in whole[1:]:  # the first span is the clear, and paints the whole rectangle
+        for row in range(span.y, span.y + span.h):
+            for col in range(span.x, span.x + span.w):
+                assert _within(grid[row][col], span.rgb565, PAINT_TOLERANCE), (
+                    f"the span at ({span.x}, {span.y}) is off by more than the tolerance"
+                )
+
+
+@pytest.mark.parametrize("quality", list(QUALITY))
+def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
+    """Each quality draws the picture the docs promise, not one cell coarser.
+
+    The grid is the camera page's own landscape area (320x240), and the frame has
+    the per-channel detail a snapshot has - the case where an exact merge leaves
+    one fill per cell and the budget then coarsens every quality by a step, so the
+    page drew 3 px where it promised 2 and never came back to it.
+    """
+    profile = QUALITY[quality]
+    plane = Rect(0, 0, 320, 240)
+    planner = DeltaPlanner(
+        plane,
+        cell=profile.cell,
+        min_cell=profile.cell,
+        max_runs=profile.max_runs,
+        first_runs=profile.first_runs,
+        cover=True,
+        progressive=True,
+        refresh_every=0,
+    )
+
+    frame = _photograph(plane)
+    runs = planner.plan(frame)
+    while planner.starting_up:  # the startup ladder comes first, at its own budgets
+        runs = planner.plan(frame)
+
+    assert planner.cell == profile.cell, "the picture is coarser than the quality asked for"
+    assert len(runs) <= profile.first_runs

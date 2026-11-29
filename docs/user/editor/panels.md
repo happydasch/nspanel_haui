@@ -97,7 +97,7 @@ Selecting a panel opens its editor in a sidebar.
 
 A panel that controls a single entity, such as a light or cover panel, shows the entity's name instead of its title. An empty title shows the panel type's name, e.g. *Grid*.
 
-Of the standard fields, only **Type** and **Title** sit above the **Advanced** section; **Long press to go back** only appears for pages without a header. Between them, the **Configuration** section holds the options of the panel type; see the [Panel types overview](../panels/README.md).
+Of the standard fields, only **Type** and **Title** sit above the **Advanced** section; **Long press to go back** only appears for pages without a header. Between them, the **Configuration** section holds the options of the panel type; see the [Panel types overview](../panels/README.md). Every section starts folded — click its heading to open it — and one opens by itself only when a field inside it is marked as the reason Save is disabled.
 
 ### Editing aids
 

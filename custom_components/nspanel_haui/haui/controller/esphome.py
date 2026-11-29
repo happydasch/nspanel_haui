@@ -328,11 +328,38 @@ class HAUIESPHomeController(HAUIBase):
 
         The slice already on the panel finishes painting (the firmware stops
         after the band it queued), and any report it still sends is ignored
-        because no pass is remembered. Used when the hub sends a page switch and
-        as the backstop for one the display reports; ``_handle_page_event``
-        cancels before the page render starts.
+        because no pass is remembered. Used when the hub sends a page switch, as
+        the backstop for one the display reports (``_handle_page_event`` cancels
+        before the page render starts), and when a camera stream's rectangle stops
+        being the picture the page shows (``cancel_stream_draw``).
         """
         self._finish_draw(False)
+
+    def cancel_stream_draw(self) -> bool:
+        """Drop the rest of a pass a camera stream sent, leaving other images alone.
+
+        A stream's pass draws one rectangle, and a pass is seconds of bands. When
+        the page changes that rectangle - an enlarged picture that gives the page
+        its buttons back, another camera, another density - the slices still to
+        send describe a picture nobody is going to look at, and they would paint
+        bands of it over the layout that replaced it for as long as the whole pass
+        took. The slice already on the panel finishes (the firmware stops after
+        the band it queued), and the stream that owns the new rectangle paints it
+        whole, into a display that is free because this did not leave it drawing.
+
+        Only a stream's own pass: a service image or a page's own draw is a
+        picture somebody asked for, and only the next pass cuts it short
+        (``_start_draw``).
+
+        Returns:
+            Whether a pass was cut short.
+        """
+        # Only ``draw_stream_frame`` passes an ``on_done``: nobody is waiting for a
+        # service image or a page's own draw, and neither is this stream's.
+        if not self.drawing or self._draw_done is None:
+            return False
+        self.cancel_draw()
+        return True
 
     def _finish_draw(self, ok: bool) -> None:
         self._cancel_timer("_draw_timer")

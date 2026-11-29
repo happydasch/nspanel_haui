@@ -680,6 +680,28 @@ export function createApiClient(getHass) {  /** @returns {Hass} */
       },
     },
 
+    images: {
+      /**
+       * Store a picture the editor picked and get the address a panel keeps.
+       * @param {File} file
+       * @returns {Promise<{status: string, name: string, url: string}>}
+       */
+      async upload(file) {
+        const query = new URLSearchParams({ filename: file.name });
+        const response = await requestRaw(
+          `/api/nspanel_haui/images?${query}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: file,
+          },
+          t('Failed to upload the picture'),
+          120000,
+        );
+        return response.json();
+      },
+    },
+
     preview: {
       /**
        * @param {string} entryId

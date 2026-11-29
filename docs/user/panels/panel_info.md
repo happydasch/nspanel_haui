@@ -1,6 +1,6 @@
 ---
 title: Panel Info
-description: Info panel — your own text or picture, with the panel's shortcuts under it
+description: Info panel — your own pages of text or pictures, with the panel's shortcuts under it
 ---
 
 # Panel Info
@@ -9,7 +9,7 @@ description: Info panel — your own text or picture, with the panel's shortcuts
 
 ## About
 
-The info panel shows something you write yourself: a text or a picture, filling the
+The info panel shows what you write yourself — pages of text or pictures, filling the
 page above a row of shortcut buttons.
 
 It is the panel for the things that do not belong to an entity: the house rules, the
@@ -21,44 +21,49 @@ idle panel of a device.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| **Content** | | A text, or a picture — see below. |
+| **Pages** | | One page per entry: a text, or a picture from an address or a file. |
 | **Shortcuts** | | Up to six entities shown as buttons under the text area. Tap one to switch it, or to open its panel. |
 
-**Content** is one thing per panel: a text, written over as many lines as you like —
+Every entry under **Pages** is one page of the panel, and the panel shows one at a
+time.
+
+A **text** page holds as many lines as you like, and they stay together:
 
 ```text
 Quiet hours after 22:00.
 Bins go out on Tuesday evening.
 ```
 
-— or, when its line starts with `image:`, the rest of that line is a picture's
-address:
+A **picture** page holds an address, or a file you pick in the editor:
 
-```text
-image: /local/hallway.jpg
-```
-
+- **Choose a file** uploads it to Home Assistant and puts the address it got in the
+  field. The file is kept in `nspanel_haui/images` in your configuration folder and
+  served back at `/api/nspanel_haui/image/<name>`, so the panel fetches it from there
+  and it survives a restart; a file stays there until you delete it. Home Assistant has
+  to know its own address (Settings → System → Network) for the panel to reach it — the
+  same address a `/local/…` path needs.
+- `https://…` is a picture anywhere on the network.
 - `/local/hallway.jpg` is a file in the `www` folder of your Home Assistant
   configuration, which Home Assistant already publishes at `/local`.
-- `https://…` is a picture anywhere on the network.
-- `text:` marks a text explicitly, for a text that would otherwise start with
-  `image:`.
-- A picture is drawn at the panel's picture area, cropped to fill it. The display
-  draws it once, when the panel is shown, so a panel you leave and return to is drawn
-  again.
-- A text and a picture cannot share the page: it shows one thing, so a **Content**
-  that holds both shows its first line and says so in the log. Give the picture its
-  own info panel.
+
+The arrows on a page put the pages in order, and the bin removes one. A picture is
+drawn at the panel's picture area, cropped to fill it; the display draws it once, when
+the page is shown, so a page you leave and return to is drawn again.
 
 ## How it behaves
 
-- **The text is fitted, once.** The panel picks the largest font that holds the whole
-  text. A text longer than the area at the smallest font is cut after the first screen
-  and says so in the log — a second info panel holds the rest.
+- **One page at a time.** A panel with more than one page shows the next-page button in
+  the header's inner right slot, where the notification indicator otherwise sits, and it
+  turns to the next page — wrapping from the last back to the first. The panel is left on
+  the page it was turned to, so coming back to it brings that page back.
+- **Every text is fitted on its own.** The panel picks the largest font that holds that
+  page's text, so a short page stays large beside a long one. A text longer than the
+  area at the smallest font is cut after the first screen and says so in the log — give
+  the rest its own page.
 - **A picture arrives in two passes.** A coarse version of it is drawn first —
   the picture as big blocks, in the first slice of the draw — and the sharp one
   is painted over it, so the area shows something within a fraction of a second
-  instead of staying empty for the two to five seconds the finished picture
+  instead of staying empty for the two to nine seconds the finished picture
   takes over the display link. Nothing of the coarse version survives; it is
   covered block for block. A media player's cover art is drawn the same way,
   and a camera's first snapshot in three such layers.
@@ -73,9 +78,9 @@ image: /local/hallway.jpg
   own draw action. A panel whose firmware predates it shows the picture's name and
   says so once in the log; updating the firmware brings the picture.
 
-The panel uses the display's own **info page**: its big text area holds the text or the
-picture, and the six buttons of the row below it are the panel's **Shortcuts**. Without
-shortcuts the row stays hidden.
+The panel uses the display's own **info page**: its big text area holds the current page
+— a text, or a picture drawn into it — and the six buttons of the row below it are the
+panel's **Shortcuts**. Without shortcuts the row stays hidden.
 
 ## See also
 

@@ -219,8 +219,8 @@ data:
   picture at that resolution is drawn once rather than passed over with the same
   blocks. A budget the preview leaves nothing to sharpen with is a single pass
   instead. `progressive: false` draws the finest picture that budget buys and
-  nothing else. A media player's cover art and an info panel's picture are drawn
-  in two passes the same way.
+  nothing else. A media player's cover art and an [info panel's
+  picture](panels/panel_info.md) are drawn in two passes the same way.
 - **A long image arrives in bands.** The hub sends the rectangles in slices the
   panel can hold in memory and sends the next one as each finishes, so a big,
   detailed image starts drawing at once and fills in rather than waiting. A page

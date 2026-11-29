@@ -21,7 +21,9 @@ Three rules shape the loop, and all three come from the display's limits:
 * **Stop is a verdict, not an exception.** A page change, a sleeping display, a
   panel that is installing a TFT, an app that has stopped: each ends the stream
   the same way the service does. Confirmed fills are already in the page replay;
-  ending the stream never paints an old picture back over them.
+  ending the stream never paints an old picture back over them - and the pass it
+  still has on its way to the panel is dropped with it, because a picture nobody
+  owns any more is not worth the seconds it would take to finish.
 
 A camera that fails is retried: a snapshot that does not arrive is one frame the
 panel did not get, and after a few in a row the stream backs off and keeps trying.
@@ -254,7 +256,11 @@ class CameraStream:
         self._task = self.hass.async_create_task(self._run())
 
     async def async_stop(self) -> None:
-        """Stop fetching new frames; the page keeps the fills it received."""
+        """Stop the stream, and the pass it still has on its way to the panel.
+
+        The page keeps the fills it received - they are part of the picture on the
+        display - but nothing of this stream follows them.
+        """
         self._stopped.set()
         if self._task is not None:
             self._task.cancel()
@@ -269,6 +275,16 @@ class CameraStream:
             except Exception as exc:  # noqa: BLE001 - a dead task must not block cleanup
                 self.app.log(f"camera stream: the loop ended with {exc!r}", level="DEBUG")
             self._task = None
+        # Cancelling the loop stops new frames, not the pass the panel is painting:
+        # the slices still to send would carry on with a picture nobody owns any
+        # more, for as long as the whole pass takes (``_drop_draw_in_flight``).
+        try:
+            await self.app.async_run_on_worker(_drop_draw_in_flight, self.app)
+        except Exception as exc:  # noqa: BLE001 - a stopped app has no display to free
+            self.app.log(
+                f"camera stream: a pass in flight was left to the panel: {exc!r}",
+                level="DEBUG",
+            )
         if _STREAMS.get(self.app.name) is self:
             del _STREAMS[self.app.name]
         self.app.log(
@@ -788,6 +804,27 @@ async def stop_all_streams() -> None:
         await stream.async_stop()
 
 
+def _drop_draw_in_flight(app: NSPanelHAUI) -> None:
+    """Drop a camera pass the panel is still painting (worker).
+
+    A pass is seconds of bands, and both ways a stream ends or is replaced leave
+    one behind: the page hands the rectangle over (an enlarged frame whose page
+    took its buttons back is the case users see), or the stream simply stops - the
+    service, a page that goes away. Left alone, that pass keeps painting the
+    picture of an area nobody owns, and the stream that takes the rectangle over
+    cannot send a frame until the display says it is free
+    (``CameraStream._frame_status``).
+
+    So the rest of the pass is dropped on the worker, next to the code that owns
+    the display state: what is already on the wire finishes, and the first frame
+    of the new rectangle follows it instead of waiting for a whole picture nobody
+    wants.
+    """
+    controller = app.controller.get("esphome")
+    if controller is not None and controller.cancel_stream_draw():
+        app.log("camera stream: the pass in flight is dropped, its picture area is gone")
+
+
 def start_page_stream(
     app: NSPanelHAUI,
     *,
@@ -810,6 +847,10 @@ def start_page_stream(
     left alone: its planner holds the picture the panel is showing, and replacing
     it would repaint a whole frame the panel already has. A page render therefore
     costs nothing once the picture is up.
+
+    Anything else is a new picture, so the pass the old one still has on its way
+    to the panel is dropped here rather than left to paint the layout that
+    replaced it (``_drop_draw_in_flight``).
 
     Args:
         app: The panel to draw on.
@@ -863,6 +904,11 @@ def start_page_stream(
         # the stream this start just decided to keep.
         running.cancel_stop()
         return
+
+    # A picture this panel was showing is being taken away: whatever of it is
+    # still on its way to the display is dropped here, on the worker and in this
+    # turn, so the new rectangle does not wait for it (``_drop_draw_in_flight``).
+    _drop_draw_in_flight(app)
 
     async def _replace() -> None:
         await wanted.async_start()

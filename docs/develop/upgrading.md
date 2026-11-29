@@ -14,7 +14,7 @@ Every released version that broke an existing installation is listed below with 
 | 0.4.5 | 0.5.0, then 0.5.2, 0.5.3 and 0.5.4 |
 | 0.5.0 – 0.5.1 | 0.5.2, then 0.5.3 and 0.5.4 |
 | 0.5.2 | 0.5.3, then 0.5.4 |
-| 0.5.3 | 0.5.4 |
+| 0.5.3 – 0.5.8 | 0.5.4 for anything older than 0.5.4, then 0.6.0 |
 
 ## Breaking changes by version
 
@@ -136,6 +136,15 @@ web_server:
 | The firmware's **Display Model** configuration entity is a `select` with **Landscape** and **Portrait**, so `number.<device>_display_model` (`0` / `1`) becomes `select.<device>_display_model`; `haui/device.py` reads the option, and the firmware's gesture script follows it. | Upgrade the integration and the firmware together and point automations that set the model at the select. The hub writes the option on every connect, so the panel keeps its orientation, and the editor's **Display Model** setting is unchanged ([Display Model is a dropdown](../user/update.md#display-model-is-a-dropdown)). |
 | `nspanel_haui.update_tft` raises with the hub's reason when an install does not start — no matching device, updates off, an install already running, an unusable URL — and answers with the update state when it does, where it used to return as if it had started and only log the refusal. | Give an automation that calls it an error path, or branch on the state with `response_variable`; the editor's **Install** button is unchanged ([Actions](../user/actions.md#nspanel_hauiupdate_tft)). |
 | The firmware publishes `esphome.tft_upload_started` and `esphome.tft_upload_failed`, so a failed TFT install reaches the hub within seconds instead of after the 20-minute timeout. Firmware from before this release sends neither and keeps the timeout-only report, and an older hub ignores both events. | Nothing. Install the matching firmware to get the fast failure report. |
+
+### 0.6.0
+
+| Changed | What to do |
+|---------|------------|
+| An **Info** panel's `content` option is `pages`: a list of entries, each `{type: "text", text}` or `{type: "image", image}` (`haui/page/info.py`). A stored text is read as the one page it was, a line that starts with `image:` becomes a picture page of its own, and `text:` marks a text that would otherwise look like one. | Nothing is lost; open the panel in the editor and split a text that carried both kinds into pages ([Info panel](../user/panels/panel_info.md)). |
+| The Media page compiles no favorites widget, shuffle, repeat or body power button: the favorites star sits in the title bar, and the volume keeps a slider with − / + beside it. | Use the player in Home Assistant for shuffle, repeat, grouping and power. |
+| The display ships as TFT **1.1.7** and the hub keeps no page layouts for older displays, so a panel shows the page its TFT compiles. Pictures — `show_image`, `clear_image`, a camera stream, a media cover, an info picture — need this release's firmware, which gains the `draw_runs` action and the `draw_format` handshake field. | Install the firmware and the display update together, as [Updating](../user/update.md) says. |
+| A picture the editor uploads is kept in `nspanel_haui/images` in the configuration directory and served back at `/api/nspanel_haui/image/<name>` *without* Home Assistant's credentials, because the hub fetches what a panel names and has no token to send. The upload itself is admin-only and only decodable pictures are stored. | Nothing; treat that folder as public read-only content, the way `www` is. |
 
 ## Older firmware
 

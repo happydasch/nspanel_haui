@@ -1,8 +1,8 @@
 # Roadmap
 
 Development trajectory from **v0.6** toward **v1.0**. The last stable release is
-**v0.5.8** (2026-11-27); the **v0.5** cycle it closed is recorded in the
-[changelog](CHANGELOG.md).
+**v0.6.0** (2026-11-29), which opened the v0.6 cycle; the **v0.5** cycle it
+follows is recorded in the [changelog](CHANGELOG.md).
 
 This file is the project's **direction**, not its backlog: the horizons it is
 moving through and what every stable release must prove. Concrete features —
@@ -22,7 +22,7 @@ development, then reaching a stable v1.0.
 
 | Horizon | Theme | What it means |
 |---|---|---|
-| **Now — v0.6** | Content and everyday use | 0.5 closed with v0.5.8, which shipped the 921600 display link, kept the display assets out of every download, painted body foregrounds from the TFT, added the hub's own settings on the integration card and the display repair path; the four hardware gates it opened stay listed below until they are proved. 0.6 turns to content, pictures first: `show_image` builds a picture out of `fill` rectangles on whatever page the panel shows, the camera panel keeps one current by refreshing its snapshot on the link instead of streaming video, the Media panel draws the player's cover art in its sleeve, and an Info panel holds a text or a picture you write yourself. Around it: the pages themselves (a fan, a graph, templated text, cover tilt, water heater and humidifier, an energy view), a refreshed and larger background set, and the small options that decide whether a panel feels finished — all in the [feature wishlist](FEATURE_WISHLIST.md). |
+| **Now — v0.6** | Content and everyday use | 0.6.0 opens the cycle with pictures: `show_image` builds a picture out of `fill` rectangles on whatever page the panel shows, the camera panel keeps one current by refreshing its snapshot on the link instead of streaming video, the Media panel draws the player's cover art in its sleeve, and an Info panel holds pages of a text — icons included — or a picture you write or upload yourself. The rest of the cycle follows in 0.6.x: the pages themselves (a fan, a graph, templated text, cover tilt, water heater and humidifier, an energy view), the small options that decide whether a panel feels finished, and the four hardware gates v0.5.8 opened, which stay listed below until they are proved — all in the [feature wishlist](FEATURE_WISHLIST.md). |
 | **v1.0 — stable** | Trust | Bugs closed, documentation complete, listed in the Marketplace catalog, REST API documented and frozen. The cycles between 0.6 and it are set one at a time, each when the one before it closes. |
 
 ## One TFT per display model

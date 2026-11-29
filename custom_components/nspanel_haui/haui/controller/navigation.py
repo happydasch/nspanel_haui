@@ -1024,6 +1024,7 @@ class HAUINavigationController(HAUIBase):
             ESPEvent.DISPLAY_ON: self._handle_display_on_event,
             ESPEvent.DISPLAY_OFF: self._handle_display_off_event,
             ESPEvent.BUFFER_OVERFLOW: self._handle_buffer_overflow_event,
+            ESPEvent.RES_DRAW: self._handle_res_draw_event,
         }
         handler = handlers.get(event.name)
         if handler is not None:
@@ -1056,13 +1057,10 @@ class HAUINavigationController(HAUIBase):
 
     def _handle_page_event(self, event: HAUIEvent) -> None:
         """A page-change ack arrived from the device."""
-        # cancel page timeout if any
-        self._cancel_timer("_page_timeout")
-        self._page_change_ts = 0.0
         if self.page is None:
             return
-        # mismatch - likely a stale echo of a previous goto.
-        # Don't reload; _page_timeout handles real failures.
+        # Only the expected page acknowledgement can settle this load. An echo
+        # cannot cancel a draw or reload a page that is already running.
         if self.page.page_id != event.as_int():
             self.log(
                 f"Stale page event {PAGE_MAPPING.get(event.as_int())} "
@@ -1070,8 +1068,13 @@ class HAUINavigationController(HAUIBase):
                 level="DEBUG",
             )
             return
+        self._cancel_timer("_page_timeout")
+        self._page_change_ts = 0.0
         # wait for the settle delay so the Nextion finishes initialising the page.
         if not self.page.is_started() and self.panel is not None:
+            esp_ctrl = self.app.controller.get("esphome")
+            if esp_ctrl is not None and hasattr(esp_ctrl, "cancel_draw"):
+                esp_ctrl.cancel_draw()
             delay = self.app.device.get("page_settle_delay")
             self._cancel_timer("_page_settle_timer")
             self._page_settle_timer = self.app.run_in(self._page_settle_callback, delay)
@@ -1107,6 +1110,27 @@ class HAUINavigationController(HAUIBase):
         """
         if self.page:
             self.unset_page()
+
+    def _handle_res_draw_event(self, event: HAUIEvent) -> None:
+        """esphome.res_draw — a draw program ended, with its drained time.
+
+        The firmware measures from the first run it queued to the readback that
+        can only answer after the last one was sent, so ``elapsed_ms`` is how long
+        the panel really took - the pacer plays no part in a draw, the display's
+        own acknowledgements set the rate (``draw_window``, ``image.yaml``) - and
+        that rate is what a bigger run budget is spent against.
+        """
+        payload = event.as_json()
+        ok = bool(payload.get("ok", False))
+        runs = int(payload.get("runs", 0) or 0)
+        elapsed = int(payload.get("elapsed_ms", 0) or 0)
+        rate = f", {runs * 1000 // elapsed} runs/s" if elapsed > 0 and runs else ""
+        self.log(f"Draw program finished: {runs} runs, ok={ok}, {elapsed} ms{rate}")
+        # An image is drawn in slices, and this is the fence that ends one: the
+        # ESPHome controller sends the next slice, or drops the rest.
+        esp_ctrl = self.app.controller.get("esphome")
+        if esp_ctrl is not None:
+            esp_ctrl.on_draw_report(ok, runs=runs if "runs" in payload else None)
 
     def _handle_buffer_overflow_event(self, _event: HAUIEvent) -> None:
         """esphome.buffer_overflow — Nextion RX buffer overflowed, commands lost.

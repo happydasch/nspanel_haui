@@ -1,0 +1,124 @@
+"""The display's row of shortcut buttons, shared by the pages that show items.
+
+The ``bEntity`` buttons along the bottom of the info and camera pages (and
+the clock and vacuum pages' own row) show one item each: the item's icon in the
+item's colour, and a release opens it — a toggle, a panel, a script — exactly as a
+grid tile or a list row does. The button itself is not a switch: it sits flat on
+the page in the page's own colour, and only a press lifts it.
+
+A page lists the buttons it offers in ``ENTITY_BAR``, in slot order; the ``items``
+option of its descriptor offers one entry per slot.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, ClassVar
+
+from ...mapping.descriptor import PageOption, _
+
+if TYPE_CHECKING:
+    from ....hub.app import NSPanelHAUI
+    from ..component import Component, ComponentRegistry
+    from ..haui_item import HAUIItem
+    from ..haui_panel import HAUIPanel
+
+#: The function name the bar's buttons carry; a press executes their item.
+FNC_ITEM = "item"
+
+SECTION = _("Shortcuts")
+
+
+def item_bar_option(slots: int) -> PageOption:
+    """The ``items`` option of a page whose bar has ``slots`` buttons."""
+    return PageOption(
+        key="items",
+        kind="item_list",
+        section=SECTION,
+        description=_("Additional items to display in this panel's button row."),
+        max_items=slots,
+    )
+
+
+class EntityBarMixin:
+    """A page's item buttons: ids from ``ENTITY_BAR``, slot order left to right."""
+
+    #: Registry attribute names of the buttons this page offers for items.
+    ENTITY_BAR: ClassVar[tuple[str, ...]] = ()
+
+    if TYPE_CHECKING:
+        app: NSPanelHAUI
+        COMPONENTS: ClassVar[ComponentRegistry]
+        _entity_bar_items: list[HAUIItem]
+        _fnc_items: dict[str, dict[str, Any]]
+
+        def get_color(self, key: str) -> int: ...
+        def set_component_back_color(
+            self, component: Component, color: int | str | list | tuple
+        ) -> None: ...
+        def set_component_back_color_pressed(
+            self, component: Component, color: int | str | list | tuple
+        ) -> None: ...
+        def set_function_component(
+            self, component: Any, fnc_id: str, fnc_name: str | None = None, **fnc_args: Any
+        ) -> None: ...
+        def update_function_component(
+            self, fnc_id: str, update_fnc_name: str | None = None, **kwargs: Any
+        ) -> None: ...
+        def _build_items_from_panel(self, panel: HAUIPanel, *keys: str) -> list[HAUIItem]: ...
+        def listen_items(self, items: list[HAUIItem], render: Callable[[], None]) -> None: ...
+        def execute_item(self, item: HAUIItem) -> None: ...
+
+    def _init_entity_bar(self) -> None:
+        """Reset the bar's state; call from ``prepare()``."""
+        self._entity_bar_items: list[HAUIItem] = []
+
+    def entity_bar_components(self) -> list[Component]:
+        """The bar's widgets in slot order."""
+        return [getattr(self.COMPONENTS, name) for name in self.ENTITY_BAR]
+
+    def setup_entity_bar(self, panel: HAUIPanel) -> None:
+        """Register the bar's buttons and follow their items; call from ``start_panel()``.
+
+        Registering them up front means ``config_panel`` wires their callbacks even
+        for a panel without items, and ``update_entity_bar`` then only sets icons
+        and colours.
+        """
+        for component in self.entity_bar_components():
+            # Flat on the page, like every other icon button: only a press lifts. A
+            # ground of its own reads as a switch, and this button is not one — its
+            # item's state is the icon's colour, never the button's background.
+            self.set_component_back_color(component, self.get_color("background"))
+            self.set_component_back_color_pressed(component, self.get_color("component_pressed"))
+            self.set_function_component(component, component.name, FNC_ITEM, visible=False)
+        self._entity_bar_items = self._build_items_from_panel(panel, "items")[
+            : len(self.ENTITY_BAR)
+        ]
+        if self._entity_bar_items:
+            self.listen_items(self._entity_bar_items, self.update_entity_bar)
+
+    def update_entity_bar(self) -> None:
+        """Draw each slot's item; call from ``render_panel()``."""
+        total = len(self._entity_bar_items)
+        for slot, component in enumerate(self.entity_bar_components()):
+            item = self._entity_bar_items[slot] if slot < total else None
+            self.set_function_component(
+                component,
+                component.name,
+                FNC_ITEM,
+                item=item,
+                icon=item.get_icon() if item is not None else "",
+                color=item.get_color() if item is not None else self.get_color("text"),
+                back_color_pressed=self.get_color("component_pressed"),
+                visible=item is not None,
+            )
+            self.update_function_component(component.name)
+
+    def callback_entity_bar(self, fnc_id: str, fnc_name: str) -> bool:
+        """Execute the item of a bar button; False when ``fnc_name`` is not the bar's."""
+        if fnc_name != FNC_ITEM:
+            return False
+        item: Any = self._fnc_items.get(fnc_id, {}).get("fnc_args", {}).get("item")
+        if item is not None:
+            self.execute_item(item)
+        return True

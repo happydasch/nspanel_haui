@@ -36,10 +36,17 @@ DIM_ALPHA = 0.8
 OVERRIDES: dict[str, dict] = {
     # A plain off-white tile; preserve its contrast instead of dimming it.
     "light": {"dim": 0.0},
-    # already a dark picture, keep more of it
-    "system": {"dim": 0.55},
-    # more mountain, less empty sky
-    "winter": {"focus": (0.5, 0.56)},
+    # already dark and tuned for white text, keep it as drawn
+    "system": {"dim": 0.0},
+    # These dark gradients already have the contrast for white text.
+    "cool_glow": {"dim": 0.0},
+    "warm_glow": {"dim": 0.0},
+    "dusk": {"dim": 0.0},
+    # The seasonal scenes need less dimming for their illustrations to read clearly.
+    "spring": {"dim": 0.4},
+    "summer": {"dim": 0.4},
+    "autumn": {"dim": 0.4},
+    "winter": {"focus": (0.5, 0.56), "dim": 0.4},
 }
 
 

@@ -212,6 +212,130 @@
           "description": "Optional http(s) URL of a firmware OTA image (firmware.ota.bin, not the factory image). Cannot be combined with Version."
         }
       }
+    },
+    "show_image": {
+      "name": "Show image",
+      "description": "Draw an image into a rectangle on the page the panel is showing. The image is rebuilt from a few hundred rectangles in the display's own 65 536 colours, drawn in about half a second, and it disappears on the next page change. Best for logos, icons and graphics; a full-screen photo becomes a mosaic.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "NSPanel device to draw on. If omitted, applies to all devices."
+        },
+        "url": {
+          "name": "URL",
+          "description": "http(s) URL of the image (PNG, JPEG, GIF, BMP, WebP). Cannot be combined with Path."
+        },
+        "path": {
+          "name": "Path",
+          "description": "The image as a file in the \"www\" folder of the Home Assistant configuration, for example \"logo.png\" for \"www/logo.png\". Cannot be combined with URL."
+        },
+        "x": {
+          "name": "X",
+          "description": "Left edge of the rectangle, in display pixels."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Top edge of the rectangle, in display pixels."
+        },
+        "w": {
+          "name": "Width",
+          "description": "Width of the rectangle, in display pixels."
+        },
+        "h": {
+          "name": "Height",
+          "description": "Height of the rectangle, in display pixels."
+        },
+        "progressive": {
+          "name": "Progressive",
+          "description": "Draw a coarse version first, so the image appears almost at once and then sharpens. It is drawn out of the same Quality figure, so it can cost the finished picture detail."
+        },
+        "quality": {
+          "name": "Quality",
+          "description": "How many rectangles the whole draw may use, the coarse pass included; more is sharper and slower (0.12 s to about 24 s at the pace the hub plans for, while the panel streams a draw several times faster), down to one rectangle per display pixel in a small rectangle. Because the coarse pass is part of it rather than extra, it can cost the finished picture detail."
+        }
+      }
+    },
+    "clear_image": {
+      "name": "Clear image",
+      "description": "Paint a rectangle back to the background colour of the page the panel is showing. Only a flat colour: on a page whose background is a picture the rectangle stays a block, so change the page instead.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "NSPanel device whose rectangle is cleared. If omitted, applies to all devices."
+        },
+        "x": {
+          "name": "X",
+          "description": "Left edge of the rectangle, in display pixels."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Top edge of the rectangle, in display pixels."
+        },
+        "w": {
+          "name": "Width",
+          "description": "Width of the rectangle, in display pixels."
+        },
+        "h": {
+          "name": "Height",
+          "description": "Height of the rectangle, in display pixels."
+        }
+      }
+    },
+    "start_camera_stream": {
+      "name": "Start camera stream",
+      "description": "Keep a camera's picture on the panel: a snapshot is drawn into a rectangle and refreshed a few times a second, and only the part that changed is sent. Expect a soft, slow picture rather than video. The stream stops on a page change, when the display sleeps, when the panel installs a TFT, when the camera stops answering, and with Stop camera stream.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "The camera entity to draw."
+        },
+        "x": {
+          "name": "X",
+          "description": "Left edge of the rectangle, in display pixels."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Top edge of the rectangle, in display pixels."
+        },
+        "w": {
+          "name": "Width",
+          "description": "Width of the rectangle, in display pixels."
+        },
+        "h": {
+          "name": "Height",
+          "description": "Height of the rectangle, in display pixels."
+        },
+        "fps": {
+          "name": "Frames per second",
+          "description": "How often to try for a new frame. A frame the panel is still drawing is skipped, never queued, so a value higher than the panel can draw simply skips more."
+        },
+        "cell": {
+          "name": "Detail",
+          "description": "Size of one rectangle, in display pixels: smaller is sharper and slower. The stream coarsens it on its own when a frame would exceed the rectangle limit, so this is the starting point."
+        },
+        "band": {
+          "name": "Change threshold",
+          "description": "How far a colour has to move before its rectangle is repainted, per channel. The default hides a camera's sensor noise and a flickering light; lower it for a fine gradient, raise it on a noisy camera that repaints too much."
+        },
+        "max_runs": {
+          "name": "Rectangles per frame",
+          "description": "The most rectangles one frame may cost. A frame over it is drawn coarser instead of taking longer."
+        }
+      }
+    },
+    "stop_camera_stream": {
+      "name": "Stop camera stream",
+      "description": "Stop the camera stream on a panel. The last frame stays on the screen until something else paints over it or the page changes.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        }
+      }
     }
   }
 }

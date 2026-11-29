@@ -23,9 +23,10 @@ from test_virtual_panel import env as _env_fixture  # noqa: F401
 
 import custom_components.nspanel_haui as nspanel_haui
 from custom_components.nspanel_haui.haui.controller.esphome import command_target
+from custom_components.nspanel_haui.haui.page.light import LightPage
 from custom_components.nspanel_haui.web.preview.virtual_panel import VirtualPanelHost
 
-LIGHT_PAGE_ID = 13
+LIGHT_PAGE_ID = LightPage.DESCRIPTOR.page_id
 GRID = {"type": "grid", "key": "grid_0", "items": [{"item": "light.lamp"}]}
 STARTED = {"type": "started", "portrait": False}
 
@@ -143,6 +144,7 @@ class _Panel:
             "tft": "1.0.4",
         }
         self.subscribers: list = []
+        self.output_subscribers: list = []
         self.notifications = _Notifications(self)
         self.controller = {"notification": self.notifications}
         self.device = types.SimpleNamespace(
@@ -159,6 +161,15 @@ class _Panel:
 
         def unsubscribe():
             self.subscribers.remove(callback)
+
+        return unsubscribe
+
+    def subscribe_preview_output(self, callback, *, overlays_only=False):
+        """Display output (an image program), which the cards' feed does not use."""
+        self.output_subscribers.append(callback)
+
+        def unsubscribe():
+            self.output_subscribers.remove(callback)
 
         return unsubscribe
 

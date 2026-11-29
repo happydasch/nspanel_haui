@@ -20,9 +20,39 @@ Integration and firmware should match; otherwise **Diagnostics** shows **Firmwar
 1. **Read the release notes** and the [breaking changes](../develop/upgrading.md#upgrading) of the release you are installing.
 2. **Update the integration** in the Home Assistant **Marketplace**, then restart Home Assistant.
 3. **Update the firmware.** Press **Install** on the panel's **HAUI Firmware** update (`update.<device>_haui_firmware`). The panel downloads it and restarts.
-4. **Wait for the display.** About a minute after the panel reconnects, the hub installs the required TFT, and the panel restarts once more when it is done. The write is paced by the display acknowledging each 4 KB chunk rather than by the link, so there is no fixed duration to quote: the **Updates** sidebar shows the time the install has run, and past 15 minutes it says the install is taking longer than usual.
+4. **Wait for the display.** About a minute after the panel reconnects, the hub installs the required TFT, and the panel restarts once more when it is done. The write is paced by the display acknowledging each 4 KB chunk rather than by the link, so there is no fixed duration to quote: the **Updates** sidebar shows the time the install has run and says the install is taking longer than usual once it passes its estimate. That estimate follows the panel and the file — about 15 minutes for the full display file at the 921600 bps a current TFT runs the display link at, about 13 minutes for the small repair file, and considerably longer on a panel whose boot scan fell back to 115200 bps.
 
 The firmware update can appear before you have updated the integration, because both ship with the same release. Update the integration first anyway.
+
+### The display update (TFT 1.1.3 to 1.1.7)
+
+0.6.0 ships TFT **1.1.7**; a panel coming from 0.5.8 has 1.1.0 and installs all of it in one
+transfer, ~11.5 MB in landscape or ~11.3 MB in portrait, about 15 minutes at 921600 bps. The
+pages changed like this:
+
+- **The camera has its own page** (1.1.3) — a large picture area between two columns of mode
+  buttons in landscape and above the row of them in portrait, with the header's magnifier over
+  it. The [Info panel](panels/panel_info.md) keeps its own area.
+- **The Media page is an album sleeve** (1.1.4) — the cover fills the body, the track and artist
+  scroll above it, a volume slider replaces the −/+ buttons. Tap the cover for sources. Shuffle,
+  repeat and the body power button are gone; use the player in Home Assistant for grouping.
+- **One row of buttons for three pages** (1.1.5) — the six buttons under the Info and Camera
+  pages are the panel's **Shortcuts**, and the Media page has no shortcut row: its sleeve sits
+  beside the track rail, it keeps − / + beside the volume slider, and its title bar's free slot
+  carries a **favorites** star. That star offers the panel's **Media favorites** and **Sonos
+  favorites** in one list — a Sonos favorite selects a source, a media favorite starts with
+  `play_media` — and only appears on a panel that lists one.
+- **The Info panel shows pages again** — each entry of its **Pages** option is a text or a
+  picture, and a panel with more than one shows the next-page button in the header's inner right
+  slot, where the notification indicator otherwise sits. A text draws icons (`mdi:lightbulb`),
+  and a picture is an address, a `/local/…` path or a file you pick in the editor.
+- **New backgrounds** — **Cool Glow**, **Warm Glow** and **Dusk** join the set, **Modern** is
+  redrawn in the soft-glow style, and Spring, Summer, Autumn and Winter are distinct scenes.
+
+The hub ships no layouts for the older display: a panel switches to the page its TFT compiles,
+so install the display update with the firmware, as the steps above say. No panel needs to be
+reconfigured.
+
 
 ### The first boot after 0.5.7
 
@@ -68,13 +98,14 @@ Open the **Updates** sidebar, press **Install** beside **Firmware** or **Display
 - a compiled Nextion `.tft` file (up to 16 MiB)
 - an ESPHome OTA `.bin` file (not a factory image)
 
-The hub validates the file before installing it. The panel downloads it from Home Assistant, so it must reach Home Assistant's **Internal URL**. See [Installing updates](../develop/update-process.md#editor-the-updates-sidebar).
+The hub validates the file before installing it. Choosing a file names it under the field, and you can choose another file — or the same one again — until you press **Install**. The panel downloads it from Home Assistant, so it must reach Home Assistant's own local address: the **Internal URL** under **Settings → System → Network** when you set one, otherwise the address Home Assistant detects for itself. If the instance knows of no address the panel could reach, the install says so instead of starting. See [Installing updates](../develop/update-process.md#editor-the-updates-sidebar).
 
 ## If something goes wrong
 
 - **Try again.** Open the **Updates** sidebar, press **Install** beside **Firmware** or **Display (TFT)**, and choose an offered update, a release, **From URL** or **From local file**.
 - **Display update fails.** The sidebar, the **HAUI Display** entity and `nspanel_haui.update_tft` say why: the panel's own reason (no network, the server's answer, a refused display) or the reason the hub would not start the install. See [TFT Upload Failures](troubleshooting.md#tft-upload-failures).
 - **An install that will not start.** A second install while one is running is refused with its start time instead of being reported as started; wait for it, or power-cycle the panel if the transfer never finishes.
+- **A local file is refused as staged.** Home Assistant holds an uploaded file in memory until the panel has read it, and releases it five minutes after the panel last asked for a piece of it — or twenty minutes after the upload when the panel never read it; a retry for the same panel replaces the file the earlier attempt left behind instead of adding another. The message names how long until room returns, and restarting Home Assistant clears the staged files at once.
 - **Go back to an older version.** The Marketplace does not downgrade. Restore a backup; see [Rollback](../develop/upgrading.md#rollback).
 
 ## Upgrading from older versions

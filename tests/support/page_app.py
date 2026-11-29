@@ -42,6 +42,25 @@ class Blinker:
             self.callback()
 
 
+class Navigation:
+    """Records the panels a page opens, with the arguments it passed."""
+
+    def __init__(self) -> None:
+        #: The page on the display and the panel it shows; a command batch logs both.
+        self.page: Any = None
+        self.panel: Any = None
+        self.opened: list[tuple[Any, dict[str, Any]]] = []
+
+    def open_panel(self, panel_id: Any, **kwargs: Any) -> None:
+        self.opened.append((panel_id, kwargs))
+
+    def close_panel(self) -> None:
+        self.opened.append(("close", {}))
+
+    def go_back(self) -> None:
+        self.opened.append(("back", {}))
+
+
 class Controller:
     """Stands in for the ESPHome and notification controllers; ``cmds`` lists the commands."""
 
@@ -51,6 +70,12 @@ class Controller:
 
     def send_cmd(self, command: str, value: str | list[str], force: bool = False) -> None:
         self.cmds.extend(value if isinstance(value, list) else [value])
+
+    def draw_stream_frame(self, runs, *, on_done=None):
+        self.cmds.extend(runs)
+        if on_done:
+            on_done(True)
+        return True
 
     def has_notifications(self) -> bool:
         return False
@@ -95,6 +120,7 @@ class PageApp:
         controller: Controller | None = None,
         temperature_unit: str = "°C",
         device_settings: dict[str, Any] | None = None,
+        portrait: bool = False,
     ) -> None:
         self.entities = entities
         self.theme = Theme()
@@ -102,9 +128,25 @@ class PageApp:
         self.listeners: list[tuple[str, str | None]] = []
         self.ticks: dict[str, list[Any]] = {}
         controller = controller or Controller()
-        self.controller: dict[str, Any] = {"esphome": controller, "notification": controller}
+        self.navigation = Navigation()
+        self.controller: dict[str, Any] = {
+            "esphome": controller,
+            "notification": controller,
+            "navigation": self.navigation,
+        }
         self.device = Device(device_settings)
+        self.device.is_portrait = portrait
         self.device_config = DeviceConfig()
+        # what the hub's camera stream was asked to do, in order
+        self.camera_streams: list[dict[str, Any]] = []
+        self.camera_stream_stops = 0
+        # the frame a render repaints, and the frames the page painted itself
+        self.camera_frame: list[str] = []
+        self.camera_paints: list[list[str]] = []
+        # covers the page asked the hub to fetch, in order
+        self.cover_requests: list[dict[str, Any]] = []
+        # the areas another program painted, which their owner has to repaint
+        self.painted_rects: list[Any] = []
 
     @property
     def cmds(self) -> list[str]:
@@ -148,3 +190,32 @@ class PageApp:
 
     def cancel_timer(self, handle: str) -> None:
         pass
+
+    def start_camera_page_stream(self, **kwargs: Any) -> None:
+        """Record what the camera page hands to the hub's stream."""
+        self.camera_streams.append(kwargs)
+
+    def stop_camera_page_stream(self) -> None:
+        """Record that the page gave its picture area back."""
+        self.camera_stream_stops += 1
+
+    def camera_page_frame(self) -> list[str]:
+        """The last frame the stream drew; a test sets it to pretend one arrived."""
+        return list(self.camera_frame)
+
+    def repaint_camera_page_frame(self) -> None:
+        """Record the picture the page asked the stream to paint again."""
+        if self.camera_frame:
+            self.camera_paints.append(list(self.camera_frame))
+
+    def paint_rect(self, rect: Any) -> None:
+        """Record an area another program painted: its owner has to repaint it."""
+        self.painted_rects.append(rect)
+
+    def request_picture(self, url: str, rect: Any, on_done: Any) -> None:
+        """Record a picture the page asked for; a test answers it with ``cover()``."""
+        self.cover_requests.append({"url": url, "rect": rect, "on_done": on_done})
+
+    def cover(self, runs: list[str] | None, error: BaseException | None = None) -> None:
+        """Answer the last picture request, the way the hub answers it on the worker."""
+        self.cover_requests[-1]["on_done"](runs, error)

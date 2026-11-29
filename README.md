@@ -22,41 +22,6 @@ Requires Home Assistant 2026.11 or later.
 
 [![Open NSPanel HAUI in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=happydasch&repository=nspanel_haui&category=integration)
 
-## Features
-
-**On the panel**
-
-- **Landscape and portrait** layouts for the EU and US panel, with 13 panel types: clock and word
-  clock, weather, grid, row, light, media, climate, cover, vacuum, timer, alarm and QR code
-- **Touch and gestures**: taps, swipes, configurable sequences and long press to go back
-- **Idle page, schedules and dimming**: a clock or weather idle page, automatic dimming and
-  time-based display states
-- **Notifications**: a queue with icon colours and sounds, persistent alerts, silent times and
-  PIN-protected panels
-- **Themes and pictures**: ten predefined themes, a colour editor, custom backgrounds, and hardware
-  buttons as relays or any entity
-- **Updates and languages**: firmware and display updates as Home Assistant entities, six
-  languages, all local over the ESPHome native API
-
-**In the editor**
-
-- **Visual panel builder**: searchable panel catalog, entity and action editors, icons and colours
-- **Previews as you work**: panel thumbnails, an interactive simulated display and the live device
-  view
-- **Quick start**: room, whole-home, sensor, entry and alarm, timer and guest Wi-Fi presets for a
-  new device
-- **Per-device arrangement**: navigation, hidden and popup groups, reordering and moving panels
-  between devices
-- **Device settings**: language, theme, gestures, schedules, dimming, buttons and notifications
-- **Fleet management**: status, latest events and logs, updates, backups, and copying settings or
-  panels to other devices
-
-**On your dashboard**
-
-- **Dashboard card**: every panel of the hub or one panel, as a large or compact preview or status
-  only, with the live screen, display state, notification count, versions and button lights.
-  View-only for every signed-in user
-
 ## Quick start
 
 <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/quick-start.png" alt="Flash the firmware, connect it to ESPHome, install NSPanel HAUI, configure panels" width="100%">
@@ -259,7 +224,7 @@ The editor follows your Home Assistant theme. Each screen below is shown in the 
 <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/panels.png" alt="Choose a panel type, add entities, swipe sideways between panels, tap for full controls" width="100%">
 
 A panel is one screen on the display. Add as many as you like and swipe between them. There are
-13 panel types and a set of built-in popups. Select one to see what it shows and how to set it up.
+15 panel types and a set of built-in popups. Select one to see what it shows and how to set it up.
 
 <table>
   <tr>
@@ -298,7 +263,7 @@ A panel is one screen on the display. Add as many as you like and swipe between 
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_media.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/media.png" alt="Media on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_media.html"><b>Media</b></a><br>
-      <sub>Playback, volume, sources, speaker groups</sub>
+      <sub>Playback, volume, sources, album cover</sub>
     </td>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_climate.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/climate.png" alt="Climate on the display" width="180"></a><br>
@@ -318,6 +283,18 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <sub>Start, dock, fan speed, locate</sub>
     </td>
     <td align="center" valign="top" width="25%">
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/camera.png" alt="Camera on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html"><b>Camera</b></a><br>
+      <sub>A camera's picture, kept current — see <a href="#camera-and-images">Camera and images</a></sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_info.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/info.png" alt="Info on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_info.html"><b>Info</b></a><br>
+      <sub>Your own text, or a picture you draw, with shortcuts</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_timer.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/timer.png" alt="Timer on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_timer.html"><b>Timer</b></a><br>
       <sub>Countdown timer and stopwatch</sub>
@@ -327,8 +304,6 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_alarm.html"><b>Alarm</b></a><br>
       <sub>Keypad to arm and disarm</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_qr.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/qr.png" alt="QR Code on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_qr.html"><b>QR Code</b></a><br>
@@ -339,6 +314,8 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_notify.html"><b>Notification</b></a><br>
       <sub>Popup for messages from Home Assistant</sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_select.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_select.png" alt="Select on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_select.html"><b>Select</b></a><br>
@@ -355,10 +332,48 @@ A panel is one screen on the display. Add as many as you like and swipe between 
 - **Tap to control**: tap a light, media player, climate, cover, vacuum or alarm entity on a grid or
   row, and its full controls open as a popup.
 - **Both layouts**: every panel exists for the landscape and the portrait display.
+- **Pictures**: a camera panel keeps one camera's picture current on the display, a media panel draws
+  the player's cover art, and [`show_image`](https://happydasch.github.io/nspanel_haui/user/actions.html#images-on-the-panel)
+  draws an image on any page — see [Camera and images](#camera-and-images).
 - **Protect a panel**: give any panel a PIN.
 
 Browse [all panel types](https://happydasch.github.io/nspanel_haui/user/panels/index.html) or see
 [every screen in both layouts](https://happydasch.github.io/nspanel_haui/user/screens.html).
+
+## Camera and images
+
+<img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/camera.png" alt="The camera panel on the landscape and the portrait display, showing a camera's picture that keeps itself current" width="100%">
+
+A picture on the panel is not a widget, and it never needs a page of its own:
+
+- **Camera panel**: one camera's picture, kept current — the hub paints only what changed in the
+  snapshot, so a still scene costs nothing and a person walking through the frame costs a handful of
+  small rectangles. **Picture quality** (High, Medium, Low) sets the detail and the frame rate
+  together, and the magnifier in the header shows the picture over the whole content.
+- **Camera on any page**: `nspanel_haui.start_camera_stream` draws a camera into a rectangle of the
+  page that is showing and `nspanel_haui.stop_camera_stream` ends it — for example the doorbell
+  while it rings.
+- **Images**: `nspanel_haui.show_image` draws a logo, an icon, a QR code or a chart into a
+  rectangle, from a `url` or a file in the `www` folder of your configuration, and
+  `nspanel_haui.clear_image` paints the rectangle back. An Info panel draws a picture the same way.
+
+```yaml
+action: nspanel_haui.show_image
+data:
+  path: "logo.png"   # www/logo.png, or url: "https://example.com/logo.png"
+  x: 20
+  y: 60
+  w: 120
+  h: 120
+```
+
+Both need firmware 0.5.9 or later. The picture is rebuilt from a few hundred rectangles in the
+display's own 65 536 colours: a logo, an icon or a QR code comes out crisp, a photograph as a coarse
+mosaic. Read on:
+
+[Camera panel](https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html) ·
+[A camera on the panel](https://happydasch.github.io/nspanel_haui/user/actions.html#a-camera-on-the-panel) ·
+[Images on the panel](https://happydasch.github.io/nspanel_haui/user/actions.html#images-on-the-panel)
 
 ## Documentation
 

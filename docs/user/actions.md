@@ -15,6 +15,8 @@ NSPanel HAUI adds actions to Home Assistant, so automations and scripts can cont
 | [`nspanel_haui.wakeup`](#nspanel_hauiwakeup) | Wake the display |
 | [`nspanel_haui.idle`](#nspanel_hauiidle) | Open the idle page |
 | [`nspanel_haui.reset_last_interaction`](#nspanel_hauireset_last_interaction) | Keep the display awake |
+| [`nspanel_haui.show_image`](#nspanel_hauishow_image) | Draw an image on the panel |
+| [`nspanel_haui.clear_image`](#nspanel_hauiclear_image) | Paint an image's rectangle away |
 | [`nspanel_haui.update_tft`](#nspanel_hauiupdate_tft) | Install a display file (TFT) |
 | [`nspanel_haui.update_firmware`](#nspanel_hauiupdate_firmware) | Install firmware |
 
@@ -102,6 +104,271 @@ Restarts the panel's inactivity timer, as if someone had just touched it. Use it
 action: nspanel_haui.reset_last_interaction
 data:
   device: "abc123..."
+```
+
+## Images on the panel
+
+The panel can show an image that is not part of a panel: a logo, a QR code, a
+weather radar, a small photo. The image is drawn **over the page that is
+currently shown** — it is not a panel of its own, and it is not stored on the
+panel.
+
+Two actions do this:
+
+| Action | What it does |
+|--------|--------------|
+| `nspanel_haui.show_image` | Draws an image from a URL or from a file into a rectangle |
+| `nspanel_haui.clear_image` | Paints that rectangle back to the page's background colour |
+
+### `nspanel_haui.show_image`
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `device` | no | all devices | The panel to draw on |
+| `url` | one of the two | — | The http(s) address of the image: PNG, JPEG, GIF, BMP or WebP, up to 4 MiB |
+| `path` | one of the two | — | The image as a file in the `www` folder of your configuration, for example `logo.png` for `www/logo.png` |
+| `x` | yes | — | Left edge of the rectangle, in display pixels |
+| `y` | yes | — | Top edge of the rectangle, in display pixels |
+| `w` | yes | — | Width of the rectangle, in display pixels |
+| `h` | yes | — | Height of the rectangle, in display pixels |
+| `progressive` | no | `true` | Draw it in three passes — big blocks, finer blocks, then the picture — so it appears at once and sharpens; the passes use only what `quality` leaves over, so they never cost it detail |
+| `quality` | no | `300` | How many rectangles the whole draw may use, 60–12000; more is sharper and slower; a small rectangle reaches one rectangle per display pixel. |
+
+```yaml
+action: nspanel_haui.show_image
+data:
+  device: "abc123..."
+  url: "https://example.com/logo.png"
+  x: 20
+  y: 60
+  w: 120
+  h: 120
+```
+
+```yaml
+action: nspanel_haui.show_image
+data:
+  device: "abc123..."
+  path: "logo.png"    # the file www/logo.png in your configuration
+  x: 20
+  y: 60
+  w: 120
+  h: 120
+```
+
+Give exactly one of `url` and `path`. `path` needs no web server: put the file
+in the `www` folder of your configuration folder (create it if it is not there)
+and name it relative to that folder — the same file Home Assistant already
+publishes at `/local/logo.png`. A `www/` prefix is accepted, and anything that
+points outside the folder is refused.
+
+### `nspanel_haui.clear_image`
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `device` | no | all devices | The panel to clear |
+| `x` | yes | — | Left edge of the rectangle, in display pixels |
+| `y` | yes | — | Top edge of the rectangle, in display pixels |
+| `w` | yes | — | Width of the rectangle, in display pixels |
+| `h` | yes | — | Height of the rectangle, in display pixels |
+
+```yaml
+action: nspanel_haui.clear_image
+data:
+  device: "abc123..."
+  x: 20
+  y: 60
+  w: 120
+  h: 120
+```
+
+### What the image looks like
+
+- **The rectangle is painted entirely.** One rectangle covers the whole area in
+  the picture's own most common colour, and only the blocks that differ from it
+  follow — so whatever was there, an older image, a widget or a picture
+  background, cannot show through, while a large flat area of the picture costs a
+  single instruction instead of thousands. The area the picture does not fill is
+  painted in that colour too, which is why a fitted image looks like one card
+  instead of a picture floating on a black box.
+- **It is rebuilt from rectangles, not pixels.** The display link is fast enough
+  for a few hundred rectangles, not for a photograph's pixels, so the image is
+  drawn as blocks in the display's own 65 536 colours — gradients stay gradients.
+  A logo, an icon, a QR code or a chart comes out crisp; a photo comes out as a
+  coarse mosaic.
+- **It is fast, and the count is the time.** `quality` is the total number of
+  rectangles the whole draw may use — the coarse pass is part of it, not extra.
+  Every rectangle is one instruction the panel draws in turn, so it trades time
+  for detail: the hub plans for 2 ms per rectangle — `60` is about 0.12 s, `300`
+  about 0.6 s, and the top of its range, `12000`, about 24 s — and the panel
+  streams a draw at the rate its display acknowledges the rectangles, which is
+  several times faster, so a draw usually finishes in a fraction of that plan.
+  The Home Assistant log prints what it actually took. The grid never gets finer
+  than one display pixel. A page with large flat areas merges down to a few
+  thousand rectangles and is drawn at that resolution even at `4000`, while a
+  photograph needs one rectangle per pixel — 153 600 for a whole 480x320 page —
+  so the cell size is whatever the budget allows, which is what a page background
+  picture is for.
+- **`progressive` shows something at once, and costs the picture nothing.** The
+  picture is drawn in three passes: big blocks first (32 pixels), then finer ones
+  (8), and then the finished picture over them, so the rectangle is never empty
+  while the rest of the draw crosses the link and every step is visibly sharper
+  than the last. The layers may only use the rectangles the picture's own plan
+  left over — `quality` is the whole draw, not the picture plus a preview — so
+  they never cost it detail: a budget with nothing to spare is drawn in one pass,
+  and a picture already at one block per display pixel is drawn once rather than
+  passed over with the same blocks. `progressive: false` draws the finest picture
+  that budget buys and nothing else. A media player's cover art and an [info
+  panel's picture](panels/panel_info.md) arrive in the same passes.
+- **A long image arrives in bands.** The hub sends the rectangles in slices the
+  panel can hold in memory and sends the next one as each finishes, so a big,
+  detailed image starts drawing at once and fills in rather than waiting. A page
+  change in the middle stops it: the band already on its way finishes, the page
+  loads and nothing else is painted.
+- **Thin gaps or stray colour strips mean the panel's firmware is old.** A
+  detailed image is thousands of one-pixel-high rectangles, which a display draws
+  slower than the old firmware streams them, so its receive buffer overruns and
+  single rectangles are lost or corrupted. The hub re-sends the image once when
+  the panel reports a failure and warns in the log; installing the current
+  firmware draws it cleanly.
+- **The rectangle decides the detail.** The block never gets finer than one
+  display pixel, so a rectangle of a few hundred pixels is drawn at the screen's
+  own resolution, while the same budget over the whole page gives a coarse mosaic
+  (that is what a panel with a picture background is for). If the image comes out
+  blocky, Home Assistant logs a warning with the block size it reached.
+- **The image keeps its aspect ratio.** It is fitted into the rectangle, and the
+  margins are painted in the picture's own canvas colour.
+- **It disappears on the next page change** — opening a panel, going to the idle
+  page, a notification. A re-render of the same page only repaints the widgets it
+  touches, so the image stays everywhere else. Call the action again if the image
+  should stay.
+- **`clear_image` only paints a flat colour.** On a page whose background is a
+  picture (clock, clock two, weather) the rectangle stays a visible block; change
+  the page instead.
+- **It needs firmware 0.5.9 or later:** the panel's firmware draws the program the
+  hub prepares. On older firmware the action fails with the version it needs
+  instead of silently drawing nothing.
+- **It is not drawn during a display update.** While a TFT install is running the
+  action is refused; the panel is rebooting its display anyway.
+
+
+## A camera on the panel
+
+A camera can keep its picture on the panel: `nspanel_haui.start_camera_stream`
+takes a snapshot a few times a second, works out which parts of the picture
+changed, and draws only those. It is a **slow, soft picture**, not video — the
+display has no framebuffer and no refresh control, so every frame is rectangles
+painted straight onto the page (see the developer guide). What it is good at is
+the two things a wall panel actually needs: a still scene costs *nothing* (no
+rectangles are sent at all), and one person walking across a room costs a handful
+of rectangles per frame.
+
+| Action | What it does |
+|--------|--------------|
+| `nspanel_haui.start_camera_stream` | Draws a camera into a rectangle, and keeps it current |
+| `nspanel_haui.stop_camera_stream` | Stops it; the last frame stays on the screen |
+
+### `nspanel_haui.start_camera_stream`
+
+The first snapshot is drawn in progressively finer layers: a background fill,
+large blocks, then smaller ones. After startup, subsequent snapshots update only
+what changed.
+
+| Field | Required | Default | Description |
+|-------|----------|---------|-------------|
+| `device` | no | all devices | The panel to draw on |
+| `camera` | yes | — | The camera entity to draw |
+| `x`, `y` | no | `0` | Top-left corner of the rectangle, in display pixels |
+| `w`, `h` | yes | — | Size of the rectangle, in display pixels |
+| `fps` | no | `2` | How often to try for a new frame, 0.1–10 |
+| `cell` | no | `4` | Size of one rectangle in pixels, 2–24 (smaller is sharper, slower) |
+| `band` | no | `24` | How far a colour must move before it is repainted, per channel |
+| `max_runs` | no | `1200` | The most rectangles one *update* may cost, 40–2400 |
+
+```yaml
+action: nspanel_haui.start_camera_stream
+data:
+  device: "abc123..."
+  camera: camera.front_door
+  x: 0
+  y: 40
+  w: 240
+  h: 160
+  fps: 2
+```
+
+```yaml
+action: nspanel_haui.stop_camera_stream
+data:
+  device: "abc123..."
+```
+
+### What to expect
+
+- **A frame the panel is still drawing is skipped, never queued.** Ask for more
+  frames per second than the panel can paint and it simply skips more; it never
+  falls behind. `stop_camera_stream` ends the stream, and so does the panel on its
+  own: a page change, the display going to sleep, a TFT install, or a camera that
+  stops answering (five failures in a row).
+- **Only what changed is painted.** The hub keeps a model of what the panel is
+  showing and repaints a rectangle only when the picture has really moved away
+  from it — by more than `band` per colour channel. That threshold is what makes a
+  camera usable at all: without it, sensor noise and a flickering lamp would
+  repaint the whole picture every frame. Raise `band` on a noisy camera that
+  repaints too much; lower it if a slow gradient looks patchy.
+- **A still scene is free.** With nothing moving, no rectangles are sent — the
+  panel and the camera keep running for nothing. A full repaint comes round every
+  60 frames anyway, so a slow drift (a wall darkening through the evening) cannot
+  stay wrong. The camera **panel** turns that timer off: its picture is painted
+  whole once, when it appears, and a drift is corrected cell by cell.
+- **A camera that moves is expensive.** Pan, tilt or zoom moves every part of the
+  picture, so a full-page rectangle at `cell: 4` costs several thousand rectangles
+  a frame — a second or more per frame. Fit a fixed camera; if the picture must
+  move, coarsen `cell` and lower `fps` until the log is quiet.
+- **It is a mosaic, but a fine one.** The picture is a grid of `cell`-pixel
+  rectangles: a 480x268 rectangle at `cell: 4` is 120x67 blocks. A face is
+  recognisable at that size; a number plate usually is not. `cell: 2` is the finest
+  the display can take and costs four times the runs.
+- **The paint that shows the picture is the sharp one.** The first frame may spend
+  up to six times `max_runs` — a few thousand rectangles, about a second on the
+  wire — because that paint is where the detail comes from; the updates after it pay
+  only for what changed.
+- **The stream coarsens itself.** An update that would cost more than `max_runs` is
+  drawn with bigger rectangles instead of taking longer, and the cell size stays
+  there while the scene stays busy, so `cell` is a starting point.
+- **It draws over the page you are on, and stops when you leave.** The rectangle
+  covers whatever the page had there; the widgets of other panels are untouched.
+  Surviving a page change would mean repainting a page the stream was never meant
+  for, so it stops — start it again from the new page, or from an automation
+  triggered by `nspanel_haui.page_changed`.
+- **It needs firmware 0.5.9 or later,** the same `draw_runs` action `show_image`
+  uses.
+- **One stream per panel.** Starting a second stream on the same panel replaces the
+  first.
+
+Example: draw the doorbell while the doorbell rings, and stop it a minute later.
+
+```yaml
+automation:
+  - alias: Show the doorbell on the panel
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.doorbell
+        to: "on"
+    actions:
+      - action: nspanel_haui.start_camera_stream
+        data:
+          device: "abc123..."
+          camera: camera.front_door
+          x: 0
+          y: 40
+          w: 240
+          h: 160
+          fps: 2
+      - delay: "00:01:00"
+      - action: nspanel_haui.stop_camera_stream
+        data:
+          device: "abc123..."
 ```
 
 ## Notifications

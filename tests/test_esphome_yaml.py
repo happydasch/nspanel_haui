@@ -14,7 +14,7 @@ def _read(name: str) -> str:
 
 def _ms(text: str, key: str) -> int | None:
     """An option whose value is written as ``<n>ms``, or None when it is not set."""
-    match = re.search(rf"^\s+{key}:\s*(\d+)\s*ms\s*$", text, re.MULTILINE)
+    match = re.search(rf"^\s+{key}:\s*'?(\d+)\s*ms'?\s*$", text, re.MULTILINE)
     return int(match.group(1)) if match else None
 
 
@@ -39,6 +39,33 @@ def _load_tagged(path: Path) -> dict:
 
     Loader.add_multi_constructor("!", lambda loader, suffix, node: f"!{suffix}")
     return yaml.load(path.read_text(), Loader=Loader)  # noqa: S506 - SafeLoader subclass
+
+
+def _substitution(text: str, key: str) -> str:
+    """A "substitutions:" entry of a package file, as written."""
+    match = re.search(rf"^\s+{key}:\s*'([^']*)'", text, re.MULTILINE)
+    assert match is not None, f"{key} is not a substitution"
+    return match.group(1)
+
+
+def _script_parameters(steps: object) -> list[tuple[str, str, object]]:
+    """Every ``script.execute`` parameter in ``steps``: (script id, name, value)."""
+
+    found: list[tuple[str, str, object]] = []
+    if isinstance(steps, list):
+        for step in steps:
+            found += _script_parameters(step)
+    elif isinstance(steps, dict):
+        for key, value in steps.items():
+            if key == "script.execute" and isinstance(value, dict):
+                found += [
+                    (str(value.get("id")), str(name), parameter)
+                    for name, parameter in value.items()
+                    if name != "id"
+                ]
+            else:
+                found += _script_parameters(value)
+    return found
 
 
 def test_hub_availability_reset_on_last_client_disconnect():
@@ -136,8 +163,22 @@ def test_http_request_buffers_fit_github_redirect_headers():
     assert re.search(r"^\s+buffer_size_tx:\s*2048\s*$", base, re.MULTILINE)
 
 
+def _pace_ms() -> int:
+    """The pacer's spacing, in ms, from the one substitution that holds it.
+
+    ``display.yaml`` names ``${command_spacing_ms}`` (base.yaml) rather than
+    repeating the number, because the draw path restores the same value when a
+    program ends (``image.yaml``) - a second literal would be free to drift.
+    """
+    display = _read("display.yaml")
+    assert re.search(
+        r"^\s+command_spacing:\s*\$\{command_spacing_ms\}ms\s*$", display, re.MULTILINE
+    )
+    return int(_substitution(_read("base.yaml"), "command_spacing_ms"))
+
+
 def test_command_spacing_is_enabled_to_prevent_nextion_rx_overflow():
-    assert re.search(r"^\s+command_spacing:\s*2ms\s*$", _read("display.yaml"), re.MULTILINE)
+    assert _pace_ms() > 0
 
 
 def test_loop_interval_does_not_outrun_the_command_spacing():
@@ -149,8 +190,8 @@ def test_loop_interval_does_not_outrun_the_command_spacing():
     slower than configured — 16 ms per command is a panel page taking seconds.
     """
     loop = _ms(_read("base.yaml"), "loop_interval")
-    spacing = _ms(_read("display.yaml"), "command_spacing")
-    assert loop is not None and spacing is not None
+    spacing = _pace_ms()
+    assert loop is not None
     assert loop <= spacing
 
 
@@ -162,13 +203,12 @@ def test_a_full_command_queue_drains_before_its_entries_expire():
     queue needed 12.8 s against the component's 8 s default, and the tail of a
     heavy render was dropped unsent instead of merely arriving late.
     """
-    display = _read("display.yaml")
-    size = _count(display, "max_queue_size")
-    spacing = _ms(display, "command_spacing")
-    age = _ms(display, "max_queue_age")
+    size = _count(_read("display.yaml"), "max_queue_size")
+    spacing = _pace_ms()
+    age = _ms(_read("display.yaml"), "max_queue_age")
     if age is None:
         age = _component_default_ms("max_queue_age")
-    assert size is not None and spacing is not None and age is not None
+    assert size is not None and age is not None
     assert size * spacing <= age, (
         f"a full queue needs {size * spacing} ms to drain but entries expire after {age} ms"
     )
@@ -661,7 +701,12 @@ def test_current_page_sensor_names_match_the_hub_page_mapping():
     table = re.search(r"PAGE_NAMES\[\] = \{(.*?)\};", sensors, re.DOTALL)
     assert table is not None
     names = re.findall(r'"([^"]+)"', table.group(1))
-    assert names == [PAGE_MAPPING[page_id] for page_id in range(len(PAGE_MAPPING))]
+    # By id, not by position: the table is the display's page list, so it also
+    # names a page no panel type renders yet (an HMI page can land before its
+    # page class does), and such an id is simply absent from PAGE_MAPPING.
+    for page_id, page_name in PAGE_MAPPING.items():
+        assert page_id < len(names), f"the table is too short for page id {page_id}"
+        assert names[page_id] == page_name
     assert "id(current_page).publish_state(" in sensors
 
 
@@ -690,3 +735,216 @@ def test_relays_restore_their_state_after_a_firmware_update():
     switches = {switch["id"]: switch for switch in yaml.safe_load(_read("switch.yaml"))["switch"]}
     for relay in ("relay_left", "relay_right"):
         assert switches[relay]["restore_mode"] == "RESTORE_DEFAULT_OFF"
+
+
+def test_packages_include_the_image_drawing_config():
+    assert "image: !include image.yaml" in _read("packages.yaml")
+
+
+def test_the_firmware_declares_the_draw_runs_action():
+    """The hub can only paint an image through this action's program variable."""
+    api = _load_tagged(ROOT / "api.yaml")
+    actions = {action["action"]: action for action in api["api"]["actions"]}
+    assert "draw_runs" in actions
+    assert actions["draw_runs"]["variables"] == {"program": "string"}
+    assert "id: haui_draw_runs" in _read("api.yaml")
+    # A bare ``program: program`` is compiled as the literal word "program".
+    executed = actions["draw_runs"]["then"][0]["script.execute"]
+    assert executed["program"] == "!lambda"
+
+
+def test_no_api_action_passes_one_of_its_variables_as_a_bare_word():
+    """ESPHome compiles a script parameter outside a lambda as a literal string.
+
+    ``program: program`` therefore handed the display the seven characters
+    "program": it was queued as one bogus command and reported as a drawn image,
+    so every variable goes through ``!lambda`` (as ``goto_page``, ``req_val`` and
+    ``req_txt`` always have).
+    """
+    offenders = []
+    for action in _load_tagged(ROOT / "api.yaml")["api"]["actions"]:
+        variables = set(action.get("variables") or {})
+        offenders += [
+            f"{action['action']}: {script}({name}={value})"
+            for script, name, value in _script_parameters(action.get("then"))
+            if isinstance(value, str) and value in variables
+        ]
+    assert not offenders, f"wrap the value in !lambda 'return x;': {offenders}"
+
+
+def test_the_hub_and_firmware_agree_on_the_command_spacing():
+    """The draw path plans at the pacer's pace, so the two numbers are one.
+
+    ``draw_wire.COMMAND_SPACING_MS`` is what the hub multiplies a run budget by;
+    ``base.yaml``'s ``command_spacing_ms`` is what the panel actually paces at.
+    A drift between them makes every ``quality`` time estimate wrong.
+    """
+    from custom_components.nspanel_haui.haui.utils.draw_wire import COMMAND_SPACING_MS
+
+    assert COMMAND_SPACING_MS == _pace_ms()
+
+
+def test_a_draw_slice_the_hub_builds_is_never_over_the_firmware_limit():
+    """The hub slices a pass; the device's own backstop must be above one slice."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import DRAW_SLICE_CHARS
+
+    firmware_max = int(_substitution(_read("image.yaml"), "draw_program_max"))
+    assert firmware_max >= DRAW_SLICE_CHARS
+
+
+def test_the_firmware_decodes_a_packed_run_back_into_a_fill():
+    """The wire format carries five base-36 numbers, not the display command."""
+    image = _read("image.yaml")
+
+    # The enqueue lambda rebuilds "fill x,y,w,h,colour" from five numbers, and a
+    # run it cannot decode is counted instead of sent. Verified against the hub's
+    # packer by compiling the lambda on the host (haui/utils/draw_wire.pack_run).
+    assert '"fill %ld,%ld,%ld,%ld,%ld"' in image
+    assert "base 36" in image
+    assert "id(haui_draw_rejected)++" in image
+
+
+def test_the_firmware_reports_the_draw_format_it_decodes():
+    """The hub packs for the format the panel reports, so both payloads carry it.
+
+    A panel that says nothing is sent the display instructions themselves, which
+    an older firmware streams as they are - the alternative, packing for a
+    firmware without the decoder, painted nothing at all.
+    """
+    from custom_components.nspanel_haui.haui.utils.draw_wire import DRAW_FORMAT_PACKED
+
+    version = _read("version.yaml")
+    assert int(_substitution(version, "draw_format")) == DRAW_FORMAT_PACKED
+    events = _read("scripts_event.yaml")
+    assert events.count('root["draw_format"]') == 2
+    assert events.count("int draw_format_val = ${draw_format};") == 2
+
+
+def test_a_draw_window_fits_the_display_receive_buffer():
+    """A draw runs unpaced, so its window is what the display's buffer holds.
+
+    The window is the fills in flight - unsent or unacknowledged - and the pacer
+    no longer slows their arrival: a run is at most the firmware's 40-byte fill
+    buffer, so a window of N is at most N × 40 bytes of the Nextion's 1 KB
+    receive buffer, leaving room for page commands interleaved with the stream.
+    """
+    window = int(_substitution(_read("image.yaml"), "draw_window"))
+    assert window * 40 <= 1024 / 2
+    size = _count(_read("display.yaml"), "max_queue_size")
+    assert size is not None and window <= size
+
+
+def test_one_unpaced_phase_sends_no_more_than_the_draw_window():
+    """The window is what one phase writes, and the component's own cap allows it.
+
+    ``max_commands_per_loop`` bounds a phase in which the pacer is off (it never
+    binds while the pacer is in force), so it has to be at least the window - and
+    a smaller cap would leave the stream idling between phases.
+    """
+    window = int(_substitution(_read("image.yaml"), "draw_window"))
+    per_phase = _count(_read("display.yaml"), "max_commands_per_loop")
+    assert per_phase is not None
+    assert window <= per_phase
+
+
+def test_a_draw_streams_unpaced_and_every_way_it_ends_restores_the_pacer():
+    """Only a draw leaves the pacer, and its report is the only way back.
+
+    A refusal, a stalled display, a finished program and a page change all end
+    in a restored spacing: a pacer left at zero would send page renders as fast
+    as the UART takes them.
+    """
+    image = _read("image.yaml")
+    assert int(_substitution(image, "draw_spacing")) < _pace_ms()
+    assert "id(haui_disp).set_command_spacing(${draw_spacing})" in image
+    report = image.split("id: haui_draw_report", 1)[1]
+    assert "set_command_spacing(${command_spacing_ms})" in report
+    goto = _read("scripts_display.yaml").split("id: goto_page", 1)[1].split("- id:", 1)[0]
+    assert "id(haui_draw_runs).stop();" in goto
+    assert "id(haui_draw_enqueue_batch).stop();" in goto
+    assert "set_command_spacing(${command_spacing_ms})" in goto
+
+
+def test_a_run_is_counted_sent_only_when_the_queue_grew():
+    """``send_command()`` reports the display's state, not the queued entry.
+
+    A full queue or a failed allocation drops the run without an error; counting
+    it would report a gap in the picture as a finished slice.
+    """
+    image = _read("image.yaml")
+    assert "const size_t queued = id(haui_disp).queue_size();" in image
+    assert "id(haui_disp).queue_size() <= queued" in image
+    assert "the queue dropped a run" in image
+
+
+def test_a_finished_draw_is_forgotten_so_a_late_overflow_cannot_retry():
+    """The report clears the program after building the payload, before publishing."""
+    report = _read("image.yaml").split("id: haui_draw_report", 1)[1].split("- id:", 1)[0]
+    built = report.index("std::string body")
+    cleared = report.index('id(haui_draw_program) = ""')
+    published = report.index("publish_event_native")
+    assert built < cleared < published
+    assert "id(haui_draw_ok) = false;" in report
+    assert "id(haui_draw_awaiting) = false;" in report
+
+
+def test_a_draw_retry_stays_one_shot():
+    """The retry's guard must survive ``haui_draw_runs`` resetting its state."""
+    scripts = _load_tagged(ROOT / "image.yaml")["script"]
+    runs = next(script for script in scripts if script["id"] == "haui_draw_runs")
+    assert runs["parameters"] == {"program": "std::string", "retry": "bool"}
+    image = _read("image.yaml")
+    assert "id(haui_draw_resent) = retry;" in image
+    assert "id(haui_draw_runs).execute(id(haui_draw_program), true);" in image
+    actions = _load_tagged(ROOT / "api.yaml")["api"]["actions"]
+    draw = next(action for action in actions if action["action"] == "draw_runs")
+    parameters = [
+        (name, value)
+        for script, name, value in _script_parameters(draw["then"])
+        if script == "haui_draw_runs"
+    ]
+    # A hub slice is not a retry; only haui_draw_retry passes true.
+    assert ("retry", "!lambda") in parameters
+
+
+def test_the_hub_packs_only_numbers_the_firmware_decoder_accepts():
+    """The base-36 decoder is bounded at 65535 per field; the packer must agree."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_run, unpack_run
+
+    for run in (
+        "fill 0,0,1,1,0",
+        "fill 479,319,1,1,65535",
+        "fill 65535,65535,65535,65535,65535",
+    ):
+        packed = pack_run(run)
+        assert all(0 <= int(part, 36) <= 65535 for part in packed.split(","))
+        assert unpack_run(packed) == run
+    # The decoder rejects a field before it can overflow the packed number.
+    assert "field[index] > 65535 / 36" in _read("image.yaml")
+
+
+def test_a_draw_that_stalls_is_reported_instead_of_polling_forever():
+    """A display that stops acknowledging must not hold the pacer off.
+
+    The queue's own ``max_queue_age`` would clear a stuck window after eight
+    seconds; the draw fails itself after ``draw_stall_polls`` passes instead, a
+    second at one pass per component phase.
+    """
+    image = _read("image.yaml")
+    polls = int(_substitution(image, "draw_stall_polls"))
+    poll = _ms(image, "draw_queue_poll")
+    assert poll is not None
+    assert polls * poll <= 2000
+    assert "id(haui_draw_stall_polls) >= ${draw_stall_polls}" in image
+
+
+def test_a_buffer_overflow_re_sends_the_draw_program():
+    """A 0x24 loses the runs in flight; the image must not vanish mid-burst."""
+    assert "script.execute: haui_draw_retry" in _read("display.yaml")
+    assert "id: haui_draw_retry" in _read("image.yaml")
+
+
+def test_the_draw_fence_reads_the_same_variable_as_the_res_val_sensor():
+    """The fence reply can only arrive after the program's last run was sent."""
+    assert "component_name: system.resVal" in _read("image.yaml")
+    assert "component_name: system.resVal" in _read("sensor.yaml")

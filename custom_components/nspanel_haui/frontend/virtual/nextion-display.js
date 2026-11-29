@@ -32,6 +32,67 @@ const defaultScheduler = {
   cancel: handle => clearInterval(handle),
 };
 
+// Components whose repaint paints nothing: hotspots are touch zones, a timer and
+// a variable have no pixels. Their visibility change must not cut a drawn image.
+const NON_PAINTING = new Set([TYPE.PAGE, TYPE.VARIABLE, TYPE.TIMER, TYPE.HOTSPOT]);
+const FILL_HISTORY_STEP = 8192;
+
+/** Whether ``fill`` paints over every rectangle inside ``box``. */
+function covers(fill, box) {
+  return fill.x <= box.x && fill.y <= box.y
+    && fill.x + fill.w >= box.x + box.w
+    && fill.y + fill.h >= box.y + box.h;
+}
+
+/** Grow ``box`` to hold ``fill``. */
+function grow(box, fill) {
+  const right = Math.max(box.x + box.w, fill.x + fill.w);
+  const bottom = Math.max(box.y + box.h, fill.y + fill.h);
+  const x = Math.min(box.x, fill.x);
+  const y = Math.min(box.y, fill.y);
+  return { x, y, w: right - x, h: bottom - y };
+}
+
+/**
+ * The box every fill of a list lies inside, or ``null`` when it has none.
+ *
+ * Recomputing is for a log that was rewritten (a widget repaint split its fills);
+ * appending extends the box instead (``grow``), so a program's thousands of runs
+ * cost one box each rather than a scan.
+ */
+function fillBox(drawings) {
+  let box = null;
+  for (const drawing of drawings) {
+    if (drawing.kind !== 'fill') continue;
+    box = box ? grow(box, drawing) : { x: drawing.x, y: drawing.y, w: drawing.w, h: drawing.h };
+  }
+  return box;
+}
+
+/**
+ * Split a fill around a rectangle a widget repaints.
+ *
+ * A widget repaints its own rectangle over the image, so the parts of the fill
+ * inside it are gone and the parts outside survive - up to four rectangles.
+ * Returns `[fill]` when the two do not overlap.
+ */
+function subtractRect(fill, rect) {
+  const left = Math.max(fill.x, rect.x);
+  const top = Math.max(fill.y, rect.y);
+  const right = Math.min(fill.x + fill.w, rect.x + rect.w);
+  const bottom = Math.min(fill.y + fill.h, rect.y + rect.h);
+  if (left >= right || top >= bottom) return [fill];
+  const pieces = [];
+  const add = (x, y, w, h) => {
+    if (w > 0 && h > 0) pieces.push({ ...fill, x, y, w, h });
+  };
+  add(fill.x, fill.y, fill.w, top - fill.y);
+  add(fill.x, bottom, fill.w, fill.y + fill.h - bottom);
+  add(fill.x, top, left - fill.x, bottom - top);
+  add(right, top, fill.x + fill.w - right, bottom - top);
+  return pieces;
+}
+
 export class NextionDisplay {
   /**
    * @param {object} layout - parsed layout JSON
@@ -51,6 +112,15 @@ export class NextionDisplay {
     this.components = new Map(); // name -> { id, name, type, attrs, events, touch }
     this.byId = new Map();
     this.drawings = [];
+    // The box every fill lies inside: a fill that covers it leaves nothing of the
+    // earlier ones showing, so the log starts again from it (`command('fill')`).
+    this._fillBox = null;
+    this._compactAfter = FILL_HISTORY_STEP;
+    // Increases whenever the fill log was rewritten instead of appended to (a
+    // widget repaint split a fill, a page change dropped them). A canvas paints
+    // only what a render added to the log, so it needs to know when the fills it
+    // holds are no longer the display's (`picture-layer.js`).
+    this.fillsRevision = 0;
     this.warnings = [];
     // Global-scope widgets keep their attributes across page changes; keyed
     // "<page>.<widget>".
@@ -86,6 +156,9 @@ export class NextionDisplay {
       this.page = page;
       this.pageId = page.id;
       this.drawings = [];
+      this._fillBox = null;
+      this._compactAfter = FILL_HISTORY_STEP;
+      this.fillsRevision += 1;
       this.components = new Map();
       this.byId = new Map();
       for (const comp of page.components) {
@@ -120,7 +193,9 @@ export class NextionDisplay {
   exec(commands) {
     const list = Array.isArray(commands) ? commands : [commands];
     this.batch(() => {
-      for (const cmd of list) runScript(cmd, this._host());
+      const host = this._host();
+      for (const cmd of list) runScript(cmd, host, { cache: false });
+      this._compactFillHistory();
     });
   }
 
@@ -220,7 +295,49 @@ export class NextionDisplay {
       if (value) this._startTimer(target);
       else this._stopTimer(target);
     }
+    if (!ref.page || ref.page === this.page?.name) this._clipFillsUnder(target);
     this._changed();
+  }
+
+  /** Whether a widget's repaint paints its rectangle; hidden and non-drawing widgets do not. */
+  _draws(comp) {
+    return !comp.hidden && !NON_PAINTING.has(comp.type);
+  }
+
+  /**
+   * Paint a widget's rectangle over a drawn image: keep the parts of a fill
+   * outside it.
+   *
+   * The hub's image program paints after the page's widgets, but the panel does
+   * not keep the image on top: a widget the hub updates (a clock tick, a value,
+   * a visibility change, a `ref`) repaints its own rectangle over it. Only the
+   * image outside that rectangle survives, which is why a fill is split instead
+   * of dropped - a whole fill would take the picture around the widget with it.
+   * A hidden widget and one without pixels (a hotspot, a timer, a variable)
+   * paint nothing, so the image under them stays.
+   */
+  _clipFillsUnder(comp) {
+    if (!this._draws(comp)) return;
+    const { x, y, w, h } = comp.attrs;
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return;
+    const rect = { x, y, w, h };
+    const next = [];
+    let changed = false;
+    for (const drawing of this.drawings) {
+      if (drawing.kind !== 'fill') {
+        next.push(drawing);
+        continue;
+      }
+      const pieces = subtractRect(drawing, rect);
+      if (pieces.length !== 1 || pieces[0] !== drawing) changed = true;
+      next.push(...pieces);
+    }
+    if (!changed) return;
+    this.drawings = next;
+    this._fillBox = fillBox(next);
+    // The fills the picture had are gone, split into pieces: a canvas holding the
+    // old ones shows parts of an image the display no longer has.
+    this.fillsRevision += 1;
   }
 
   command(name, args) {
@@ -228,9 +345,14 @@ export class NextionDisplay {
       case 'vis': {
         const visible = Boolean(args[1]);
         if (args[0] === '255') {
-          for (const comp of this.components.values()) comp.hidden = !visible;
+          for (const comp of this.components.values()) {
+            comp.hidden = !visible;
+            this._clipFillsUnder(comp);
+          }
         } else {
-          this._commandTarget(args[0]).hidden = !visible;
+          const comp = this._commandTarget(args[0]);
+          comp.hidden = !visible;
+          this._clipFillsUnder(comp);
         }
         this._changed();
         return;
@@ -252,12 +374,8 @@ export class NextionDisplay {
         return;
       case 'xpic': {
         const [x, y, w, h, sx, sy, pic] = args;
+        this._discardDrawings(d => d.kind === 'xpic' && d.x === x && d.y === y && d.w === w && d.h === h);
         this.drawings.push({ kind: 'xpic', x, y, w, h, sx, sy, pic });
-        this.drawings = this.drawings.filter(
-          (d, i, all) => d.kind !== 'xpic' || !all.slice(i + 1).some(
-            n => n.kind === 'xpic' && n.x === d.x && n.y === d.y && n.w === d.w && n.h === d.h,
-          ),
-        );
         this._changed();
         return;
       }
@@ -267,12 +385,43 @@ export class NextionDisplay {
         this._changed();
         return;
       }
+      case 'fill': {
+        // The hub's image program: `fill x,y,w,h,color` — width and height, not
+        // a second corner (the Nextion instruction set's own example:
+        // `fill 20,20,150,50,1024` paints 150x50 from (20,20)). The log is what
+        // the display painted, in order, and a painter follows it by appending:
+        // a rectangle painted again is a later entry, exactly as on the panel.
+        const [x, y, w, h, color] = args;
+        const fill = { kind: 'fill', x, y, w, h, color };
+        // A fill paints over what was drawn before it, so one that reaches over
+        // every fill of the log leaves nothing of them on the display: a picture
+        // sent again replaces the previous one instead of stacking on it, and a
+        // stream's log stays one picture plus the frames since - the rectangles
+        // under a re-painted picture are exactly the thousands of runs a delta
+        // would otherwise have to keep.
+        if (this._fillBox && covers(fill, this._fillBox)) {
+          this._discardDrawings(d => d.kind === 'fill');
+          this._fillBox = null;
+          this._compactAfter = FILL_HISTORY_STEP;
+        }
+        this.drawings.push(fill);
+        this._fillBox = this._fillBox ? grow(this._fillBox, fill) : { x, y, w, h };
+        this._changed();
+        return;
+      }
       case 'ref': {
-        // Redrawing a widget paints over shapes drawn on top of it.
-        const { x, y, w, h } = this._commandTarget(args[0]).attrs;
-        const before = this.drawings.length;
-        this.drawings = this.drawings.filter(d => !(d.x >= x && d.x < x + w && d.y >= y && d.y < y + h));
-        if (this.drawings.length !== before) this._changed();
+        // Redrawing a widget paints its rectangle over the image, so a fill
+        // that overlaps it is split around it (the picture outside stays); a
+        // shape drawn inside the widget goes completely.
+        const comp = this._commandTarget(args[0]);
+        this._clipFillsUnder(comp);
+        if (this._draws(comp)) {
+          const { x, y, w, h } = comp.attrs;
+          this._discardDrawings(
+            d => d.kind !== 'fill' && d.x >= x && d.x < x + w && d.y >= y && d.y < y + h,
+          );
+        }
+        this._changed();
         return;
       }
       case 'sendme':
@@ -283,15 +432,56 @@ export class NextionDisplay {
     }
   }
 
+  _compactFillHistory() {
+    if (this.drawings.length < this._compactAfter) return;
+    // Keep frame-to-frame canvas writes incremental. Sweep only occasionally,
+    // dropping fills whose exact rectangle was painted again, in any colour.
+    const latest = new Set();
+    const obsolete = new Set();
+    for (let i = this.drawings.length - 1; i >= 0; i -= 1) {
+      const d = this.drawings[i];
+      if (d.kind !== 'fill') continue;
+      const key = [d.x, d.y, d.w, d.h].join(',');
+      if (latest.has(key)) obsolete.add(d);
+      else latest.add(key);
+    }
+    if (obsolete.size) this._discardDrawings(d => obsolete.has(d));
+    this._compactAfter = this.drawings.length + FILL_HISTORY_STEP;
+  }
+
+  _discardDrawings(remove) {
+    const remaining = this.drawings.filter(d => !remove(d));
+    if (remaining.length !== this.drawings.length) {
+      // Removing a shape can join two fill runs, changing their canvas prefixes.
+      this.drawings = remaining;
+      this.fillsRevision += 1;
+    }
+  }
+
   _commandTarget(nameOrId) {
     const comp = this.component(String(nameOrId));
     if (!comp) throw new Error(`unknown widget ${nameOrId}`);
     return comp;
   }
 
+  /**
+   * Whether a press repaints the widget's rectangle.
+   *
+   * Only a button draws a pressed look (``fillAttrs`` takes its "2" set), and
+   * only when that set differs from the normal one. A touch on a text, a slider
+   * or a button whose pressed colours match its normal ones paints nothing, so
+   * it must not cut a drawn image.
+   */
+  _pressRepaints(comp) {
+    if (!this._draws(comp) || comp.type !== TYPE.BUTTON) return false;
+    const a = comp.attrs;
+    return a.bco2 !== a.bco || a.pco2 !== a.pco || a.pic2 !== a.pic || a.picc2 !== a.picc;
+  }
+
   /** Press (`down`) or release (`up`) a widget: its pressed look and its Touch Press/Release code. */
   touchEvent(comp, edge) {
     comp.pressed = edge === 'down';
+    if (this._pressRepaints(comp)) this._clipFillsUnder(comp);
     this._runEvent(comp, edge);
     this._changed();
   }

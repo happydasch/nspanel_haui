@@ -37,6 +37,7 @@ from ...haui.controller.update import HAUIUpdateController
 from ...haui.device import HAUIDevice
 from ...haui.mapping.const import (
     ESP_NS_EVENT,
+    ESPAction,
     ESPCommand,
     ESPEvent,
     ESPResponse,
@@ -44,11 +45,15 @@ from ...haui.mapping.const import (
 )
 from ...haui.mapping.descriptor import _
 from ...haui.mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING
+from ...haui.page.camera import picture_rect, quality_profile
+from ...haui.utils.draw_wire import DRAW_FORMAT_PACKED, decode_program
+from ...haui.utils.image_stream import ImageStreamError
 from ...haui.utils.page import get_page_class_for_panel, get_page_id_for_panel
 from ...haui.utils.text import get_translation
 from ...haui.version import get_integration_version
 from ...hub.adapter import ItemProxy
 from ...hub.app import NSPanelHAUI
+from ...hub.camera_stream import plan_still_frame
 from .button_entities import (
     RELAY_ENTITY_NAMES,
     ButtonEntities,
@@ -58,7 +63,7 @@ from .button_entities import (
     buttons_message,
 )
 from .home_stream import HomeStream
-from .sample_data import PREVIEW_ENTITIES, sample_forecast
+from .sample_data import PREVIEW_ENTITIES, SAMPLE_CAMERAS, sample_forecast, sample_snapshot
 from .sandbox import Sandbox, SimState
 
 _LOGGER = logging.getLogger(__name__)
@@ -82,6 +87,11 @@ BROWSER_EVENTS: frozenset[str] = frozenset(
 
 # Same value as the firmware's ``$heartbeat_interval`` substitution.
 HEARTBEAT_INTERVAL = 5
+
+# Seconds a card render waits for a camera snapshot. A render is interactive and a
+# card keeps the page's placeholder meanwhile, so it gives up sooner than a stream,
+# which has a panel to keep up to date and retries for as long as a page is shown.
+CARD_SNAPSHOT_TIMEOUT = 5
 
 # Firmware actions forwarded to the browser as ``{"type": "action", ...}``.
 _FORWARDED_ACTIONS = frozenset(
@@ -179,7 +189,22 @@ class InertUpdateController(HAUIUpdateController):
 
 
 class VirtualESPHomeProxy:
-    """Stands in for ``ESPHomeProxy`` and for the firmware behind it."""
+    """The firmware a Simulated preview runs against, in the browser.
+
+    It answers a draw slice with the same fence the panel sends
+    (``esphome.res_draw``), after the time those fills would take on the display,
+    so the preview shows the same busy display and the same refused slice the
+    panel does (``HAUIESPHomeController._send_draw_slice``).
+    """
+
+    #: Fill instructions a second the modelled display paints, for the fence's
+    #: delay: the panel's own rate is what sets a draw's pace, and this is the
+    #: order of magnitude a Nextion manages for merged runs.
+    FILLS_PER_SECOND = 2500
+    #: Bounds of that delay: a fence must never be instant (nothing would ever look
+    #: busy) and never hold a preview up for a whole second.
+    MIN_FENCE_S = 0.02
+    MAX_FENCE_S = 1.0
 
     def __init__(self, app: VirtualNSPanelHAUI, sink: Sink, device_info: dict[str, Any]) -> None:
         self._app = app
@@ -190,6 +215,9 @@ class VirtualESPHomeProxy:
         self._page: int = 0
         self._idle = False
         self._entities: dict[str, str] = {}
+        # Debug switch: the next slice is drawn and then refused, so the preview
+        # can be put through the failure path a real panel has (#: see publish).
+        self.refuse_next_slice = False
 
     def set_device_info(self, device_info: dict[str, Any]) -> None:
         """Update the metadata reported by the simulated device."""
@@ -224,6 +252,17 @@ class VirtualESPHomeProxy:
             self._sink({"type": "commands", "commands": [value]})
         elif name == "send_commands":
             self._sink({"type": "commands", "commands": list(value)})
+        elif name == "draw_runs":
+            # The hub sends one slice, packed for this firmware's ``draw_format``
+            # (``haui/utils/draw_wire.py``); the browser paints display commands,
+            # exactly as the panel decodes them.
+            program = value if isinstance(value, list) else str(value)
+            runs = program if isinstance(program, list) else [program]
+            commands: list[str] = []
+            for run in runs:
+                commands.extend(decode_program(str(run)))
+            self._sink({"type": "commands", "commands": commands})
+            self._schedule_fence(len(commands))
         elif name == "goto_page":
             self._page = int(value)
             self._sink({"type": "page", "page": self._page})
@@ -293,6 +332,20 @@ class VirtualESPHomeProxy:
         for cb in list(self._listeners):
             self._app.hass.loop.call_soon_threadsafe(self._app.dispatch, cb, ESP_NS_EVENT, data, {})
 
+    def _schedule_fence(self, runs: int) -> None:
+        """Report the slice back when the modelled display has painted it.
+
+        The real firmware measures from the first run it queued to the readback
+        that can only answer after the last one was sent, and the hub sends the
+        next slice on that report (``HAUIESPHomeController.on_draw_report``). The
+        preview does the same, so a frame arriving mid-draw is skipped here too.
+        """
+        refused = self.refuse_next_slice
+        self.refuse_next_slice = False
+        delay = max(self.MIN_FENCE_S, min(self.MAX_FENCE_S, runs / self.FILLS_PER_SECOND))
+        payload = json.dumps({"ok": not refused, "runs": runs, "elapsed_ms": round(delay * 1000)})
+        self._app.run_in(lambda _kwargs: self.emit(ESPEvent.RES_DRAW, payload), delay)
+
     def _start_heartbeat(self) -> None:
         if self._heartbeat_handle is None:
             self._heartbeat_handle = self._app.run_every(
@@ -316,6 +369,9 @@ class VirtualESPHomeProxy:
             # Empty means "unknown" to the hub, never "outdated".
             "tft_version": self._device_info.get("tft_version", ""),
             "firmware_variant": self._device_info.get("firmware_variant", ""),
+            # The sandbox firmware is this tree's, so it decodes the packed runs
+            # the hub sends and the preview replays them either way.
+            "draw_format": DRAW_FORMAT_PACKED,
             "ssid": "",
             "rssi": 0,
         }
@@ -547,14 +603,17 @@ def _translated(value: Any, locale: str) -> Any:
     return value
 
 
-def _has_item(panel_config: dict[str, Any]) -> bool:
-    """Whether a panel names its entity; the editor saves an empty one as ``{"item": None}``."""
-    if panel_config.get("item_id"):
-        return True
-    item = panel_config.get("item")
+def _panel_entity(panel_config: dict[str, Any]) -> str:
+    """The entity a panel config names; the editor saves an empty one as ``{"item": None}``."""
+    item = panel_config.get("item") or panel_config.get("item_id")
     if isinstance(item, dict):
         item = item.get("item")
-    return bool(item)
+    return str(item or "")
+
+
+def _has_item(panel_config: dict[str, Any]) -> bool:
+    """Whether a panel names its entity."""
+    return bool(_panel_entity(panel_config))
 
 
 def _sample_rank(state: Any) -> int:
@@ -570,6 +629,28 @@ def _sample_entity_ids(hass: Any, domains: tuple[str, ...], limit: int) -> list[
         entity_id for domain in domains for entity_id in hass.states.async_entity_ids(domain)
     }
     return sorted(entity_ids, key=lambda e: (_sample_rank(hass.states.get(e)), e))[:limit]
+
+
+def _real_camera(hass: Any) -> str:
+    """The instance's own camera, for a card whose panel names a sample one.
+
+    The sample world's cameras stand in for the camera a *new* panel will be
+    pointed at, and its picture is a drawing: an instance that has a camera of its
+    own shows that one instead, so the Add panel catalog previews the picture the
+    user will actually see. Ranked by availability and then by entity id, so a
+    camera that answers wins over a dead one and two renders show the same picture.
+    """
+    entity_ids = [
+        entity_id
+        for entity_id in hass.states.async_entity_ids("camera")
+        if entity_id not in SAMPLE_CAMERAS
+    ]
+    if not entity_ids:
+        return ""
+    return min(
+        entity_ids,
+        key=lambda entity_id: (_sample_rank(hass.states.get(entity_id)), entity_id),
+    )
 
 
 def _example_entity_ids(domains: tuple[str, ...], limit: int) -> list[str]:
@@ -730,8 +811,28 @@ class _RecordingESPHome:
         else:
             self.commands.extend(commands)
 
+    def draw_stream_frame(
+        self, runs: list[str], *, on_done: Callable[[bool], None] | None = None
+    ) -> bool:
+        self.draw_runs(runs)
+        if on_done:
+            on_done(True)
+        return True
+
     def reset_prev_cmd(self) -> None:
         pass
+
+    def draw_runs(self, runs: list[str]) -> None:
+        """Record a drawn picture as the ``fill`` commands it is.
+
+        A camera page paints its last frame as part of its render, so the card
+        shows the picture the panel shows; the runs are plain ``fill``
+        instructions and the browser's simulator paints them like any other.
+        """
+        if self.on_commands is not None:
+            self.on_commands(list(runs))
+        else:
+            self.commands.extend(runs)
 
     def publish_detached(self, cmd: str, value: Any = "") -> None:
         """Fire-and-forget actions (the heartbeat) have no live device here."""
@@ -821,9 +922,12 @@ class _RenderApp:
         esphome: _RecordingESPHome,
         service_responses: dict[str, Any],
         example_entities: dict[str, tuple[str, dict[str, Any]]],
+        camera_frame: list[str] | None = None,
     ) -> None:
         self._app = app
         self._service_responses = service_responses
+        self._recorder = esphome
+        self._camera_frame = list(camera_frame or [])
         self.sandbox = _RenderSandbox(app.sandbox, example_entities)
         self.controller = {
             **app.controller,
@@ -853,6 +957,44 @@ class _RenderApp:
             _LOGGER.debug("Card render skipped service call %s", service)
             return None
         return self._service_responses.get(service)
+
+    # A card render draws the page, not a stream: the camera page paints the
+    # device's last frame as part of that render (``camera_frame``), and nothing is
+    # fetched from Home Assistant here. A page that has no frame yet keeps its
+    # placeholder, which is also what the panel shows before its first frame.
+    def camera_page_frame(self) -> list[str]:
+        """The device's last camera frame, as the render was given it."""
+        return list(self._camera_frame)
+
+    def repaint_camera_page_frame(self) -> None:
+        """Record the picture the device holds, so the card replays it.
+
+        A card has no stream to ask: a render is one pass, so the frame the
+        device's stream last painted whole is what its page shows.
+        """
+        if self._camera_frame:
+            self._recorder.draw_runs(self._camera_frame)
+
+    def request_camera_page_picture(self) -> None:
+        """A render never asks the panel to paint: it only replays what it received."""
+
+    def start_camera_page_stream(self, **kwargs: Any) -> None:
+        """A render never starts a stream: it would fetch and paint on a real panel."""
+
+    def paint_rect(self, rect: Any) -> None:
+        """A render paints nothing onto a display, so nothing else owns that area."""
+
+    def stop_camera_page_stream(self) -> None:
+        """Nothing was started, so nothing is stopped."""
+
+    def request_picture(self, url: str, rect: Any, on_done: Any) -> None:
+        """A render never fetches a picture: the card would wait for a download.
+
+        A card repaints from the page's own commands, and nothing here may reach
+        the network or the app's worker - the player's icon and the info page's
+        picture name stand in for the picture, as they do on a panel that is still
+        waiting for it.
+        """
 
 
 class _StreamApp(_RenderApp):
@@ -898,6 +1040,7 @@ class _PanelRender:
         service_responses: dict[str, Any],
         *,
         stream: bool = False,
+        camera_frame: list[str] | None = None,
     ) -> None:
         panel_type = panel_config.get("type", "")
         page_id = get_page_id_for_panel(panel_type)
@@ -914,6 +1057,7 @@ class _PanelRender:
                 self._esphome,
                 service_responses,
                 PREVIEW_ENTITIES if not panel_config.get("key") else {},
+                camera_frame,
             )
         )
         kwargs = _navigation_kwargs(view, kwargs)
@@ -976,11 +1120,13 @@ class VirtualPanelHost:
         device_info: dict[str, Any] | None = None,
     ) -> None:
         self._viewers: dict[str, Sink] = {}
+        self._ready_viewers: set[str] = set()
         # Physical notification id -> its copy in the virtual queue.
         self._preview_notification_ids: dict[str, str] = {}
         # The device's running app as followed for the cards (async_follow_panel).
         self._panel_source: Any | None = None
         self._unfollow_panel: Callable[[], None] | None = None
+        self._unfollow_output: Callable[[], None] | None = None
         # The hardware buttons, as the cards' frame draws them (real states).
         self._buttons: ButtonEntities | None = None
         self._viewers_lock = threading.Lock()
@@ -1054,6 +1200,10 @@ class VirtualPanelHost:
         how many notifications it has queued, told to the home-panel cards. One
         subscription per device serves every card.
 
+        An image the panel draws (`nspanel_haui.show_image`) is display output,
+        not state, so it arrives through the panel's output subscription and is
+        painted on the virtual display while both show the same page.
+
         The hardware buttons come from Home Assistant's real entity states, so
         a preview's simulated states never reach the cards.
         """
@@ -1070,11 +1220,40 @@ class VirtualPanelHost:
             loop.call_soon_threadsafe(self.app.dispatch, self._sync_notifications, queued)
             loop.call_soon_threadsafe(self.app.dispatch, self.home.set_panel, state, len(queued))
 
+        def _output(command: str, value: Any) -> None:
+            # Also on the physical app's worker: its page is read there.
+            if command != ESPAction.DRAW_RUNS:
+                return
+            navigation = running.controller["navigation"]
+            panel = navigation.panel
+            if panel is None:
+                return
+            runs = list(value)
+            self.app.hass.loop.call_soon_threadsafe(
+                self.app.dispatch,
+                self._mirror_draw,
+                running,
+                panel.get("key"),
+                runs,
+            )
+
         self._unfollow_panel = running.subscribe_preview_state(_changed)
+        self._unfollow_output = running.subscribe_preview_output(_output, overlays_only=True)
         state, snapshot = await running.async_run_on_worker(_read_panel, running, controller)
         await self.app.async_run_on_worker(self._sync_notifications, snapshot)
         await self.app.async_run_on_worker(self.home.set_panel, state, len(snapshot))
         await self.async_follow_buttons(running)
+
+    def _mirror_draw(self, source: Any, panel_key: str, runs: list[str]) -> None:
+        """Mirror service overlays only on the same configured panel, not just its HMI page."""
+        page = self.app.controller["navigation"].page
+        if (
+            source is self._panel_source
+            and page is not None
+            and page.panel is not None
+            and page.panel.get("key") == panel_key
+        ):
+            self.app.controller["esphome"].draw_stream_frame(runs, full=False)
 
     async def async_follow_buttons(self, running: Any) -> None:
         """Track the entities of the device's hardware buttons for the cards' frame."""
@@ -1096,6 +1275,9 @@ class VirtualPanelHost:
         if self._unfollow_panel is not None:
             self._unfollow_panel()
             self._unfollow_panel = None
+        if self._unfollow_output is not None:
+            self._unfollow_output()
+            self._unfollow_output = None
         if self._buttons is not None:
             self._buttons.stop()
             self._buttons = None
@@ -1133,34 +1315,61 @@ class VirtualPanelHost:
         """Attach a viewer; the first one boots the virtual display."""
         with self._viewers_lock:
             self._viewers[viewer_id] = sink
-        self.app.dispatch(self.app.start_button_state_tracking)
-        self.app.dispatch(
-            lambda: sink({"type": "sandbox", "changed": self.app.sandbox.has_changes})
-        )
-        if self._connected:
-            self.app.dispatch(self._redraw_for, sink)
-        else:
-            self._connected = True
-            self.app.virtual_esphome.connect()
+        self.app.dispatch(self._seed_viewer, viewer_id)
 
     def detach(self, viewer_id: str) -> bool:
-        """Remove a viewer; returns whether it was attached."""
+        """Remove a viewer; returns whether it was attached.
+
+        The last viewer leaving ends the sandbox: a preview that closes,
+        navigates away or loses its connection leaves no simulated state
+        behind in the shared app, where a card render would read it.
+        """
         with self._viewers_lock:
-            return self._viewers.pop(viewer_id, None) is not None
+            removed = self._viewers.pop(viewer_id, None) is not None
+            self._ready_viewers.discard(viewer_id)
+            last = removed and not self._viewers
+        if last:
+            self.app.dispatch(self._drop_sandbox)
+        return removed
+
+    def _drop_sandbox(self) -> None:
+        """Drop the app's simulated states, if it has any (on its worker)."""
+        if self.app.sandbox.has_changes:
+            self.app.reset_sandbox()
 
     def _broadcast(self, message: dict[str, Any]) -> None:
         with self._viewers_lock:
-            sinks = list(self._viewers.values())
+            sinks = [self._viewers[key] for key in self._ready_viewers]
         for sink in sinks:
             sink(message)
 
-    def _redraw_for(self, sink: Sink) -> None:
+    def _seed_viewer(self, viewer_id: str) -> None:
+        # Seed from the worker before accepting live updates. Reloading the
+        # panel would clear its drawings for everyone, not just the new viewer.
+        with self._viewers_lock:
+            sink = self._viewers.get(viewer_id)
+        if sink is None:
+            return
         proxy = self.app.virtual_esphome
-        sink({"type": "idle", "active": proxy.idle})
-        sink({"type": "entities", "map": proxy.entities})
-        navigation = self.app.controller["navigation"]
-        if navigation.panel is not None:
-            navigation.reload_panel()
+        if self._connected:
+            sink({"type": "idle", "active": proxy.idle})
+            sink({"type": "entities", "map": proxy.entities})
+        sink({"type": "sandbox", "changed": self.app.sandbox.has_changes})
+        page = self.app.controller["navigation"].page
+        if page is not None:
+            sink({"type": "commands", "commands": page.load_commands})
+            sink({"type": "page", "page": page.page_id})
+            commands = self.app.controller["esphome"].page_commands()
+            if commands:
+                sink({"type": "commands", "commands": commands})
+        with self._viewers_lock:
+            if viewer_id not in self._viewers:
+                return
+            self._ready_viewers.add(viewer_id)
+        self.app.start_button_state_tracking()
+        if not self._connected:
+            self._connected = True
+            proxy.connect()
 
     # panel cards
 
@@ -1222,6 +1431,112 @@ class VirtualPanelHost:
             return {}
         return {"weather/get_forecasts": {"result": {"response": response}}}
 
+    async def _async_camera_frame(self, panel_config: dict[str, Any]) -> list[str]:
+        """The picture a card of a camera page draws, planned by the hub.
+
+        A camera page paints its picture instead of describing it in widget
+        commands, so a render of that page has nothing to draw without a frame.
+        There are two sources, in this order:
+
+        * The followed device, while it shows this very panel for this very
+          camera: those are the fills the panel received, so the card shows what
+          is on the wall. A replay that can no longer describe the area whole -
+          the stream's oldest fills were trimmed, which a running stream reaches
+          in under a minute - asks the stream for a whole paint, so the *next*
+          render carries the picture.
+        * Otherwise a snapshot of the camera itself, planned the way the panel
+          plans its first frame (``plan_still_frame``): a card of a camera no
+          device is showing still previews the picture, at the quality the panel
+          is set to. A camera that does not answer keeps the page's placeholder.
+        """
+        if panel_config.get("type") != "camera":
+            return []
+        entity_id = _panel_entity(panel_config)
+        if self._panel_source is not None:
+            frame = await self._async_device_camera_frame(panel_config, entity_id)
+            if frame:
+                return frame
+        if not entity_id:
+            # Nothing configured: the page says so itself and fetches nothing.
+            return []
+        return await self._async_snapshot_frame(entity_id, panel_config)
+
+    async def _async_device_camera_frame(
+        self, panel_config: dict[str, Any], entity_id: str
+    ) -> list[str]:
+        """The fills the followed device's camera page holds, when it is this one."""
+        # Annotated Any so the closure below reads it as the app, not as None-able.
+        source: Any = self._panel_source
+        if source is None:
+            return []
+
+        def current_frame() -> list[str]:
+            page = source.controller["navigation"].page
+            if (
+                page is None
+                or page.panel is None
+                or page.panel.get("key") != panel_config.get("key")
+            ):
+                return []
+            if entity_id and getattr(page, "entity_id", "") != entity_id:
+                # The device is showing another camera than this card's panel.
+                return []
+            frame = source.camera_page_frame()
+            if not frame:
+                source.request_camera_page_picture()
+            return frame
+
+        try:
+            frame = await source.async_run_on_worker(current_frame)
+        except Exception as exc:  # noqa: BLE001 - a card renders without the device
+            _LOGGER.debug("Card render: the device gave no camera frame: %s", exc)
+            return []
+        return list(frame or [])
+
+    async def _async_snapshot_frame(
+        self, entity_id: str, panel_config: dict[str, Any]
+    ) -> list[str]:
+        """Plan one whole picture of a camera for a card, off the event loop.
+
+        The picture is the panel's own camera — except when the panel names one of
+        the sample world's cameras: those stand in for the camera a *new* panel will
+        be pointed at, so an instance that has a camera of its own previews that one
+        (`_real_camera`), and the drawn picture is only what remains when it has
+        none. A camera that does not answer is not replaced by the drawing either:
+        the page's placeholder is the honest answer, a picture of someone else's
+        front door is not.
+        """
+        rect = picture_rect(
+            self.app.device.is_portrait, bool(panel_config.get("start_enlarged", False))
+        )
+        quality = quality_profile(panel_config.get("quality"))
+        picture = sample_snapshot(entity_id)
+        target = _real_camera(self.app.hass) if picture is not None else entity_id
+        if target:
+            try:
+                from homeassistant.components.camera import async_get_image
+
+                snapshot = await async_get_image(
+                    self.app.hass,
+                    target,
+                    timeout=CARD_SNAPSHOT_TIMEOUT,
+                    width=rect.w,
+                    height=rect.h,
+                )
+                picture = snapshot.content
+            except Exception as exc:  # noqa: BLE001 - a card renders without the camera
+                _LOGGER.warning("Card preview camera snapshot failed for %s: %s", target, exc)
+                return []
+        if picture is None:
+            return []
+        try:
+            return await self.app.hass.async_add_executor_job(
+                plan_still_frame, picture, rect, quality
+            )
+        except ImageStreamError as exc:
+            _LOGGER.warning("Card preview picture of %s failed: %s", target or entity_id, exc)
+            return []
+
     async def async_render(
         self,
         panel_config: dict[str, Any],
@@ -1247,8 +1562,11 @@ class VirtualPanelHost:
         kwargs = {**preview_kwargs(self.app.hass, panel_config), **(kwargs or {})}
         render_config = {**panel_config, **kwargs}
         service_responses = await self._async_render_service_responses(render_config)
+        camera_frame = await self._async_camera_frame(render_config)
         render = await self.app.async_run_on_worker(
-            _PanelRender, self.app, panel_config, kwargs, service_responses
+            lambda: _PanelRender(
+                self.app, panel_config, kwargs, service_responses, camera_frame=camera_frame
+            )
         )
         loop = asyncio.get_running_loop()
         started = False

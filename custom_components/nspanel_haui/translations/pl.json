@@ -212,6 +212,130 @@
           "description": "Opcjonalny adres http(s) obrazu OTA firmware (firmware.ota.bin, nie obraz factory). Nie można łączyć z wersją."
         }
       }
+    },
+    "show_image": {
+      "name": "Pokaż obraz",
+      "description": "Narysuj obraz w prostokącie na stronie wyświetlanej przez panel. Obraz jest budowany z kilkuset prostokątów w 65 536 kolorach wyświetlacza, rysowany w około pół sekundy, i znika przy następnej zmianie strony. Najlepszy dla logo, ikon i grafiki; zdjęcie na cały ekran staje się mozaiką.",
+      "fields": {
+        "device": {
+          "name": "Urządzenie",
+          "description": "Urządzenie NSPanel, na którym ma być rysowany obraz. Jeśli pominięte, dotyczy wszystkich urządzeń."
+        },
+        "url": {
+          "name": "URL",
+          "description": "Adres http(s) obrazu (PNG, JPEG, GIF, BMP, WebP). Nie można łączyć ze Ścieżką."
+        },
+        "path": {
+          "name": "Ścieżka",
+          "description": "Obraz jako plik w folderze \"www\" konfiguracji Home Assistant, na przykład \"logo.png\" dla \"www/logo.png\". Nie można łączyć z URL."
+        },
+        "x": {
+          "name": "X",
+          "description": "Lewa krawędź prostokąta w pikselach ekranu."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Górna krawędź prostokąta w pikselach ekranu."
+        },
+        "w": {
+          "name": "Szerokość",
+          "description": "Szerokość prostokąta w pikselach ekranu."
+        },
+        "h": {
+          "name": "Wysokość",
+          "description": "Wysokość prostokąta w pikselach ekranu."
+        },
+        "progressive": {
+          "name": "Progresywnie",
+          "description": "Najpierw narysuj zgrubną wersję, aby obraz pojawił się niemal natychmiast, a potem się wyostrzył. Jest ona rysowana z tego samego ustawienia jakości, więc gotowy obraz może stracić na szczegółach."
+        },
+        "quality": {
+          "name": "Jakość",
+          "description": "Liczba prostokątów, których może użyć cały rysunek, wraz z grubą wersją; więcej oznacza ostrzej i wolniej (0,12 s do około 24 s w tempie, które zakłada hub, podczas gdy panel rysuje obraz kilkukrotnie szybciej), w małym prostokącie nawet jeden prostokąt na piksel wyświetlacza. Ponieważ zgrubna wersja jest częścią tego ustawienia, a nie dodatkiem, gotowy obraz może stracić na szczegółach."
+        }
+      }
+    },
+    "clear_image": {
+      "name": "Wyczyść obraz",
+      "description": "Pomaluj prostokąt kolorem tła wyświetlanej strony. Tylko jednolity kolor: na stronie z tłem obrazkowym prostokąt pozostanie blokiem — zamiast tego zmień stronę.",
+      "fields": {
+        "device": {
+          "name": "Urządzenie",
+          "description": "Urządzenie NSPanel, którego prostokąt ma zostać wyczyszczony. Jeśli pominięte, dotyczy wszystkich urządzeń."
+        },
+        "x": {
+          "name": "X",
+          "description": "Lewa krawędź prostokąta w pikselach ekranu."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Górna krawędź prostokąta w pikselach ekranu."
+        },
+        "w": {
+          "name": "Szerokość",
+          "description": "Szerokość prostokąta w pikselach ekranu."
+        },
+        "h": {
+          "name": "Wysokość",
+          "description": "Wysokość prostokąta w pikselach ekranu."
+        }
+      }
+    },
+    "start_camera_stream": {
+      "name": "Start camera stream",
+      "description": "Keep a camera's picture on the panel: a snapshot is drawn into a rectangle and refreshed a few times a second, and only the part that changed is sent. Expect a soft, slow picture rather than video. The stream stops on a page change, when the display sleeps, when the panel installs a TFT, when the camera stops answering, and with Stop camera stream.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "The camera entity to draw."
+        },
+        "x": {
+          "name": "X",
+          "description": "Left edge of the rectangle, in display pixels."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Top edge of the rectangle, in display pixels."
+        },
+        "w": {
+          "name": "Width",
+          "description": "Width of the rectangle, in display pixels."
+        },
+        "h": {
+          "name": "Height",
+          "description": "Height of the rectangle, in display pixels."
+        },
+        "fps": {
+          "name": "Frames per second",
+          "description": "How often to try for a new frame. A frame the panel is still drawing is skipped, never queued, so a value higher than the panel can draw simply skips more."
+        },
+        "cell": {
+          "name": "Detail",
+          "description": "Size of one rectangle, in display pixels: smaller is sharper and slower. The stream coarsens it on its own when a frame would exceed the rectangle limit, so this is the starting point."
+        },
+        "band": {
+          "name": "Change threshold",
+          "description": "How far a colour has to move before its rectangle is repainted, per channel. The default hides a camera's sensor noise and a flickering light; lower it for a fine gradient, raise it on a noisy camera that repaints too much."
+        },
+        "max_runs": {
+          "name": "Rectangles per frame",
+          "description": "The most rectangles one frame may cost. A frame over it is drawn coarser instead of taking longer."
+        }
+      }
+    },
+    "stop_camera_stream": {
+      "name": "Stop camera stream",
+      "description": "Stop the camera stream on a panel. The last frame stays on the screen until something else paints over it or the page changes.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        }
+      }
     }
   }
 }

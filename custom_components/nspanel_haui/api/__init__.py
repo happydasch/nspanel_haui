@@ -1,9 +1,9 @@
 """REST API of the NSPanel HAUI editor.
 
 One module per area: ``editor`` (static editor data), ``config`` (panel store,
-devices, themes, YAML), ``status`` (live device state) and ``updates`` (TFT and
-firmware); ``panel_edits`` serializes the store writes and ``common`` holds the
-helpers they share.
+devices, themes, YAML), ``status`` (live device state), ``updates`` (TFT and
+firmware) and ``images`` (uploaded pictures a panel shows); ``panel_edits``
+serializes the store writes and ``common`` holds the helpers they share.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from .editor import (
     PanelTypesView,
     TranslationsView,
 )
+from .images import ImageUploadView, ImageView
 from .status import (
     DeviceRefreshDisplayView,
     DeviceStatusView,
@@ -74,6 +75,8 @@ VIEWS = (
     DeviceYamlView,
     DeviceCopyView,
     IconSearchView,
+    ImageUploadView,
+    ImageView,
 )
 
 

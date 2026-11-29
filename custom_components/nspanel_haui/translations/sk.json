@@ -212,6 +212,130 @@
           "description": "Voliteľná http(s) URL obrazu firmvéru OTA (firmware.ota.bin, nie výrobný obraz). Nemožno kombinovať s verziou."
         }
       }
+    },
+    "show_image": {
+      "name": "Zobraziť obrázok",
+      "description": "Nakresli obrázok do obdĺžnika na stránke, ktorú panel práve zobrazuje. Obrázok sa poskladá z niekoľko stoviek obdĺžnikov v 65 536 farbách displeja, kreslí sa približne pol sekundy a zmizne pri ďalšej zmene stránky. Vhodné pre logá, ikony a grafiku; fotografia na celú obrazovku sa zmení na mozaiku.",
+      "fields": {
+        "device": {
+          "name": "Zariadenie",
+          "description": "Zariadenie NSPanel, na ktoré sa má kresliť. Ak nie je uvedené, platí pre všetky zariadenia."
+        },
+        "url": {
+          "name": "URL",
+          "description": "http(s) adresa obrázka (PNG, JPEG, GIF, BMP, WebP). Nemožno kombinovať s cestou."
+        },
+        "path": {
+          "name": "Cesta",
+          "description": "Obrázok ako súbor v priečinku \"www\" konfigurácie Home Assistant, napríklad \"logo.png\" pre \"www/logo.png\". Nemožno kombinovať s URL."
+        },
+        "x": {
+          "name": "X",
+          "description": "Ľavý okraj obdĺžnika v pixeloch obrazovky."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Horný okraj obdĺžnika v pixeloch obrazovky."
+        },
+        "w": {
+          "name": "Šírka",
+          "description": "Šírka obdĺžnika v pixeloch obrazovky."
+        },
+        "h": {
+          "name": "Výška",
+          "description": "Výška obdĺžnika v pixeloch obrazovky."
+        },
+        "progressive": {
+          "name": "Progresívne",
+          "description": "Najprv nakresliť hrubú verziu, aby sa obrázok objavil takmer okamžite a potom sa zostril. Kreslí sa z rovnakého nastavenia kvality, takže hotový obrázok môže stratiť na detailoch."
+        },
+        "quality": {
+          "name": "Kvalita",
+          "description": "Počet obdĺžnikov, ktoré môže použiť celá kresba, vrátane hrubého prechodu; viac znamená ostrejší a pomalší obraz (0,12 s až približne 24 s pri tempe, s ktorým počíta hub, kým panel kreslí obrázok niekoľkonásobne rýchlejšie), v malom obdĺžniku až jeden obdĺžnik na pixel displeja. Keďže hrubá verzia je súčasťou tohto nastavenia a nie navyše, hotový obrázok môže stratiť na detailoch."
+        }
+      }
+    },
+    "clear_image": {
+      "name": "Vymazať obrázok",
+      "description": "Premalovať obdĺžnik farbou pozadia zobrazenej stránky. Iba jednolista farba: na stránke s obrázkovým pozadím zostane obdĺžnik blokom — namiesto toho zmeňte stránku.",
+      "fields": {
+        "device": {
+          "name": "Zariadenie",
+          "description": "Zariadenie NSPanel, ktorého obdĺžnik sa má vymazať. Ak nie je uvedené, platí pre všetky zariadenia."
+        },
+        "x": {
+          "name": "X",
+          "description": "Ľavý okraj obdĺžnika v pixeloch obrazovky."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Horný okraj obdĺžnika v pixeloch obrazovky."
+        },
+        "w": {
+          "name": "Šírka",
+          "description": "Šírka obdĺžnika v pixeloch obrazovky."
+        },
+        "h": {
+          "name": "Výška",
+          "description": "Výška obdĺžnika v pixeloch obrazovky."
+        }
+      }
+    },
+    "start_camera_stream": {
+      "name": "Start camera stream",
+      "description": "Keep a camera's picture on the panel: a snapshot is drawn into a rectangle and refreshed a few times a second, and only the part that changed is sent. Expect a soft, slow picture rather than video. The stream stops on a page change, when the display sleeps, when the panel installs a TFT, when the camera stops answering, and with Stop camera stream.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "The camera entity to draw."
+        },
+        "x": {
+          "name": "X",
+          "description": "Left edge of the rectangle, in display pixels."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Top edge of the rectangle, in display pixels."
+        },
+        "w": {
+          "name": "Width",
+          "description": "Width of the rectangle, in display pixels."
+        },
+        "h": {
+          "name": "Height",
+          "description": "Height of the rectangle, in display pixels."
+        },
+        "fps": {
+          "name": "Frames per second",
+          "description": "How often to try for a new frame. A frame the panel is still drawing is skipped, never queued, so a value higher than the panel can draw simply skips more."
+        },
+        "cell": {
+          "name": "Detail",
+          "description": "Size of one rectangle, in display pixels: smaller is sharper and slower. The stream coarsens it on its own when a frame would exceed the rectangle limit, so this is the starting point."
+        },
+        "band": {
+          "name": "Change threshold",
+          "description": "How far a colour has to move before its rectangle is repainted, per channel. The default hides a camera's sensor noise and a flickering light; lower it for a fine gradient, raise it on a noisy camera that repaints too much."
+        },
+        "max_runs": {
+          "name": "Rectangles per frame",
+          "description": "The most rectangles one frame may cost. A frame over it is drawn coarser instead of taking longer."
+        }
+      }
+    },
+    "stop_camera_stream": {
+      "name": "Stop camera stream",
+      "description": "Stop the camera stream on a panel. The last frame stays on the screen until something else paints over it or the page changes.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        }
+      }
     }
   }
 }

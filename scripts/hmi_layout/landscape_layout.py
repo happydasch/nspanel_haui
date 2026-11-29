@@ -11,7 +11,7 @@ Rules:
 - 12 px side margins; the EU bezel hides x >= 450, so content ends at x 438.
 - 8 px gutters between controls, 50 px header.
 - Grid tiles and sliders keep their compact design, which reads better on the
-  device: 140 px tiles with 4 px gaps, slim 30 px tracks with a small 25 px knob,
+  device: 140 px tiles with 4 px gaps, slim 30 px tracks with a small 10 px knob,
   and flat fill bars without a knob on the light, cover and row pages
   (``ATTRS`` sets the cursor size; the hub colours the knob at render time).
 """
@@ -33,7 +33,7 @@ PARTIAL = True
 
 # Slider cursor attributes: ``pco`` is the compiled fallback knob colour, which the
 # hub overrides at render time; a 0 x 0 cursor draws no knob (a plain fill bar).
-_H_SLIDER = {"wid": 25, "hig": 30, "pco": 15416}
+_H_SLIDER = {"wid": 10, "hig": 30, "pco": 15416}
 _V_SLIDER = {"wid": 0, "hig": 0, "pco": 12678}
 _ROW_SLIDER = {"wid": 0, "hig": 0, "pco": 19773}
 
@@ -47,7 +47,7 @@ def _grid() -> dict[str, Rect]:
     tile_w, tile_h, gap = 140, 123, 4
     for n in range(6):
         x = 11 + (tile_w + gap) * (n % 3)
-        y = 56 + (tile_h + gap) * (n // 3)
+        y = 60 + (tile_h + gap) * (n // 3)
         g = f"g{n + 1}"
         layout.update(
             {
@@ -58,6 +58,27 @@ def _grid() -> dict[str, Rect]:
                 f"{g}Power": (x + tile_w - 48, y, 48, 48),
             }
         )
+    return layout
+
+
+def _info() -> dict[str, Rect]:
+    # The text area spans the content width above one row of six buttons; ``InfoPage``
+    # draws its text and its pictures into ``tText`` (``PICTURE_RECT``/``_TEXT_BOXES``
+    # in ``haui/page/info.py``) and shows the panel's shortcuts on the row.
+    layout: dict[str, Rect] = {"tText": (MARGIN, 65, CONTENT_W, 190)}
+    layout.update(_six_buttons("bEntity", 259))
+    return layout
+
+
+def _camera() -> dict[str, Rect]:
+    # The dedicated camera page: one large picture area between two columns of
+    # buttons. ``CameraPage`` paints ``tView`` as its picture
+    # (``PICTURE_RECT`` in ``haui/page/camera.py``: the widget's own rectangle),
+    # so the columns stay clear of it.
+    layout: dict[str, Rect] = {"tView": (65, 68, 320, 240)}
+    for n in range(3):
+        layout[f"bEntity{n + 1}"] = (MARGIN, 68 + 95 * n, 50, 50)
+        layout[f"bEntity{n + 4}"] = (388, 68 + 95 * n, 50, 50)
     return layout
 
 
@@ -78,7 +99,7 @@ def _row() -> dict[str, Rect]:
 
 def _select() -> dict[str, Rect]:
     layout: dict[str, Rect] = {}
-    rows = (64, 127, 190, 253)
+    rows = (65, 128, 191, 254)
     for i, y in enumerate(rows):
         layout[f"bSelFull{i + 1}"] = (MARGIN, y, CONTENT_W, 55)
     for n in range(12):
@@ -129,6 +150,8 @@ def _six_buttons(prefix: str, y: int) -> dict[str, Rect]:
 
 
 LAYOUT: dict[str, dict[str, Rect]] = {
+    "info": _info(),
+    "camera": _camera(),
     "settings": {
         "tBrghtTitle": (MARGIN, 71, CONTENT_W, 32),
         "tBrghtIco": (22, 120, 32, 40),
@@ -152,13 +175,21 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "tInfo": (280, 150, RIGHT - 280, 32),
     },
     "media": {
-        "tMTitle": (70, 62, RIGHT - 70, 32),
-        "tMInterpret": (70, 96, RIGHT - 70, 24),
-        "hVolume": (78, 198, 295, 30),
-        "m2Btn": (155, 258, 140, 50),
-        "m2Icon": (155, 258, 50, 50),
-        "m2Name": (205, 258, 90, 50),
-        "m2Overlay": (155, 258, 140, 50),
+        # A 170 px sleeve at the left under the header, with the track rail beside it:
+        # the title and artist across the rail's top, the progress bar under them, and
+        # the transport trio below; the volume slider between its −/+ pair sits under the
+        # sleeve. The cover art is drawn into exactly the sleeve's rectangle
+        # (``haui/page/media.py`` ``ICON_RECT``), so its size is the sleeve's.
+        "tIcon": (12, 76, 170, 170),
+        "tMTitle": (196, 76, 242, 30),
+        "tMInterpret": (196, 107, 242, 24),
+        "jProgress": (196, 134, 242, 12),
+        "bPrev": (225, 170, 50, 50),
+        "bPlay": (290, 170, 50, 50),
+        "bNext": (355, 170, 50, 50),
+        "bVolDown": (12, 260, 50, 50),
+        "hVolume": (70, 272, 310, 30),
+        "bVolUp": (388, 260, 50, 50),
     },
     "row": _row(),
     "grid": _grid(),
@@ -168,7 +199,7 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "bFan": (MARGIN, 75, 50, 50),
         "bPreset": (MARGIN, 133, 50, 50),
         "bSwing": (MARGIN, 191, 50, 50),
-        **_six_buttons("btMode", 260),
+        **_six_buttons("btMode", 259),
     },
     "timer": {
         "bStart": (165, 250, 60, 60),
@@ -179,9 +210,9 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "bAction": (134, 100, 60, 60),
         "bHome": (256, 100, 60, 60),
         "bLocate": (378, 100, 60, 60),
-        **_six_buttons("bEntity", 260),
+        **_six_buttons("bEntity", 259),
     },
-    "clock": _six_buttons("bEntity", 260),
+    "clock": _six_buttons("bEntity", 259),
     "weather": _weather(),
     "qr": {"qrCode": (MARGIN, 85, 180, 180)},
     "notify": {
@@ -218,7 +249,11 @@ ATTRS: dict[str, dict[str, dict[str, int]]] = with_theme(
         "settings": {"hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
         "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
         "cover": {"hVertPos": _V_SLIDER},
-        "media": {"hVolume": _H_SLIDER},
+        "media": {
+            "hVolume": _H_SLIDER,
+            "tMTitle": {"xcen": 0, "font": 1},
+            "tMInterpret": {"xcen": 0, "font": 0},
+        },
         "row": {f"r{i + 1}Slider": _ROW_SLIDER for i in range(5)},
         # Send Component ID 2 (on press): tapping the time advances the clock's
         # cards. The portrait HMI copies it from this project (SIBLING_HMI).

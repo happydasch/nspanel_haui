@@ -272,10 +272,14 @@ class UpdateRollout:
         await self._wait_display(app)
 
     async def _wait_display(self, app: Any) -> None:
+        # The hub's own deadline for this panel: an upload on a slower display
+        # link legitimately takes longer, and the rollout must not stop a
+        # transfer the controller still honours.
+        started = await app.async_update_snapshot()
         snapshot = await self._wait(
             app,
             lambda s: s["connected"] and s["display"]["state"] not in _BUSY_DISPLAY_STATES,
-            INSTALL_TIMEOUT_SECONDS + _TIMEOUT_SLACK_SECONDS,
+            started["display"]["install_timeout_seconds"] + _TIMEOUT_SLACK_SECONDS,
             "The display update",
         )
         if snapshot["display"]["state"] == "error":

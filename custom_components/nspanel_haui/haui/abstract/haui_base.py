@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import AbstractContextManager, contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from ...hub.app import NSPanelHAUI
 
 from ..utils.debounce import Debouncer
+from ..utils.image_program import Rect
 from .display_interface import DisplayInterface, ESPHomeTransport
 from .haui_config_access import HAUIConfigAccess
 
@@ -266,6 +267,45 @@ class HAUIBase(HAUIConfigAccess):
         self.log(f"send_cmds: {len(cmds)} command(s)", level="DEBUG")
         self.app._last_panel_update = datetime.now(UTC).isoformat()
         self.display.send_cmds(cmds)
+
+    def draw_runs(
+        self,
+        runs: list[str],
+        *,
+        rect: Rect | None = None,
+        on_done: Callable[[bool], None] | None = None,
+    ) -> None:
+        """Paint an image: one program of ``fill`` instructions.
+
+        A program is not a command batch: the firmware's ``draw_runs`` action
+        streams it to the display through the pacer, which a ``send_cmds`` chunk
+        would blow past. Refused during a TFT install for the same reason every
+        other display command is.
+
+        Args:
+            runs: ``fill`` instructions, in the order they are painted.
+            rect: The rectangle the program paints, when the caller knows it. Its
+                owner on the display - a camera stream - is told, so the picture it
+                holds there is painted whole again instead of keeping the hole.
+            on_done: Receives whether the complete pass was painted, including a refusal.
+        """
+        if not runs:
+            if on_done:
+                on_done(False)
+            return
+        if self._display_busy():
+            self.log(f"Dropped {len(runs)} draw run(s) during a TFT install", level="DEBUG")
+            if on_done:
+                on_done(False)
+            return
+        self.log(f"draw_runs: {len(runs)} instruction(s)", level="DEBUG")
+        self.app._last_panel_update = datetime.now(UTC).isoformat()
+        if not self.display.draw_runs(runs, on_done):
+            if on_done:
+                on_done(False)
+            return
+        if rect is not None:
+            self.app.paint_rect(rect)
 
     def set_component_text(self, component: Component, text: str) -> None:
         """Sends a command to set the text of a component.

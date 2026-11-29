@@ -212,6 +212,130 @@
           "description": "Optionale http(s)-URL eines Firmware-OTA-Images (firmware.ota.bin, nicht das Factory-Image). Nicht mit Version kombinierbar."
         }
       }
+    },
+    "show_image": {
+      "name": "Bild anzeigen",
+      "description": "Ein Bild in ein Rechteck auf der gerade angezeigten Seite zeichnen. Das Bild wird aus wenigen hundert Rechtecken in den 65 536 Farben des Displays aufgebaut, in etwa einer halben Sekunde gezeichnet, und verschwindet beim nächsten Seitenwechsel. Ideal für Logos, Symbole und Grafiken; ein ganzseitiges Foto wird zum Mosaik.",
+      "fields": {
+        "device": {
+          "name": "Gerät",
+          "description": "NSPanel-Gerät, auf dem gezeichnet wird. Wenn nicht angegeben, gilt für alle Geräte."
+        },
+        "url": {
+          "name": "URL",
+          "description": "http(s)-URL des Bildes (PNG, JPEG, GIF, BMP, WebP). Nicht mit Pfad kombinierbar."
+        },
+        "path": {
+          "name": "Pfad",
+          "description": "Das Bild als Datei im Ordner \"www\" der Home-Assistant-Konfiguration, zum Beispiel \"logo.png\" für \"www/logo.png\". Nicht mit URL kombinierbar."
+        },
+        "x": {
+          "name": "X",
+          "description": "Linke Kante des Rechtecks in Display-Pixeln."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Obere Kante des Rechtecks in Display-Pixeln."
+        },
+        "w": {
+          "name": "Breite",
+          "description": "Breite des Rechtecks in Display-Pixeln."
+        },
+        "h": {
+          "name": "Höhe",
+          "description": "Höhe des Rechtecks in Display-Pixeln."
+        },
+        "progressive": {
+          "name": "Progressiv",
+          "description": "Zuerst eine grobe Fassung zeichnen, damit das Bild fast sofort erscheint und danach schärfer wird. Sie wird aus derselben Qualitätsangabe gezeichnet und kann das fertige Bild daher an Detail verlieren lassen."
+        },
+        "quality": {
+          "name": "Qualität",
+          "description": "Anzahl der Rechtecke, die das gesamte Zeichnen nutzen darf, einschließlich der groben Fassung; mehr bedeutet schärfer und langsamer (0,12 s bis etwa 24 s in dem Tempo, mit dem der Hub rechnet, während das Panel ein Bild mehrere Male schneller zeichnet), in einem kleinen Rechteck bis zu einem Rechteck pro Display-Pixel. Da die grobe Fassung Teil dieser Angabe und nicht zusätzlich ist, kann sie das fertige Bild an Detail verlieren lassen."
+        }
+      }
+    },
+    "clear_image": {
+      "name": "Bild löschen",
+      "description": "Ein Rechteck wieder in der Hintergrundfarbe der angezeigten Seite malen. Nur eine Volltonfarbe: auf einer Seite mit Bildhintergrund bleibt das Rechteck ein Block — wechsle stattdessen die Seite.",
+      "fields": {
+        "device": {
+          "name": "Gerät",
+          "description": "NSPanel-Gerät, dessen Rechteck geleert wird. Wenn nicht angegeben, gilt für alle Geräte."
+        },
+        "x": {
+          "name": "X",
+          "description": "Linke Kante des Rechtecks in Display-Pixeln."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Obere Kante des Rechtecks in Display-Pixeln."
+        },
+        "w": {
+          "name": "Breite",
+          "description": "Breite des Rechtecks in Display-Pixeln."
+        },
+        "h": {
+          "name": "Höhe",
+          "description": "Höhe des Rechtecks in Display-Pixeln."
+        }
+      }
+    },
+    "start_camera_stream": {
+      "name": "Start camera stream",
+      "description": "Keep a camera's picture on the panel: a snapshot is drawn into a rectangle and refreshed a few times a second, and only the part that changed is sent. Expect a soft, slow picture rather than video. The stream stops on a page change, when the display sleeps, when the panel installs a TFT, when the camera stops answering, and with Stop camera stream.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "The camera entity to draw."
+        },
+        "x": {
+          "name": "X",
+          "description": "Left edge of the rectangle, in display pixels."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Top edge of the rectangle, in display pixels."
+        },
+        "w": {
+          "name": "Width",
+          "description": "Width of the rectangle, in display pixels."
+        },
+        "h": {
+          "name": "Height",
+          "description": "Height of the rectangle, in display pixels."
+        },
+        "fps": {
+          "name": "Frames per second",
+          "description": "How often to try for a new frame. A frame the panel is still drawing is skipped, never queued, so a value higher than the panel can draw simply skips more."
+        },
+        "cell": {
+          "name": "Detail",
+          "description": "Size of one rectangle, in display pixels: smaller is sharper and slower. The stream coarsens it on its own when a frame would exceed the rectangle limit, so this is the starting point."
+        },
+        "band": {
+          "name": "Change threshold",
+          "description": "How far a colour has to move before its rectangle is repainted, per channel. The default hides a camera's sensor noise and a flickering light; lower it for a fine gradient, raise it on a noisy camera that repaints too much."
+        },
+        "max_runs": {
+          "name": "Rectangles per frame",
+          "description": "The most rectangles one frame may cost. A frame over it is drawn coarser instead of taking longer."
+        }
+      }
+    },
+    "stop_camera_stream": {
+      "name": "Stop camera stream",
+      "description": "Stop the camera stream on a panel. The last frame stays on the screen until something else paints over it or the page changes.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        }
+      }
     }
   }
 }

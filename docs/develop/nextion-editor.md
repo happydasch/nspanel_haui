@@ -92,7 +92,7 @@ If the HMI page `clock` has widget `tTime` with id `3`, Python has `t_time=Compo
   The command emits foreground assignments when the selected HMI declares the four globals. Paste the generated code again whenever a widget compiled with a theme colour is added, removed or recoloured. `gen_virtual_layout --check`, run by the test suite, validates the matching legacy or foreground-enabled contract.
 - **Enable `Send Component ID`** on every touch event the hub must react to (buttons, sliders, keypad keys). Without it the hub receives no component event.
 - **Toggle `sendkey` in the landscape project only.** The portrait run copies every widget's `Send Component ID` from `SIBLING_HMI`, so a touch setting changed only in the portrait HMI is overwritten by the next `gen_layout --spec portrait`.
-- **Component ids are page-local and change when you reorder widgets.** Re-dump the page and fix every affected `Component(id, …)`.
+- **Component ids are page-local and change when you reorder widgets.** Re-dump the page and fix every affected `Component(id, …)`. A widget set that was added in a different order in the two projects carries ids the other one does not, so re-dump and check both before you trust a registry: the hub answers a touch by id, and an id that names another widget runs that widget's function.
 - **Keep behaviour in the hub.** Layout and visuals live in the HMI; state reads, commands and navigation live in `haui/page/*.py`. HMI event code beyond `sendme` is the exception.
 - **Both HMIs carry the same widgets.** Same names, ids, order and event code in both projects: a widget present in one HMI only breaks that TFT silently at runtime, and `make hmi-check` is what proves the parity.
 - **Respect the visible area.** Landscape is 480 × 320 px but the bezel hides the rightmost 30 px: keep interactive content left of x 450 ([dimensions](nextion.md#dimensions-and-non-visible-area)).
@@ -144,10 +144,10 @@ Repositioning, resizing, recolouring or retitling a widget needs no Python chang
 - **A widget's font must exist in the project.** A text widget references an embedded font by id; use one of the eight sizes, and make sure a hub `font=` override (the notify page's auto-sizing uses ids 3, 2 and 1) stays a size the device has.
 - **The character set the fonts cover** is the unicode range list in `scripts/charset/gen_char.py`; a character outside it has no glyph, and `has_glyphs` reports it as missing.
 - **Pictures live in `nextion/images/`** (`bkg/`, `grid_landscape.png`, `grid_portrait.png`, the spinner sheets). Backgrounds are imported as picture resources and the hub picks them from `haui/mapping/background.py` before a page switch. About, Clock, Clock Two, Weather and System are entirely picture-based: their look is the PNG, not widgets.
-- **Background tiles are generated.** Put the source picture in `nextion/src_images/bkg/`, named after its key in `haui/mapping/background.py` (`system` is the `modern` picture), and run `python -m scripts.backgrounds.gen_backgrounds`: it writes the dimmed 480 × 320 and 320 × 480 tiles to `nextion/images/bkg/landscape/` and `bkg/portrait/`.
+- **Background tiles are generated.** Put the source picture in `nextion/src_images/bkg/`, named after its key in `haui/mapping/background.py` (`system` is the `modern` picture), and run `python -m scripts.backgrounds.gen_backgrounds`: it writes the 480 × 320 and 320 × 480 tiles to `nextion/images/bkg/landscape/` and `bkg/portrait/`, applying each picture's dim override (the seasonal scenes use a lighter 40% blend so their illustrations remain visible). A square source at the tile's long edge (480 × 480 here) is cropped without any resampling, which keeps a dithered gradient's palette intact — a 512 × 512 source is rescaled and turns a 58 kB tile into 158 kB.
 - **The icon cheatsheet is generated too.** `python -m scripts.font_tools.gen_cheatsheet` writes `docs/cheatsheet.html`; `make generated-check` fails while it is stale.
 - **The design grid is editor-only.** `python -m scripts.design_grid.gen_grid` writes `grid_landscape.png` and `grid_portrait.png` (picture 0, `pGrid`) with margins, column and row guides, placeholder sizes, font samples and the theme colours as RGB565.
-- **The spinner is two sprite sheets per orientation** (`spinner_<orientation>_1.png`, `_2.png`, pictures 11 and 12), drawn on the `system` tile cropped at the spinner's position. `python -m scripts.spinner.gen_spinner` re-renders them after a tile change or a move of `hSpinner`. The `tmSpinner` timer's `xpic` calls name both sheets by picture id and the editor does not renumber event code, so update those ids in both projects when you insert a picture before them; `gen_virtual_layout --check` fails while they point at other pictures.
+- **The spinner is two sprite sheets per orientation** (`spinner_<orientation>_1.png`, `_2.png`, pictures 14 and 15), drawn on the `system` tile cropped at the spinner's position. `python -m scripts.spinner.gen_spinner` re-renders them after a tile change or a move of `hSpinner`. The `tmSpinner` timer's `xpic` calls name both sheets by picture id and the editor does not renumber event code, so update those ids in both projects when you insert a picture before them; `gen_virtual_layout --check` fails while they point at other pictures.
 - **Ad-hoc images** convert with `scripts/rgb565_image/` and `scripts/rgb_conversion/`.
 
 ### Adding or replacing a picture
@@ -221,13 +221,13 @@ Only the Nextion Editor turns an `.HMI` into a `.tft`; no script can. It takes t
 
 `0 Errors` is not negotiable, and every warning either project reports is of one kind: `Warning:Component overlap: <page>.<widget>&<widget>`. There are only three pairs behind it:
 
-- **A transparent hotspot on the button it lights up** — `grid.g1Btn&g1Overlay` … `grid.g6Btn&g6Overlay`, and the media tiles' `m1Btn&m1Overlay`, `m2Btn&m2Overlay`, `m3Btn&m3Overlay`. The overlay is the touch area drawn over the visible button, so the two boxes are meant to coincide.
+- **A transparent hotspot on the button it lights up** — `grid.g1Btn&g1Overlay` … `grid.g6Btn&g6Overlay`. The overlay is the touch area drawn over the visible button, so the two boxes are meant to coincide.
 - **A header bar behind its page title** — in portrait only, because only the portrait layout has `tHeader`: a full-width 50 px bar with `tTitle` on top of it (`alarm.tHeader&tTitle`, `cover.tHeader&tTitle`, and the same pair on every page whose header carries the title). The landscape project has no `tHeader` at all, which is why it reports none of these.
 - **The light page's two sliders sharing one slot** — `light.hBrightness&hColorTemp` sit at identical geometry on purpose: one slot on the page that shows brightness or colour temperature, never both. `scripts/hmi_layout/landscape_layout.py` and `portrait_layout.py` set both to the same `(x, y, w, h)`; if that ever stops being true, the warning disappears and a slider has moved.
 
 Anything else is new — fix it before you write the TFT.
 
-The 1.1.0 projects report 10 of these in landscape (six grid, three media, one light) and 20 in portrait (the same pairs plus the header ones). The count moves with the layout; the pairs should not.
+The 1.1.0 projects report 10 of these in landscape (six grid, three media, one light) and 20 in portrait (the same pairs plus the header ones); 1.1.5 dropped the media shortcut pair, so the landscape project now expects fewer. The count moves with the layout; the pairs should not.
 
 The verdict is easy to miss: the Output pane is a few lines tall and scrolls, the warnings and the `Page:` lines come first, and the bar along the bottom of the window (`Encoding:utf-8|Model:NX4832F035_011…`) does not repeat it. Scroll the pane to its last line.
 
@@ -366,7 +366,7 @@ Run these from the repository root with `source .venv/bin/activate`, in this ord
    |--------|--------|--------------|
    | `python -m scripts.design_grid.gen_grid` | `nextion/images/grid_landscape.png`, `grid_portrait.png` (picture 0, `pGrid`) | a layout rule (margins, header, bars) or a theme colour changed |
    | `python -m scripts.backgrounds.gen_backgrounds` | `nextion/images/bkg/landscape/`, `bkg/portrait/` | a source picture in `nextion/src_images/bkg/` changed |
-   | `python -m scripts.spinner.gen_spinner` | `nextion/images/spinner_<orientation>_1.png`, `_2.png` (pictures 11 and 12) | the `system` tile changed or `hSpinner` moved |
+   | `python -m scripts.spinner.gen_spinner` | `nextion/images/spinner_<orientation>_1.png`, `_2.png` (pictures 14 and 15) | the `system` tile changed or `hSpinner` moved |
 
 5. **Re-open, check and compile both projects.** Each must open without "Version mismatch". Compile and write `nextion/nspanel_haui.tft` and `nextion/nspanel_haui_portrait.tft` whenever step 2 or 3 wrote either HMI — [compiling a TFT](#compiling-a-tft) has the buttons, the expected warnings and the artifact check that follows. An HMI change alone never reaches a device.
 6. **Regenerate the hub and preview assets** from both HMIs:

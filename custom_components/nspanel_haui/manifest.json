@@ -2,6 +2,7 @@
   "domain": "nspanel_haui",
   "name": "NSPanel HAUI",
   "after_dependencies": ["zeroconf", "dhcp", "http", "esphome"],
+  "categories": ["diy_makers.boards_hardware"],
   "codeowners": ["@happydasch"],
   "config_flow": true,
   "dhcp": [{"registered_devices": true}],
@@ -11,7 +12,7 @@
   "issue_tracker": "https://github.com/happydasch/nspanel_haui/issues",
   "loggers": ["custom_components.nspanel_haui"],
   "requirements": ["pydantic>=2.0", "python-dateutil>=2.8.0"],
-  "version": "0.5.8",
+  "version": "0.6.0",
   "zeroconf": [
     {
       "type": "_esphomelib._tcp.local.",

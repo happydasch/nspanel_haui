@@ -4,6 +4,7 @@
  */
 
 import { renderListItemsField, renderItemListField, renderItemListRow, renderItemEditFields } from './item-renderers.js';
+import { renderContentPagesField } from './content-pages.js';
 import { html, nothing } from './lit-import.js';
 import { t } from './localize.js';
 import { ENTITY_OVERRIDE_FIELDS } from './haui-entity.js';
@@ -276,6 +277,10 @@ function renderOptionControl(host, opt, currentValue) {
           @input=${(e) => set(e.target.value)}
         ></textarea>
       `);
+
+    case "list_content":
+      // the pages of an info panel: a text or a picture per entry
+      return renderContentPagesField(host, opt, currentValue);
 
     case "item_list":
       return renderItemListField(host, opt, currentValue);

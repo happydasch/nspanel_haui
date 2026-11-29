@@ -13,8 +13,10 @@ import sys
 import threading
 import time
 import types
+from io import BytesIO
 
 import pytest
+from PIL import Image
 
 import custom_components.nspanel_haui as nspanel_haui
 from custom_components.nspanel_haui.haui.abstract.haui_event import HAUIEvent
@@ -22,13 +24,25 @@ from custom_components.nspanel_haui.haui.mapping.const import ESPEvent
 from custom_components.nspanel_haui.haui.mapping.icons import ICO_PASSWORD
 from custom_components.nspanel_haui.haui.mapping.panel import get_user_panel_type_descriptors
 from custom_components.nspanel_haui.haui.page.alarm import AlarmPage
+from custom_components.nspanel_haui.haui.page.camera import FULL_RECT, CameraPage, picture_rect
+from custom_components.nspanel_haui.haui.page.clock import ClockPage
+from custom_components.nspanel_haui.haui.page.grid import GridPage
+from custom_components.nspanel_haui.haui.page.light import LightPage
+from custom_components.nspanel_haui.haui.page.unlock import UnlockPage
+from custom_components.nspanel_haui.haui.page.weather import WeatherPage
+from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
+from custom_components.nspanel_haui.hub import camera_stream
+from custom_components.nspanel_haui.web.preview.sample_data import sample_snapshot
 from custom_components.nspanel_haui.web.preview.virtual_panel import (
     InertUpdateController,
     VirtualPanelHost,
 )
 
-GRID_PAGE_ID = 9
-UNLOCK_PAGE_ID = 17
+GRID_PAGE_ID = GridPage.DESCRIPTOR.page_id
+CLOCK_PAGE_ID = ClockPage.DESCRIPTOR.page_id
+LIGHT_PAGE_ID = LightPage.DESCRIPTOR.page_id
+UNLOCK_PAGE_ID = UnlockPage.DESCRIPTOR.page_id
+WEATHER_PAGE_ID = WeatherPage.DESCRIPTOR.page_id
 G1_POWER = 12
 
 
@@ -519,6 +533,32 @@ def test_reset_sandbox_drops_simulated_states(session, env):
     assert session.app.sandbox.get("light.lamp").state == "off"
 
 
+def test_the_last_preview_closing_drops_the_simulated_states(session, env):
+    _tap_power(session)
+    _wait(lambda: session.app.sandbox.is_simulated("light.lamp"))
+
+    env.loop.call_soon_threadsafe(lambda: session.detach("viewer"))
+
+    # Nothing shows the sandbox any more, and a card render reading the shared
+    # app would show the simulated state as the panel's own.
+    _wait(lambda: not session.app.sandbox.has_changes)
+    assert session.app.sandbox.get("light.lamp").state == "off"
+
+
+def test_a_preview_closing_keeps_the_states_another_one_shows(session, env):
+    _tap_power(session)
+    _wait(lambda: session.app.sandbox.is_simulated("light.lamp"))
+
+    late: list[dict] = []
+    env.loop.call_soon_threadsafe(lambda: session.attach("late", late.append))
+    _wait(lambda: {"type": "page", "page": GRID_PAGE_ID} in late)
+
+    assert session.detach("late")
+    # The device's previews share one sandbox: it goes with the last one only.
+    _run(env, session.app.async_run_on_worker(lambda: None))
+    assert session.app.sandbox.is_simulated("light.lamp")
+
+
 def test_no_bus_events_reach_automations(session, env):
     _tap_power(session)
     _wait(lambda: session.app.sandbox.is_simulated("light.lamp"))
@@ -575,13 +615,13 @@ def test_a_slider_release_reads_the_value_from_the_browser_and_applies_it(env):
     )
     messages: list[dict] = []
     sess = _open(env, cfg, messages.append)
-    _wait(lambda: {"type": "page", "page": 13} in messages)
+    _wait(lambda: {"type": "page", "page": LIGHT_PAGE_ID} in messages)
     _wait(lambda: any(c.startswith("hBrightness.val=") for c in _commands(messages)))
     slider = sess.app.controller["navigation"].page.COMPONENTS.h_brightness
 
     # What the browser sends for a press-drag-release on the slider ...
-    sess.send_event(ESPEvent.COMPONENT, f"13,{slider.id},1")
-    sess.send_event(ESPEvent.COMPONENT, f"13,{slider.id},0")
+    sess.send_event(ESPEvent.COMPONENT, f"{LIGHT_PAGE_ID},{slider.id},1")
+    sess.send_event(ESPEvent.COMPONENT, f"{LIGHT_PAGE_ID},{slider.id},0")
     request = {"type": "request", "kind": "val", "name": slider.name}
     _wait(lambda: request in messages)
     # ... and its answer to the hub's read request.
@@ -608,7 +648,7 @@ def test_a_long_press_on_a_clock_goes_back_home(env):
     _wait(lambda: sess.app.controller["navigation"].page.started)
 
     sess.send_event(ESPEvent.GESTURE, "swipe_left")
-    _wait(lambda: {"type": "page", "page": 7} in messages)
+    _wait(lambda: {"type": "page", "page": CLOCK_PAGE_ID} in messages)
     _wait(lambda: sess.app.controller["navigation"].page.started)
     messages.clear()
 
@@ -644,7 +684,7 @@ def test_the_unlock_popup_takes_the_code_and_opens_the_locked_panel(env):
         _wait(lambda entered=entered: entered in _commands(messages))
     tap(keys.b1_fnc)
 
-    _wait(lambda: {"type": "page", "page": 7} in messages)
+    _wait(lambda: {"type": "page", "page": CLOCK_PAGE_ID} in messages)
     _run(env, sess.async_stop())
 
 
@@ -671,7 +711,7 @@ def test_the_browser_is_told_when_the_idle_page_starts_and_ends(env):
 
     sess.show_idle()
     _wait(lambda: {"type": "idle", "active": True} in messages)
-    _wait(lambda: {"type": "page", "page": 7} in messages)
+    _wait(lambda: {"type": "page", "page": CLOCK_PAGE_ID} in messages)
     _wait(lambda: sess.app.controller["navigation"].page.started)
 
     # Past the idle-touch grace window: a touch leaves the idle page.
@@ -1064,7 +1104,7 @@ def test_a_card_render_never_moves_the_live_display(session, env):
 
     result = _run(env, session.async_render(card))
 
-    assert result["page"] == 13
+    assert result["page"] == LIGHT_PAGE_ID
     # The light page titles itself with the entity's name, as on the panel.
     assert 'tTitle.txt="Lamp"' in result["commands"]
     assert navigation.panel is live_panel
@@ -1103,7 +1143,7 @@ def test_a_card_render_interrupted_by_the_apps_stop_ends_with_what_was_drawn(
     _run(env, session.app.async_run_on_worker(session.app.stop))
     result = render.result(timeout=5)
 
-    assert result["page"] == 13
+    assert result["page"] == LIGHT_PAGE_ID
     assert 'tTitle.txt="Lamp"' in result["commands"]
 
 
@@ -1147,14 +1187,14 @@ def test_a_slow_weather_forecast_does_not_block_the_virtual_app_worker(session, 
         env.loop.call_soon_threadsafe(release.set)
 
     result = render.result(timeout=5)
-    assert result["page"] == 6
+    assert result["page"] == WEATHER_PAGE_ID
     assert 'f1Val.txt="22°C"' in result["commands"]
 
 
 def test_an_entity_popup_card_opens_for_an_entity_of_its_domain(session, env):
     result = _run(env, session.async_render({"type": "popup_light", "key": "popup_light"}))
 
-    assert result["page"] == 13
+    assert result["page"] == LIGHT_PAGE_ID
     assert 'tTitle.txt="Lamp"' in result["commands"]
 
 
@@ -1162,7 +1202,7 @@ def test_an_edited_entity_popup_card_still_opens_for_an_entity_of_its_domain(ses
     # The editor saves an edited entity popup with the user type (popup_light → light).
     result = _run(env, session.async_render({"type": "light", "key": "popup_light"}))
 
-    assert result["page"] == 13
+    assert result["page"] == LIGHT_PAGE_ID
     assert 'tTitle.txt="Lamp"' in result["commands"]
 
 
@@ -1228,6 +1268,427 @@ def test_the_virtual_queue_mirrors_the_physical_notifications(session, env):
         _run(env, source.async_stop())
 
 
+def _page_id(env, app) -> str | None:
+    """The page an app shows, read on its own worker."""
+    page = _run(env, app.async_run_on_worker(lambda: app.controller["navigation"].page))
+    return None if page is None else page.page_id
+
+
+def _replay(env, app) -> list[str]:
+    """The commands the app's shown page was sent, as a viewer is seeded with them."""
+    return list(_run(env, app.async_run_on_worker(app.controller["esphome"].page_commands)))
+
+
+def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
+    """The camera page, planner, packed transport and browser feed are all real."""
+    panel = {"type": "camera", "key": "front", "item": {"item": "camera.front"}}
+    env._states["camera.front"] = _State("idle", {"friendly_name": "Front"})
+    env.async_create_task = env.loop.create_task
+    image = BytesIO()
+    Image.new("RGB", (64, 48), (255, 0, 0)).save(image, format="PNG")
+
+    async def snapshot(_stream):
+        return image.getvalue()
+
+    monkeypatch.setattr(camera_stream.CameraStream, "_snapshot", snapshot)
+    messages: list[dict] = []
+    host = _open(env, _config([panel], home_panel="front"), messages.append)
+    try:
+        _wait(lambda: any(command.startswith("fill ") for command in _commands(messages)))
+        page_index = messages.index({"type": "page", "page": CameraPage.DESCRIPTOR.page_id})
+        commands = _commands(messages[page_index + 1 :])
+        first = next(i for i, cmd in enumerate(commands) if cmd.startswith("fill "))
+        assert commands[first].endswith(",63488")
+        assert "vis tView,0" in commands[:first], "the placeholder is hidden before the paint"
+        late: list[dict] = []
+        env.loop.call_soon_threadsafe(lambda: host.attach("camera-late", late.append))
+        _wait(lambda: commands[first] in _commands(late))
+    finally:
+        _run(env, camera_stream.stop_stream(host.app))
+        _run(env, host.async_stop())
+
+
+def test_a_card_render_asks_for_the_picture_it_has_none_of(env):
+    """A replay that cannot describe the area leaves the card on the placeholder.
+
+    A running stream trims its oldest fills within a minute, after which
+    ``camera_page_frame`` is empty for ever and the card showed "Waiting for the
+    camera" while the panel showed the picture. The render asks the stream for a
+    whole paint, so the next one carries it - and asks nothing when it has one.
+    """
+    asked: list[str] = []
+
+    class _Source:
+        """The followed device, as the host reads it: worker calls run inline."""
+
+        def __init__(self, frame: list[str]) -> None:
+            self.frames = frame
+            self.controller = {
+                "navigation": types.SimpleNamespace(
+                    page=types.SimpleNamespace(panel={"key": "front"})
+                )
+            }
+
+        async def async_run_on_worker(self, fn, *args):
+            return fn(*args)
+
+        def camera_page_frame(self) -> list[str]:
+            return self.frames
+
+        def request_camera_page_picture(self) -> None:
+            asked.append("asked")
+
+    panel = {"type": "camera", "key": "front"}
+
+    host = object.__new__(VirtualPanelHost)
+    host._panel_source = _Source([])
+
+    assert _run(env, host._async_camera_frame(panel)) == []
+    assert asked == ["asked"], "no picture, so the stream is asked for one"
+
+    host._panel_source = _Source(["fill 12,70,426,170,1024"])
+
+    assert _run(env, host._async_camera_frame(panel)) == ["fill 12,70,426,170,1024"]
+    assert asked == ["asked"], "and a render that has one asks for nothing"
+
+
+def _card_host(env, source=None, *, portrait: bool = False):
+    """The host as its camera prefetch reads it: one app, maybe a followed device."""
+    host = object.__new__(VirtualPanelHost)
+    host._panel_source = source
+    host.app = types.SimpleNamespace(
+        device=types.SimpleNamespace(is_portrait=portrait),
+        hass=env,
+    )
+    return host
+
+
+class _CameraSource:
+    """The followed device showing a camera page, as the host reads it."""
+
+    def __init__(self, frame: list[str], *, key: str = "front", entity: str = "") -> None:
+        self.frames = frame
+        self.controller = {
+            "navigation": types.SimpleNamespace(
+                page=types.SimpleNamespace(panel={"key": key}, entity_id=entity)
+            )
+        }
+        self.asked = 0
+
+    async def async_run_on_worker(self, fn, *args):
+        return fn(*args)
+
+    def camera_page_frame(self) -> list[str]:
+        return self.frames
+
+    def request_camera_page_picture(self) -> None:
+        self.asked += 1
+
+
+def _stub_camera(monkeypatch, *, content: bytes = b"", error: Exception | None = None):
+    """Stand in for Home Assistant's camera component and record what it was asked."""
+    calls: list[tuple[str, int | None, int | None]] = []
+    components = types.ModuleType("homeassistant.components")
+    components.__path__ = []
+    module = types.ModuleType("homeassistant.components.camera")
+
+    async def async_get_image(hass, entity_id, *, timeout=None, width=None, height=None):
+        calls.append((entity_id, width, height))
+        if error is not None:
+            raise error
+        return types.SimpleNamespace(content=content)
+
+    module.async_get_image = async_get_image
+    monkeypatch.setitem(sys.modules, "homeassistant.components", components)
+    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", module)
+    return calls
+
+
+def _instance_camera(env, entity_id: str = "camera.driveway", state: str = "idle") -> None:
+    """Give the instance a camera of its own, as a real Home Assistant would have."""
+    env._states[entity_id] = _State(state, {"friendly_name": "Driveway"})
+
+
+def test_a_card_of_a_camera_no_device_shows_paints_a_planned_picture(env):
+    """A card has no display stream behind it, so the hub plans the picture itself.
+
+    The panel list, the panel editor and the catalog render a camera panel like
+    any other card - there is no device on that page and often no device at all -
+    so a card that asked only for the device's fills showed *Waiting for the
+    camera* for ever.
+    """
+    item = "camera.haui_preview_front_door"
+    host = _card_host(env)
+
+    runs = _run(env, host._async_camera_frame({"type": "camera", "item": {"item": item}}))
+
+    rect = picture_rect(False)
+    assert runs == camera_stream.plan_still_frame(
+        sample_snapshot(item), rect, QUALITY[DEFAULT_QUALITY]
+    ), "the card shows the panel's own picture, planned at the panel's quality"
+    assert runs[0].startswith(f"fill {rect.x},{rect.y},{rect.w},{rect.h},")
+
+
+def test_a_card_picture_follows_the_panel_s_quality(env):
+    """The density of a card's picture is the setting the panel draws with."""
+    item = "camera.haui_preview_front_door"
+    host = _card_host(env)
+    panel = {"type": "camera", "item": {"item": item}}
+
+    fine = _run(env, host._async_camera_frame({**panel, "quality": "high"}))
+    coarse = _run(env, host._async_camera_frame({**panel, "quality": "low"}))
+
+    assert coarse != fine
+    assert len(coarse) < len(fine), "low is the coarser picture"
+
+
+def test_a_card_of_an_enlarged_panel_plans_the_whole_content(env):
+    """The card follows the panel's own area: **Start enlarged** is not a panel-only setting."""
+    item = "camera.haui_preview_front_door"
+    host = _card_host(env)
+    panel = {"type": "camera", "item": {"item": item}, "start_enlarged": True}
+
+    runs = _run(env, host._async_camera_frame(panel))
+
+    rect = picture_rect(False, True)
+    assert rect == FULL_RECT["landscape"]
+    assert runs == camera_stream.plan_still_frame(
+        sample_snapshot(item), rect, QUALITY[DEFAULT_QUALITY]
+    ), "the card shows the picture in the area the panel would draw it in"
+    assert runs[0].startswith(f"fill {rect.x},{rect.y},{rect.w},{rect.h},")
+
+
+def test_a_card_fetches_the_snapshot_of_a_camera_no_device_shows(env, monkeypatch):
+    """A real camera's picture comes from Home Assistant, sized for the panel."""
+    picture = BytesIO()
+    Image.new("RGB", (64, 48), (200, 40, 40)).save(picture, format="PNG")
+    calls = _stub_camera(monkeypatch, content=picture.getvalue())
+    host = _card_host(env)
+    panel = {"type": "camera", "key": "front", "item": {"item": "camera.driveway"}}
+
+    runs = _run(env, host._async_camera_frame(panel))
+
+    rect = picture_rect(False)
+    assert calls == [("camera.driveway", rect.w, rect.h)], "one snapshot, at the picture area"
+    assert runs == camera_stream.plan_still_frame(
+        picture.getvalue(), rect, QUALITY[DEFAULT_QUALITY]
+    )
+
+
+def test_a_portrait_device_plans_the_picture_in_its_own_area(env, monkeypatch):
+    """A card draws into the picture area of the display it will be shown on."""
+    picture = BytesIO()
+    Image.new("RGB", (64, 48), (40, 120, 200)).save(picture, format="PNG")
+    calls = _stub_camera(monkeypatch, content=picture.getvalue())
+    host = _card_host(env, portrait=True)
+
+    _run(
+        env,
+        host._async_camera_frame({"type": "camera", "item": {"item": "camera.driveway"}}),
+    )
+
+    assert calls == [("camera.driveway", picture_rect(True).w, picture_rect(True).h)]
+
+
+def test_a_card_keeps_the_placeholder_when_the_camera_gives_nothing(env, monkeypatch):
+    """A camera that does not answer is a card with no picture, not a stale one."""
+    _stub_camera(monkeypatch, error=TimeoutError("no answer"))
+    host = _card_host(env)
+
+    runs = _run(
+        env,
+        host._async_camera_frame({"type": "camera", "item": {"item": "camera.driveway"}}),
+    )
+
+    assert runs == []
+
+
+def test_a_sample_camera_previews_the_instance_s_own_camera(env, monkeypatch):
+    """The Add panel catalog previews the user's own picture, not a drawing.
+
+    A new camera panel's preview names one of the sample world's cameras, because
+    that is what the panel will be pointed at: on an instance that has a camera,
+    that camera holds the picture the user is about to see on their wall.
+    """
+    picture = BytesIO()
+    Image.new("RGB", (64, 48), (30, 90, 200)).save(picture, format="PNG")
+    calls = _stub_camera(monkeypatch, content=picture.getvalue())
+    _instance_camera(env)
+    host = _card_host(env)
+    item = "camera.haui_preview_front_door"
+
+    runs = _run(env, host._async_camera_frame({"type": "camera", "item": {"item": item}}))
+
+    rect = picture_rect(False)
+    assert calls == [("camera.driveway", rect.w, rect.h)]
+    assert runs == camera_stream.plan_still_frame(
+        picture.getvalue(), rect, QUALITY[DEFAULT_QUALITY]
+    )
+
+
+def test_the_sample_world_s_cameras_are_not_the_instance_s(env):
+    """A preview-only entity is not a camera anyone can fetch, so nothing is asked."""
+    _instance_camera(env, "camera.haui_preview_front_door")
+    host = _card_host(env)
+    item = "camera.haui_preview_front_door"
+
+    runs = _run(env, host._async_camera_frame({"type": "camera", "item": {"item": item}}))
+
+    assert runs == camera_stream.plan_still_frame(
+        sample_snapshot(item), picture_rect(False), QUALITY[DEFAULT_QUALITY]
+    )
+
+
+def test_a_card_previews_the_camera_that_answers_over_a_dead_one(env, monkeypatch):
+    """Two cameras of its own, one unavailable: the card takes the one that can show."""
+    picture = BytesIO()
+    Image.new("RGB", (64, 48), (200, 120, 40)).save(picture, format="PNG")
+    calls = _stub_camera(monkeypatch, content=picture.getvalue())
+    _instance_camera(env, "camera.alley", state="unavailable")
+    _instance_camera(env)
+    host = _card_host(env)
+
+    _run(
+        env,
+        host._async_camera_frame(
+            {"type": "camera", "item": {"item": "camera.haui_preview_front_door"}}
+        ),
+    )
+
+    assert [call[0] for call in calls] == ["camera.driveway"]
+
+
+def test_a_sample_camera_whose_real_camera_fails_keeps_the_placeholder(env, monkeypatch):
+    """The drawing is for an instance without a camera, not for one that will not answer."""
+    _stub_camera(monkeypatch, error=TimeoutError("no answer"))
+    _instance_camera(env)
+    host = _card_host(env)
+
+    runs = _run(
+        env,
+        host._async_camera_frame(
+            {"type": "camera", "item": {"item": "camera.haui_preview_front_door"}}
+        ),
+    )
+
+    assert runs == []
+
+
+def test_a_card_of_another_camera_does_not_take_the_device_s_picture(env):
+    """The device's fills are this panel's only while both name the same camera.
+
+    A card is rendered from the editor's config, unsaved edits included, so its
+    camera may be another one than the device is showing.
+    """
+    source = _CameraSource(["fill 0,0,480,268,1024"], key="front", entity="camera.driveway")
+    host = _card_host(env, source)
+    item = "camera.haui_preview_front_door"
+
+    runs = _run(
+        env,
+        host._async_camera_frame({"type": "camera", "key": "front", "item": {"item": item}}),
+    )
+
+    assert runs == camera_stream.plan_still_frame(
+        sample_snapshot(item), picture_rect(False), QUALITY[DEFAULT_QUALITY]
+    )
+
+
+def test_a_card_render_of_a_camera_page_carries_the_planned_picture(env):
+    """The whole way round: what the editor's simulator replays is that picture."""
+    item = "camera.haui_preview_front_door"
+    host = _open(env, _config(), lambda _message: None)
+    try:
+        render = _run(env, host.async_render({"type": "camera", "item": {"item": item}}))
+
+        expected = camera_stream.plan_still_frame(
+            sample_snapshot(item), picture_rect(False), QUALITY[DEFAULT_QUALITY]
+        )
+        commands = render["commands"]
+        start = next(i for i, command in enumerate(commands) if command == expected[0])
+        assert commands[start : start + len(expected)] == expected, (
+            "the whole picture reaches the card, in the order it paints"
+        )
+        assert "vis tView,0" in commands, "the placeholder is gone from under it"
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_an_enlarged_camera_card_hides_its_buttons_and_shows_the_whole_picture(env):
+    """The card is the panel's own render, so its layout follows the option too."""
+    item = "camera.haui_preview_front_door"
+    host = _open(env, _config(), lambda _message: None)
+    try:
+        panel = {
+            "type": "camera",
+            "key": "front",
+            "item": {"item": item},
+            "items": [{"item": "light.lamp"}],
+            "start_enlarged": True,
+        }
+        render = _run(env, host.async_render(panel))
+
+        expected = camera_stream.plan_still_frame(
+            sample_snapshot(item), FULL_RECT["landscape"], QUALITY[DEFAULT_QUALITY]
+        )
+        commands = render["commands"]
+        start = next(i for i, command in enumerate(commands) if command == expected[0])
+        assert commands[start : start + len(expected)] == expected
+        assert "vis bEntity1,1" not in commands, "the page's buttons stay out of the picture"
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_an_image_the_panel_draws_shows_in_the_simulated_preview(session, env):
+    """``show_image`` is display output, not state: it must reach the preview too."""
+    source = _open(env, _config(), lambda _message: None)
+    program = ["fill 10,10,20,20,63488", "fill 30,10,20,20,2016"]
+
+    try:
+        _run(env, session.async_follow_panel(source.app))
+        # Both boot to the same page; the panel's image belongs to it.
+        _wait(lambda: _page_id(env, source.app) == _page_id(env, session.app) is not None)
+        _run(
+            env,
+            source.app.async_run_on_worker(
+                lambda: source.app.controller["esphome"].draw_overlay(program)
+            ),
+        )
+
+        _wait(lambda: all(run in _commands(session.messages) for run in program))
+        # A late viewer is seeded from the replay, not from the stream: the panel
+        # confirms a slice with a fence, and only then does the picture belong to it.
+        _wait(lambda: all(run in _replay(env, session.app) for run in program))
+        # A second viewer gets the drawn image without forcing a redraw for the first.
+        late: list[dict] = []
+        marker = len(session.messages)
+        env.loop.call_soon_threadsafe(lambda: session.attach("late", late.append))
+        _wait(lambda: all(run in _commands(late) for run in program))
+        assert not any(m["type"] == "page" for m in session.messages[marker:])
+    finally:
+        _run(env, source.async_stop())
+
+
+def test_an_image_drawn_on_another_panel_with_the_same_layout_stays_out(session, env):
+    """Two grid panels share an HMI page but have independent drawn content."""
+    other = {"type": "grid", "key": "other_grid", "items": [{"item": "light.lamp"}]}
+    source = _open(env, _config([other], home_panel="other_grid"), lambda _message: None)
+    program = ["fill 10,10,20,20,63488"]
+
+    try:
+        _run(env, session.async_follow_panel(source.app))
+        _wait(lambda: _page_id(env, source.app) == _page_id(env, session.app) == GRID_PAGE_ID)
+        _run(
+            env,
+            source.app.async_run_on_worker(source.app.controller["esphome"].draw_overlay, program),
+        )
+        _run(env, session.app.async_run_on_worker(lambda: None))
+
+        assert program[0] not in _commands(session.messages)
+    finally:
+        _run(env, source.async_stop())
+
+
 def test_a_popup_card_shows_its_descriptor_sample(session, env):
     result = _run(env, session.async_render({"type": "notify", "key": "popup_notify"}))
 
@@ -1256,7 +1717,7 @@ def test_every_add_panel_preview_renders_with_sample_data(session, env):
         "cover": "Blind",
         "grid": "Lamp",
         "light": "Lamp",
-        "media": "Morning Coffee",
+        "media": "Lo-Fi Beats",  # The sleeve scrolls its track title a window at a time.
         "row": "Lamp",
         "vacuum": "Robot Vacuum",
     }

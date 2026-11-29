@@ -39,6 +39,7 @@ with `ZiLib.dll` for the Nextion font generator.
 | `design_grid/gen_grid.py` | Render the editor-only design-grid images |
 | `spinner/gen_spinner.py` | Render the spinner sprite sheets |
 | `rgb565_image/image_convert.py` | Print a PNG as a Nextion `pixelData~…` string |
+| `image_program/gen_image_preview.py` | Render what `nspanel_haui.show_image` would paint for a file, tile by tile ([README](image_program/README.md)) |
 | `rgb565_image/palette_generate.py` | Render the RGB565 palette image |
 | `color_wheel/gen_color_wheel.py` | Render an HSV colour wheel |
 | `color_palette/gen_color_palette.ipynb`, `rgb_conversion/rgb_conv.ipynb` | Colour experiments |
@@ -56,7 +57,7 @@ with `ZiLib.dll` for the Nextion font generator.
 | `preview_gallery/gallery.html`, `gallery.js`, `capture.mjs`, `docs_overview.py` | Gallery page, headless capture and docs comparison |
 | `check_preview_coverage.py` | Verify every panel type maps to a page in both layouts |
 | `check_frontend_styles.py` | Check the frontend CSS against the design tokens and scale |
-| `readme_images/gen_readme_images.py` | Capture the README hero and step images from `readme_images/src/` |
+| `readme_images/gen_readme_images.py` | Capture the README figures from `readme_images/src/`, their screens rendered by the hub (`--only` writes one figure) |
 | `readme_images/gen_editor_screenshots.py`, `capture_editor.mjs` | Capture the README editor and dashboard card screenshots from a throwaway Home Assistant |
 
 ### Translations, versions and releases

@@ -152,9 +152,11 @@ The preview is interactive: tap, drag sliders and swipe from the screen edges. I
 
 - **Nothing real changes.** Taps only change a simulated state; entities and automations are not touched.
 - It opens on the home panel with the real entity states.
+- Simulated states end with the preview: leaving it — another device, the **Panels** view, Fleet, or a closed browser tab — drops them, so the next preview starts from the real states again.
 - It follows every save immediately.
 - Notifications waiting on the real panel appear here; dismissing one here does not dismiss it on the panel.
 - It never checks for or installs updates.
+- A camera panel keeps moving here, and a picture an action drew — [`show_image`](../actions.md#images-on-the-panel) — appears where it went, because the preview copies the fills the panel confirmed. That needs both to show the same panel: a picture drawn before the preview opened, or while the panel is on another page, is not part of the replay.
 - A device has one simulated copy; several browser tabs show the same screen.
 
 ### Live
@@ -164,6 +166,7 @@ The **Live** button above the screen switches to the real panel and back. Live i
 - The preview shows what the real panel shows.
 - **Everything you do is real**, including taps and hardware button presses.
 - Input is accepted only while the panel is connected.
+- Live ends by itself as soon as you leave the preview it belongs to — another device, the **Panels** view, or any sidebar such as **Edit panel** — so a change never runs against the panel on screen. Coming back shows Simulated again.
 
 ### Controls
 
@@ -174,7 +177,7 @@ The **Live** button above the screen switches to the real panel and back. Live i
 | **Left button**, **Right button** | Below the screen | The two hardware buttons. The light is blue for a relay, yellow for an entity. |
 | **Show entities in the preview** | Diagnostics card | Hover over a tile or button to see its entity |
 | **Current page** | Connection card, Simulated | Opens the page the real panel is on in the preview; an idle panel opens its idle page |
-| **Reset sandbox** | Diagnostics card, Simulated | Drops simulated states and reloads the real ones; shown after the first simulated change |
+| **Reset sandbox** | Diagnostics card, Simulated | Drops simulated states now and reloads the real ones, without closing the preview; shown after the first simulated change |
 | **Reset interaction** | Diagnostics card, Live | Restarts the panel's inactivity timer without restarting the panel |
 | **Redraw display** | Diagnostics card, Live | Redraws the current page |
 

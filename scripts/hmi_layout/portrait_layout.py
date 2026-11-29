@@ -115,8 +115,15 @@ def _climate() -> dict[str, Rect]:
             "bDown2": (258, 250, 50, 50),
         }
     )
-    for i in range(6):
-        layout[f"btMode{i + 1}"] = (10 + 50 * i, 417, 50, 50)
+    for name, rect in (
+        ("btMode1", (29, 359, 50, 50)),
+        ("btMode2", (119, 358, 50, 50)),
+        ("btMode3", (231, 351, 50, 50)),
+        ("btMode4", (27, 413, 50, 50)),
+        ("btMode5", (119, 417, 50, 50)),
+        ("btMode6", (233, 416, 50, 50)),
+    ):
+        layout[name] = rect
     return layout
 
 
@@ -191,6 +198,26 @@ def _grid() -> dict[str, Rect]:
     return layout
 
 
+def _info() -> dict[str, Rect]:
+    # The info page carries the largest text area of any page, above a block of six
+    # buttons that show the panel's shortcuts.
+    layout = _header()
+    layout["tText"] = (12, 55, 296, 290)
+    _entity_rows(layout, (360, 420))
+    return layout
+
+
+def _camera() -> dict[str, Rect]:
+    # The dedicated camera page lays its picture area out the same way the info page
+    # does, its own width and height taken from that page's text area so a picture
+    # fills the page: ``CameraPage`` paints ``tView`` as its picture
+    # (``PICTURE_RECT`` in ``haui/page/camera.py``).
+    layout = _header()
+    layout["tView"] = (12, 55, 296, 290)
+    _entity_rows(layout, (360, 420))
+    return layout
+
+
 def _light() -> dict[str, Rect]:
     layout = _header()
     for i in range(4):
@@ -212,29 +239,21 @@ def _media() -> dict[str, Rect]:
     layout = _header()
     layout.update(
         {
-            "tIcon": (12, 58, 50, 50),
-            "tMTitle": (70, 56, 238, 32),
-            "tMInterpret": (70, 88, 238, 24),
-            "bVolDown": (12, 184, 50, 50),
-            "hVolume": (78, 194, 164, 30),
-            "bVolUp": (258, 184, 50, 50),
-            "bPower": (108, 120, 105, 95),
-            "jProgress": (0, HEIGHT - 6, WIDTH, 6),
+            # The track title and artist under the header, the progress bar under them,
+            # then a 166 px sleeve, with the transport trio beside it over the volume
+            # slider between its −/+ pair.
+            "tMTitle": (12, 60, 296, 28),
+            "tMInterpret": (12, 90, 296, 22),
+            "jProgress": (12, 115, 296, 12),
+            "tIcon": (76, 155, 166, 166),
+            "bPrev": (52, 342, 50, 50),
+            "bPlay": (135, 342, 50, 50),
+            "bNext": (218, 342, 50, 50),
+            "bVolDown": (12, 416, 50, 50),
+            "hVolume": (68, 428, 184, 30),
+            "bVolUp": (259, 416, 50, 50),
         }
     )
-    for i, name in enumerate(("bShuffle", "bPrev", "bPlay", "bNext", "bRepeat")):
-        layout[name] = (12 + 60 * i, 122, 50, 50)
-    for i in range(3):
-        y = 296 + 56 * i
-        m = f"m{i + 1}"
-        layout.update(
-            {
-                f"{m}Btn": (12, y, CONTENT_W, 50),
-                f"{m}Icon": (12, y, 50, 50),
-                f"{m}Name": (62, y, 234, 50),
-                f"{m}Overlay": (12, y, CONTENT_W, 50),
-            }
-        )
     return layout
 
 
@@ -386,11 +405,13 @@ PORTRAIT_LAYOUT: dict[str, dict[str, Rect]] = {
     "about": _about(),
     "alarm": _alarm(),
     "blank": _blank(),
+    "camera": _camera(),
     "climate": _climate(),
     "clock": _clock(),
     "clocktwo": _clocktwo(),
     "cover": _cover(),
     "grid": _grid(),
+    "info": _info(),
     "light": _light(),
     "media": _media(),
     "notify": _notify(),
@@ -408,7 +429,7 @@ PORTRAIT_LAYOUT: dict[str, dict[str, Rect]] = {
 # Attribute overrides: ``isbr`` enables word wrap and ``font`` picks a smaller embedded
 # font where the narrower widget would clip; the slider entries give every slider the
 # landscape layout's cursor (see landscape_layout.py).
-_H_SLIDER = {"wid": 25, "hig": 30, "pco": 15416}
+_H_SLIDER = {"wid": 10, "hig": 30, "pco": 15416}
 _V_SLIDER = {"wid": 0, "hig": 0, "pco": 12678}
 _ROW_SLIDER = {"wid": 0, "hig": 0, "pco": 19773}
 
@@ -422,7 +443,11 @@ PORTRAIT_ATTRS: dict[str, dict[str, dict[str, int]]] = {
     "settings": {"tBrghtTitle": {"font": 0}, "hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
     "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
     "cover": {"hVertPos": _V_SLIDER},
-    "media": {"hVolume": _H_SLIDER},
+    "media": {
+        "hVolume": _H_SLIDER,
+        "tMTitle": {"xcen": 0, "font": 1},
+        "tMInterpret": {"xcen": 0, "font": 0},
+    },
     # The portrait weather time/date are full-width, so the landscape ``xcen=2``
     # (right-aligned) attribute would push them against the screen edge.
     "weather": {"tTime": {"xcen": 1}, "tDate": {"xcen": 1}},

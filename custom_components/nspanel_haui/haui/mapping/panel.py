@@ -5,11 +5,13 @@ from ..abstract.haui_page import HAUIPage
 from ..page.about import AboutPage
 from ..page.alarm import AlarmPage
 from ..page.blank import BlankPage
+from ..page.camera import CameraPage
 from ..page.climate import ClimatePage
 from ..page.clock import ClockPage
 from ..page.clocktwo import ClockTwoPage
 from ..page.cover import CoverPage
 from ..page.grid import GridPage
+from ..page.info import InfoPage
 from ..page.light import LightPage
 from ..page.media import MediaPage
 from ..page.notify import NotifyPage
@@ -32,11 +34,13 @@ _page_classes: list[type[HAUIPage]] = [
     AboutPage,
     AlarmPage,
     BlankPage,
+    CameraPage,
     ClimatePage,
     ClockPage,
     ClockTwoPage,
     CoverPage,
     GridPage,
+    InfoPage,
     LightPage,
     MediaPage,
     NotifyPage,

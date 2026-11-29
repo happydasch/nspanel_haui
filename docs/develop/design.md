@@ -28,6 +28,7 @@ The numbers live in the layout specs — `scripts/hmi_layout/landscape_layout.py
 Touch sizes follow the same grid: header buttons are 50 × 50 px, a grid tile 140 × 123 px with its 48 × 48 px power button, a row 51 px high, and a six-across button row is 50 px tall at x 12, 87, 162, 237, 313, 388.
 
 - Keep interactive content left of x 450 in landscape. Touches in the hidden band are valid, but nothing is visible there.
+- The Media sleeve sits below the header in the theme's component background: 170 × 170 px at the left in landscape with the track rail beside it (title and artist across the rail's top, the progress bar under them, the transport trio below) and the volume slider between its −/+ pair under the sleeve; 166 × 166 px in portrait, with the track information under the header, the progress bar under it, the sleeve under that, and the transport trio above the volume pair. The page compiles no favorites widget: the star is the header's secondary right button, offered only on a panel whose settings list a favorite, and there is no power or stop button on the page. Only the source touch belongs inside that rectangle; cover fills must never paint over a track label or playback control. The page paints the rectangle and nothing else paints it back: a widget write repaints the sleeve whole, so `_paint_icon` leaves `tIcon` alone while a cover is up. A cover is a full paint, not a stream update, so it buys the sleeve's detail with the wire rather than with time (`hub/media_cover.py` `COVER_RUN_BUDGET`): one fill per display pixel on a photograph, where the `show_image` default of 300 runs lands on 10–11 px blocks and reads as a mosaic.
 - Picture-only pages (Clock, Clock Two, Weather, System) use the whole height and set `USE_SYSTEM_COLORS = False`.
 - Alignment is compiled per widget. The layout spec writes geometry, the slider cursor (`wid`, `hig`, `pco`) and `sendkey`; `scripts/hmi_layout/theme.py` writes the theme colours. Set alignment and every other attribute in the Nextion Editor, in both projects ([the HMI↔Python contract](nextion-editor.md#the-hmipython-contract)).
 
@@ -67,7 +68,7 @@ The one exception is `nextion/fonts/repair_body.zi` (h24) and `repair_title.zi` 
 
 ## Icons
 
-An icon is a single glyph character written into a text widget. `haui/utils/icon.py` resolves the name (`get_icon("mdi:lightbulb")`) and rewrites `mdi:` / `hass:` names inside a text template; `ICON_MAPPING` and the per-domain mappings in `haui/mapping/icon_mapping.py` pick the default icon of an entity or item type; `haui/mapping/icons.py` holds the `ICO_*` constants pages use.
+An icon is a single glyph character written into a text widget. `haui/utils/icon.py` resolves the name (`get_icon("mdi:lightbulb")`) and rewrites `mdi:` / `hass:` names inside a text template; a free text someone wrote (an info panel's page) goes through `parse_text_icons` instead, which leaves a name no glyph matches as it was written and returns it, so the page logs the typo rather than drawing an alert glyph; `ICON_MAPPING` and the per-domain mappings in `haui/mapping/icon_mapping.py` pick the default icon of an entity or item type; `haui/mapping/icons.py` holds the `ICO_*` constants pages use.
 
 | Concern | Rule |
 |---------|------|
@@ -123,6 +124,10 @@ The default dark palette (`COLORS` in `haui/mapping/color.py`; role keys in pare
 | `entity_off` | entity is off | `#44739e` / [68, 115, 158] | 17299 |
 
 Both TFTs compile every solid widget on a content page with `background`, and only the header bar keeps `header_background`. Text-bearing widgets (tiles, row names and icons, select and notify buttons, keypad keys) use `background`, never `component_background`, so they stay flat on the page; `component_background` compiles at [49, 49, 49] and the hub repaints it when it shows the control.
+
+Icon buttons sit flat on whatever is behind them — the header's in the bar's `header_background`, the item rows' shortcuts on the info, camera and vacuum pages in `background` — and only their pressed state lifts, in `component_pressed`. A tile behind an icon reads as a switch, and a shortcut is not one: an item's state is the icon's colour. `component_background` is only the card a page draws *behind* something it paints: the media sleeve, a slider's rail, a progress bar's empty part.
+
+A picture page has no page colour to sit on and no transparent fill either, so its row of shortcuts takes the tone of the picture itself: `BACKGROUND_FILLS` in `haui/mapping/background.py` pairs each contrast variant with its picture's RGB565 fill (`dark` 6339, `light` 63422), which is exactly what both HMIs compile into the clock page's `bEntity` buttons. The editor, the preview and the panel therefore agree, and the row only changes when the *Background* choice does — a gradient picture keeps its variant's tone.
 
 ### Backgrounds and contrast
 
@@ -205,6 +210,8 @@ python -m scripts.translations.extract_translations
 ```
 
 The script scans the Python and JavaScript sources for string-literal `t()`, `host._t()`, `self.translate()` and `_()` calls, adds missing keys to every `haui/locale/*.json` (English text in `en.json`, an empty string elsewhere), removes keys nothing references, and prints what changed per language. Fill in the empty values and commit the locale files with the code.
+
+It matches with a regular expression, not an AST: keep a translatable string one literal on one line, and never spell out a marker call (like `_("text")`) inside a comment — the extractor reads it as a key and ships it. `tests/test_slovak_locale.py` refuses an empty or placeholder-mismatched Slovak value, so fill `sk.json` in the same commit, and give de/fr/nl/pl their value too so the editor does not fall back to English.
 
 ### Files to create or modify
 

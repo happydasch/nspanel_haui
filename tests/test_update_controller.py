@@ -21,11 +21,15 @@ def _reset_release_cache():
 
 
 class _Response:
-    def __init__(self, payload):
+    def __init__(self, payload, headers=None):
         self._payload = payload
+        self.headers = headers or {}
 
     def json(self):
         return self._payload
+
+    def raise_for_status(self) -> None:
+        """Answer the way a 200 does; a fake that fails raises instead."""
 
 
 def test_release_fetch_retries_after_a_failed_request(monkeypatch):
@@ -100,6 +104,65 @@ def test_a_failed_refresh_falls_back_to_the_cached_catalog(monkeypatch):
     assert "using cached release info" in catalog.warning
 
 
+def test_the_file_size_comes_from_a_head(monkeypatch):
+    """A release asset and the staged-upload view both name their length."""
+    monkeypatch.setattr(
+        release_source.requests,
+        "head",
+        lambda url, timeout=None, allow_redirects=True: _Response(
+            None, {"Content-Length": "12330280"}
+        ),
+    )
+
+    assert release_source.fetch_file_size("https://dl/nspanel_haui.tft") == 12330280
+
+
+def test_the_file_size_falls_back_to_the_uploaders_one_byte_range(monkeypatch):
+    """A server refusing HEAD still names the whole file in its Content-Range."""
+
+    def refuse(url, timeout=None, allow_redirects=True):
+        raise requests.exceptions.HTTPError("405: HEAD not allowed")
+
+    monkeypatch.setattr(release_source.requests, "head", refuse)
+    monkeypatch.setattr(
+        release_source.requests,
+        "get",
+        lambda url, headers=None, timeout=None: _Response(
+            None, {"Content-Range": "bytes 0-0/465028"}
+        ),
+    )
+
+    assert release_source.fetch_file_size("https://dl/nspanel_haui_repair.tft") == 465028
+
+
+def test_a_server_naming_no_length_reads_as_no_size(monkeypatch):
+    """Neither request answers a length: the estimate keeps the reference file."""
+
+    def refuse(url, timeout=None, allow_redirects=True):
+        raise requests.exceptions.HTTPError("405: HEAD not allowed")
+
+    monkeypatch.setattr(release_source.requests, "head", refuse)
+    monkeypatch.setattr(
+        release_source.requests,
+        "get",
+        lambda url, headers=None, timeout=None: _Response(None, {}),
+    )
+
+    assert release_source.fetch_file_size("https://dl/nspanel_haui.tft") is None
+
+
+def test_an_unreachable_file_reads_as_no_size(monkeypatch):
+    """A URL the hub cannot reach must not fail the install that asked for it."""
+
+    def broken(*args, **kwargs):
+        raise requests.exceptions.ConnectionError("no route")
+
+    monkeypatch.setattr(release_source.requests, "head", broken)
+    monkeypatch.setattr(release_source.requests, "get", broken)
+
+    assert release_source.fetch_file_size("https://dl/nspanel_haui.tft") is None
+
+
 def test_manual_check_preserves_failure_and_retry_state(monkeypatch):
     """A status refresh must not reset failures or start a TFT retry."""
     ctrl, app, _ = _updater(
@@ -155,7 +218,10 @@ class _App:
 
     def __init__(self, device_info, connected=True, display_model="eu"):
         self.events: list = []
-        self.run_off_worker = lambda func, *args, timeout=None: func(*args)
+        self.off_worker: list = []
+        self.run_off_worker = lambda func, *args, timeout=None: (
+            self.off_worker.append((getattr(func, "__name__", func), args)) or func(*args)
+        )
         self.device = types.SimpleNamespace(
             device_info=device_info,
             connected=connected,
@@ -287,6 +353,7 @@ def _updater(
     display_model="eu",
     manifest=None,
     downloads=None,
+    sizes=None,
     **config,
 ):
     """An updater whose GitHub API, firmware manifests and downloads are faked.
@@ -296,6 +363,9 @@ def _updater(
     ``fetches`` records the GitHub release list requests only.  The device
     reports the universal build variant by default (override with
     ``firmware_variant`` in ``device_info``; pass ``""`` for no variant).
+    ``sizes`` maps a TFT URL to the byte length it reports, the way a release
+    asset and the staged-upload view answer a ``HEAD``; a URL missing there
+    reports no size, like a server without one.
     """
     merged_info = {
         "firmware_variant": "universal",
@@ -310,8 +380,21 @@ def _updater(
     ctrl.get_color = lambda key: 0
     fetches: list = []
     served = {"manifest": manifest, "release_manifests": {}}
+    app.sizes = dict(sizes or {})
+    app.heads: list = []
 
-    def fake_get(url, timeout, stream=False):
+    def fake_head(url, timeout=None, allow_redirects=True):
+        """Answer a file size the way a release asset does, or refuse the request."""
+        app.heads.append(url)
+        if url not in app.sizes:
+            raise requests.exceptions.HTTPError(f"405 for a HEAD of {url}")
+        return _Response(None, {"Content-Length": str(app.sizes[url])})
+
+    def fake_get(url, timeout, stream=False, headers=None):
+        if headers is not None:
+            # ``fetch_file_size``'s fallback: the uploader's own one-byte range.
+            size = app.sizes.get(url)
+            return _Response(None, {"Content-Range": f"bytes 0-0/{size}"} if size else {})
         if url == config["firmware_manifest_url"]:
             current = served["manifest"]
             if isinstance(current, Exception):
@@ -333,6 +416,7 @@ def _updater(
         return _Response(list(releases))
 
     monkeypatch.setattr(release_source.requests, "get", fake_get)
+    monkeypatch.setattr(release_source.requests, "head", fake_head)
     app.served = served
     if manifest is not None and not isinstance(manifest, Exception):
         # ``start_part`` would have read the manifest on app start; the TFT
@@ -3423,6 +3507,141 @@ def test_a_step_change_stamps_its_start(monkeypatch):
 
     assert _progress(ctrl, "tft")["phase_started_at"] >= first
     assert _progress(ctrl, "tft")["started_at"] == _progress(ctrl, "tft")["started_at"]
+
+
+def _at_link_rate(app, baud):
+    """The panel reports the rate its display link runs at."""
+    app.device.device_info = {**app.device.device_info, "display_baud": baud}
+
+
+def test_the_tft_estimate_scales_with_a_slower_display_link(monkeypatch):
+    """At 115200 bps the wire alone is eight times as long as the yardstick's."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    _at_link_rate(app, 115200)
+
+    ctrl.install_tft("0.4.0")
+
+    expected = _progress(ctrl, "tft")["expected_seconds"]
+    assert expected == round(
+        update.TFT_OVERHEAD_SECONDS + update.TFT_REFERENCE_BYTES * update.TFT_BITS_PER_BYTE / 115200
+    )
+    assert expected > update.TFT_EXPECTED_SECONDS
+
+
+def test_a_display_reporting_no_link_rate_keeps_the_yardstick(monkeypatch):
+    """``display_baud`` 0 means no display answered: nothing to scale the estimate by."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    _at_link_rate(app, 0)
+
+    ctrl.install_tft("0.4.0")
+
+    assert _progress(ctrl, "tft")["expected_seconds"] == update.TFT_EXPECTED_SECONDS
+
+
+def test_a_smaller_file_shortens_only_its_wire_time(monkeypatch):
+    """A repair or custom TFT is its own size on the wire; the chunk writes stay."""
+    url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
+    ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
+
+    ctrl.install_tft_url(url)
+
+    expected = _progress(ctrl, "tft")["expected_seconds"]
+    assert expected == round(
+        update.TFT_OVERHEAD_SECONDS + 465_028 * update.TFT_BITS_PER_BYTE / update.TFT_REFERENCE_BAUD
+    )
+    assert expected < update.TFT_EXPECTED_SECONDS
+
+
+def test_the_file_and_the_link_rate_together_give_the_wire_time(monkeypatch):
+    """A small file on an old TFT's slow link: both halves of the wire time count."""
+    url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
+    ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
+    _at_link_rate(app, 115200)
+
+    ctrl.install_tft_url(url)
+
+    expected = _progress(ctrl, "tft")["expected_seconds"]
+    assert expected == round(
+        update.TFT_OVERHEAD_SECONDS + 465_028 * update.TFT_BITS_PER_BYTE / 115200
+    )
+
+
+def test_a_file_reporting_no_size_keeps_the_yardstick(monkeypatch):
+    """A server that answers no Content-Length leaves the estimate on the shipped file."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+
+    ctrl.install_tft("0.4.0")
+
+    assert app.heads == ["https://dl/tft/0.4.0/nspanel_haui.tft"]
+    assert _progress(ctrl, "tft")["expected_seconds"] == update.TFT_EXPECTED_SECONDS
+
+
+def test_the_size_is_read_off_the_worker(monkeypatch):
+    """The HEAD is I/O: it runs on the pool, never on the app's own worker."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+
+    ctrl.install_tft("0.4.0")
+
+    assert ("fetch_file_size", ("https://dl/tft/0.4.0/nspanel_haui.tft",)) in app.off_worker
+
+
+def test_the_next_upload_reads_its_own_files_size(monkeypatch):
+    """A finished upload forgets its file: the next one estimates on its own."""
+    repair = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
+    full = "https://dl/tft/0.4.0/nspanel_haui.tft"
+    ctrl, app, _ = _outdated_tft(
+        monkeypatch, sizes={repair: 465_028, full: update.TFT_REFERENCE_BYTES}
+    )
+    ctrl.install_tft_url(repair)
+    small = _progress(ctrl, "tft")["expected_seconds"]
+    # The panel reboots into the repair TFT and reports it, ending that install.
+    ctrl.process_event(_device_state(yaml_version="0.4.0", tft_version="0.4.0"))
+
+    ctrl.install_tft_url(full)
+
+    assert small < update.TFT_EXPECTED_SECONDS
+    assert _progress(ctrl, "tft")["expected_seconds"] == update.TFT_EXPECTED_SECONDS
+
+
+def test_a_started_upload_keeps_the_size_it_started_with(monkeypatch):
+    """A file rewritten at the same URL mid-transfer must not move its estimate."""
+    url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
+    ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
+    ctrl.install_tft_url(url)
+    small = _progress(ctrl, "tft")["expected_seconds"]
+
+    app.sizes[url] = update.TFT_REFERENCE_BYTES
+
+    assert _progress(ctrl, "tft")["expected_seconds"] == small
+
+
+def test_the_install_timeout_follows_a_slower_display_link(monkeypatch):
+    """A transfer on an older TFT's slower link outlives the default deadline."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    _at_link_rate(app, 115200)
+    armed: list = []
+    run_in = app.run_in
+    app.run_in = lambda callback, delay: (
+        armed.append((callback.__name__, delay)) or run_in(callback, delay)
+    )
+
+    ctrl.install_tft("0.4.0")
+
+    timeout = dict(armed)["_install_timeout_timer_callback"]
+    assert timeout >= _progress(ctrl, "tft")["expected_seconds"]
+    assert timeout > update.INSTALL_TIMEOUT_SECONDS
+
+
+def test_a_new_tft_booting_the_link_faster_keeps_the_started_uploads_estimate(monkeypatch):
+    """The upload ran at the old rate; the new TFT's rate must not rewrite its estimate."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    _at_link_rate(app, 115200)
+    ctrl.install_tft("0.4.0")
+    slow = _progress(ctrl, "tft")["expected_seconds"]
+
+    _at_link_rate(app, update.TFT_REFERENCE_BAUD)
+
+    assert _progress(ctrl, "tft")["expected_seconds"] == slow
 
 
 def test_a_short_retry_interval_never_starts_a_second_upload_during_verification(monkeypatch):

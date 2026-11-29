@@ -1,6 +1,6 @@
 ---
 title: Panel Media
-description: Media panel — media player controls with grouping and favorites
+description: Media panel — media player controls, favorites, cover art
 ---
 
 # Panel Media
@@ -9,39 +9,39 @@ description: Media panel — media player controls with grouping and favorites
 
 ## About
 
-The media panel controls one media player, such as a TV, a speaker or a receiver. It shows the cover art, title and artist of what is playing, with buttons for playback, a volume slider on the right and a progress bar.
+The Media panel controls one player, such as a TV, speaker or receiver. Its album sleeve sits under the title bar beside the track rail in landscape — title and artist across the rail's top, the progress bar under them, the transport buttons below — with the volume slider and its −/+ buttons across the body under the sleeve. In portrait the track information and the progress bar come first, the sleeve under them, then the transport buttons above the volume pair. Tap the artwork to change sources, and the star in the title bar to start a favorite: the page has no favorites button of its own, so that header slot carries the star on a panel whose options list a favorite and stays empty on any other panel. The sleeve keeps its rectangle even when the player publishes no cover art, so it reads as a card of its own rather than a gap in the page.
 
 ## How to configure
 
 | Option | Description |
 |--------|-------------|
 | **Item** | The media player to control. Required. |
-| **Sonos favorites** | A sensor that holds your Sonos favorites (from the Sonos integration). They appear under the **Media** button. |
-| **Sonos favorites in source list** | Show the Sonos favorites in the source list instead. |
-| **Media favorites** | Your own favorites, one per row: a media content ID, or a `media_player` entity whose current media is played. |
-| **Group media player entities** | More players that can be grouped with this one. |
+| **Media favorites** | What the favorites button offers: media content ids (a streaming URL, a `spotify:track:…` id) or the entity ids of media players. A content id is played as music under its last path segment; an entity id plays whatever that player reports it was last playing. |
+| **Sonos favorites** | A sensor that holds your Sonos favorites (from the Sonos integration). With **Sonos favorites in source list** they join the list the cover opens, otherwise they join the favorites button. |
+| **Sonos favorites in source list** | Add the Sonos favorites to the source list. |
 
 ## Controls
 
-| Control | Shown when |
-|---------|------------|
-| **Play / pause, previous, next, shuffle, repeat** | The player supports them |
-| **Volume slider** | The player supports setting the volume. The volume is set when you release the slider. |
-| **Progress bar** | A track with a known length is playing |
-| **Source** button | The player has a source list, or the Sonos favorites are in the source list |
-| **Media** button | You set media favorites, or Sonos favorites that are not in the source list |
-| **Group** button | The player supports grouping (for example Sonos) and another player is available |
-
-The players offered for grouping are the ones the player itself reports, plus those in **Group media player entities**.
+| Control | When to use it |
+|---------|----------------|
+| **Play / pause**, **previous**, **next** | Control playback. Only buttons the player supports are shown. |
+| **Volume slider**, **− / +** | Set or step the player's volume when the player supports setting it. |
+| **Progress bar** | Shows your position in a track of known length; it is not a seek control. |
+| **Favorites** (star in the title bar) | Opens the panel's favorites — the media favorites and, unless they are in the source list, the Sonos favorites. Shown while the player is available and there is one to play. |
+| **Cover art** (or the player icon) | Tap to choose a source when the player offers sources or Sonos favorites are in the source list. |
 
 ## How it behaves
 
+- **No power button:** the page plays and pauses; to switch the player on or off, use the player's own panel or a row/grid tile that carries a power button.
+- **Cover art:** the panel shows the album cover or station logo that the player publishes. The whole picture fits the sleeve — 170 px square beside the track rail in landscape, 166 px in portrait — drawn in three passes: big blocks at once, then finer ones, then the sharp picture, which takes one fill per display pixel and so fills the sleeve in about two to ten seconds (a station logo or flat artwork is there in a second or two). Track information and controls do not wait for the artwork to load. When there is no picture, it cannot be loaded, or the firmware cannot draw it, the player icon takes its place on the sleeve's own rectangle; a picture that is already up stays while the next one loads and also while the player blinks unavailable.
+- **Favorites:** a Sonos favorite is one of the player's sources, so it is picked as a source; a media favorite is started with the player's `play_media`, which many players only accept while they are on the right input.
 - **Nothing playing:** title and artist are empty. The header shows the channel name if the player reports one, otherwise the player's name.
 - **Player unavailable:** the panel shows **Unavailable** and hides the controls.
-- Names that are too long for a button or a list row are cut and end in `..`.
+- A title or artist that does not fit its line scrolls through it.
 
 ## Popup
 
 Tapping a media player on another panel opens the same controls as a popup (`popup_media_player`).
 
 <img src="../../assets/screens/landscape/popup_media_player.png" alt="media popup, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/popup_media_player.png" alt="media popup, portrait" width="142" height="213">
+

@@ -64,7 +64,7 @@ Reorder is a grip, never a whole row: a mouse starts the browser's own HTML5 dra
 | `modalSidebar`, `sidebarFrame` (`ui/sidebar.js`) | the seven sidebar kinds; opening, dirty, saving or error | Modal semantics, a labelled heading, focus moved, trapped and restored, Escape closing the topmost layer |
 | `stateValues` (`ui/state-values.js`) | text, icon and colour rows per state; empty, duplicate state | A labelled list; a duplicate state is `aria-invalid` and described by its warning |
 | Item renderers (`item-renderers.js`) | entity, skip, text, navigate, action; single or list item | Inline errors labelled, the entity picker's combobox contract kept, reorder announced |
-| `renderOptionField`, `renderEntityPicker`, `renderIconPicker`, `renderColorField`, `scheduleTemplateRender` | the descriptor-driven form controls | The control matches the option kind, labels and descriptions are linked, constraints are conveyed |
+| `renderOptionField`, `renderEntityPicker`, `renderIconPicker`, `renderColorField`, `renderContentPagesField` (`content-pages.js`), `scheduleTemplateRender` | the descriptor-driven form controls; an info panel's pages: empty, text, picture, uploading, upload failed | The control matches the option kind, labels and descriptions are linked, constraints are conveyed, and an upload's progress and failure are announced |
 
 ## Surface-to-component map
 

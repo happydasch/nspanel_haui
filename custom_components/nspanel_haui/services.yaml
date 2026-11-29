@@ -306,3 +306,319 @@ reset_last_interaction:
           max: 3600
           unit_of_measurement: "s"
           mode: box
+
+# ── nspanel_haui.show_image ──────────────────────────────────
+show_image:
+  name: Show image
+  description: >-
+    Draw an image into a rectangle on the page the panel is showing.  The
+    image is rebuilt from a few hundred rectangles in the display's own 65 536
+    colours, drawn in about half a second, and it disappears on the next page
+    change. Best for logos, icons and graphics; a full-screen photo becomes a
+    mosaic.
+  fields:
+    device:
+      name: "Device"
+      description: "Target NSPanel device. If omitted, applies to all devices."
+      required: false
+      selector:
+        device:
+          integration: nspanel_haui
+    url:
+      name: "URL"
+      description: "http(s) URL of the image (PNG, JPEG, GIF, BMP, WebP). Cannot be combined with Path."
+      required: false
+      example: "https://www.home-assistant.io/images/favicon-192x192.png"
+      selector:
+        text:
+          type: url
+    path:
+      name: "Path"
+      description: >-
+        The image as a file in the "www" folder of the Home Assistant
+        configuration, for example "logo.png" for the file "www/logo.png".
+        Cannot be combined with URL.
+      required: false
+      example: "logo.png"
+      selector:
+        text:
+          type: text
+    x:
+      name: "X"
+      description: "Left edge of the rectangle, in display pixels."
+      required: true
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 479
+          unit_of_measurement: "px"
+          mode: box
+    y:
+      name: "Y"
+      description: "Top edge of the rectangle, in display pixels."
+      required: true
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 319
+          unit_of_measurement: "px"
+          mode: box
+    w:
+      name: "Width"
+      description: "Width of the rectangle, in display pixels."
+      required: true
+      example: 100
+      selector:
+        number:
+          min: 1
+          max: 480
+          unit_of_measurement: "px"
+          mode: box
+    h:
+      name: "Height"
+      description: "Height of the rectangle, in display pixels."
+      required: true
+      example: 100
+      selector:
+        number:
+          min: 1
+          max: 480
+          unit_of_measurement: "px"
+          mode: box
+    progressive:
+      name: "Progressive"
+      description: >-
+        When on, a coarse version of the image is drawn first, so it appears
+        almost at once and then sharpens.  It is drawn out of the same Quality
+        figure, so it can cost the finished picture detail.
+      required: false
+      default: true
+      selector:
+        boolean:
+    quality:
+      name: "Quality"
+      description: >-
+        How many rectangles the whole draw may use, the coarse pass included.
+        More is sharper and slower: the panel draws them one after another, and
+        the hub plans for 2 ms each, so 60 runs take about 0.12 s, 300 about
+        0.6 s, and the top of the range about 24 s at the slowest.  The panel
+        streams a draw at the display's own rate, several times faster than that
+        plan, so it usually finishes in a fraction of it.  The grid never gets
+        finer than one rectangle per display pixel, so a small rectangle reaches
+        the display's own resolution before the top.  Because the coarse pass is
+        part of this figure rather than extra, it can cost the finished picture
+        detail - turn Progressive off for the finest picture the budget buys, or
+        raise Quality instead.
+      required: false
+      default: 300
+      selector:
+        number:
+          min: 60
+          max: 12000
+          unit_of_measurement: "runs"
+          mode: slider
+
+# ── nspanel_haui.clear_image ─────────────────────────────────
+clear_image:
+  name: Clear image
+  description: >-
+    Paint a rectangle back to the background colour of the page the panel is
+    showing.  Only a flat colour: on a page whose background is a picture the
+    rectangle stays a block, so change the page instead.
+  fields:
+    device:
+      name: "Device"
+      description: "Target NSPanel device. If omitted, applies to all devices."
+      required: false
+      selector:
+        device:
+          integration: nspanel_haui
+    x:
+      name: "X"
+      description: "Left edge of the rectangle, in display pixels."
+      required: true
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 479
+          unit_of_measurement: "px"
+          mode: box
+    y:
+      name: "Y"
+      description: "Top edge of the rectangle, in display pixels."
+      required: true
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 319
+          unit_of_measurement: "px"
+          mode: box
+    w:
+      name: "Width"
+      description: "Width of the rectangle, in display pixels."
+      required: true
+      example: 100
+      selector:
+        number:
+          min: 1
+          max: 480
+          unit_of_measurement: "px"
+          mode: box
+    h:
+      name: "Height"
+      description: "Height of the rectangle, in display pixels."
+      required: true
+      example: 100
+      selector:
+        number:
+          min: 1
+          max: 480
+          unit_of_measurement: "px"
+          mode: box
+
+
+# ── nspanel_haui.start_camera_stream ─────────────────────────
+start_camera_stream:
+  name: Start camera stream
+  description: >-
+    Keep a camera's picture on the panel: a snapshot is drawn into a rectangle
+    and refreshed a few times a second, and only the part that changed is sent,
+    so a still scene costs almost nothing and one person walking costs a handful
+    of rectangles per frame. Expect a soft, slow picture rather than video - a
+    full-page frame at 2 fps is about a second of drawing per quarter second, and
+    a camera that pans repaints far more than one that does not. The stream stops
+    on a page change, when the display sleeps, when the panel installs a TFT,
+    when the camera stops answering, and with Stop camera stream.
+  fields:
+    device:
+      name: "Device"
+      description: "Target NSPanel device. If omitted, applies to all devices."
+      required: false
+      selector:
+        device:
+          integration: nspanel_haui
+    camera:
+      name: "Camera"
+      description: "The camera entity to draw."
+      required: true
+      example: "camera.front_door"
+      selector:
+        entity:
+          domain: camera
+    x:
+      name: "X"
+      description: "Left edge of the rectangle, in display pixels."
+      required: false
+      example: 0
+      selector:
+        number:
+          min: 0
+          max: 479
+          unit_of_measurement: "px"
+          mode: box
+    y:
+      name: "Y"
+      description: "Top edge of the rectangle, in display pixels."
+      required: false
+      example: 0
+      selector:
+        number:
+          min: 0
+          max: 319
+          unit_of_measurement: "px"
+          mode: box
+    w:
+      name: "Width"
+      description: "Width of the rectangle, in display pixels."
+      required: true
+      example: 240
+      selector:
+        number:
+          min: 1
+          max: 480
+          unit_of_measurement: "px"
+          mode: box
+    h:
+      name: "Height"
+      description: "Height of the rectangle, in display pixels."
+      required: true
+      example: 160
+      selector:
+        number:
+          min: 1
+          max: 480
+          unit_of_measurement: "px"
+          mode: box
+    fps:
+      name: "Frames per second"
+      description: >-
+        How often to try for a new frame. A frame the panel is still drawing is
+        skipped, never queued, so a value higher than the panel can draw simply
+        skips more.
+      required: false
+      example: 2
+      selector:
+        number:
+          min: 0.1
+          max: 10
+          step: 0.1
+          mode: box
+    cell:
+      name: "Detail"
+      description: >-
+        Size of one rectangle, in display pixels: smaller is sharper and slower.
+        The stream coarsens it on its own when a frame would exceed the run
+        limit, so this is the starting point.
+      required: false
+      example: 8
+      selector:
+        number:
+          min: 2
+          max: 24
+          unit_of_measurement: "px"
+          mode: box
+    band:
+      name: "Change threshold"
+      description: >-
+        How far a colour has to move before its rectangle is repainted, per
+        channel (0-255). The default hides a camera's sensor noise and a
+        flickering light; lower it for a fine gradient, raise it on a noisy
+        camera that repaints too much.
+      required: false
+      example: 24
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+    max_runs:
+      name: "Rectangles per frame"
+      description: >-
+        The most rectangles one frame may cost. A frame over it is drawn coarser
+        instead of taking longer.
+      required: false
+      example: 400
+      selector:
+        number:
+          min: 40
+          max: 2400
+          mode: box
+
+# ── nspanel_haui.stop_camera_stream ──────────────────────────
+stop_camera_stream:
+  name: Stop camera stream
+  description: >-
+    Stop the camera stream on a panel. The last frame stays on the screen until
+    something else paints over it or the page changes.
+  fields:
+    device:
+      name: "Device"
+      description: "Target NSPanel device. If omitted, applies to all devices."
+      required: false
+      selector:
+        device:
+          integration: nspanel_haui

@@ -61,7 +61,9 @@ UPDATE_STATE_DONE = "done"
 DISPLAY_UPDATE_EVENT = "nspanel_haui.display_update_changed"
 
 # TFT install timing: the portrait upload takes ~13 minutes; verification
-# re-reads the state a few times before failing.
+# re-reads the state a few times before failing.  The timeout follows the
+# panel's display link rate (``_install_timeout_seconds``) and is never shorter
+# than this.
 INSTALL_TIMEOUT_SECONDS = 20 * 60
 DEVICE_STATE_REFRESH_SECONDS = 15
 VERIFY_REFRESH_SECONDS = 60
@@ -82,6 +84,19 @@ DEFER_SECONDS = (3600, 86400)
 # Typical install time, for the editor's estimate (no byte progress).
 FIRMWARE_EXPECTED_SECONDS = 3 * 60
 TFT_EXPECTED_SECONDS = 15 * 60
+# The TFT yardstick is the shipped display file at the rate the shipped TFT
+# boots the display link at, and only its wire time follows the file and the
+# link (8N1, ten bits per byte); the rest is the display writing each 4 KB
+# chunk plus the HTTP download, which neither a faster link nor a smaller file
+# shortens. So a panel whose boot scan fell back to an older TFT's rate, and a
+# repair or custom file, each move only their own share of the estimate.
+TFT_REFERENCE_BAUD = 921600
+# That file's wire share: 135 s of 8N1 at the reference rate.
+TFT_REFERENCE_BYTES = 12_441_600
+TFT_BITS_PER_BYTE = 10
+TFT_OVERHEAD_SECONDS = TFT_EXPECTED_SECONDS - round(
+    TFT_REFERENCE_BYTES * TFT_BITS_PER_BYTE / TFT_REFERENCE_BAUD
+)
 
 
 class _AutoAttempt(TypedDict):
@@ -121,6 +136,9 @@ class _DisplayUpdateSnapshot(TypedDict):
     update_reason: str | None
     auto: _AutoSnapshot
     progress: _Progress | None
+    # How long the hub waits for an upload on this panel's display link, so the
+    # rollout's own bound follows it instead of a fixed 20 minutes.
+    install_timeout_seconds: int
 
 
 class _FirmwareUpdateSnapshot(TypedDict):
@@ -196,6 +214,11 @@ class HAUIUpdateController(HAUIBase):
         self._update_version: str | None = None
         self._update_started_at: datetime.datetime | None = None
         self._update_last_error: str | None = None
+        # What the running upload moves over the display link
+        # (``_tft_expected_seconds``): the link rate and the file's own size,
+        # both frozen when the upload starts.
+        self._install_baud: int | None = None
+        self._install_bytes: int | None = None
         # The boot handshake reads tft_version before the display reports it; an
         # empty snapshot is "unknown", never outdated.
         self._pending_state_check = False
@@ -932,6 +955,9 @@ class HAUIUpdateController(HAUIBase):
         self._last_install_at = datetime.datetime.now(tz=datetime.UTC)
         self._last_install_confirmed = False
         self._last_install_url = url
+        # The size the estimate's wire time follows, read before the panel is
+        # told to start: the file cannot report it mid-transfer.
+        self._install_bytes = self._tft_file_bytes(url)
         self._set_update_state(UPDATE_STATE_INSTALLING, version=version)
         self._start_install_timeout_timer()
         self.log(f"The panel was sent the TFT upload command for {url}")
@@ -940,9 +966,10 @@ class HAUIUpdateController(HAUIBase):
     def _answer_install_in_progress(self, version: str | None) -> dict[str, Any]:
         """Answer an install request while one is already running.
 
-        The first upload owns the panel until it reboots or
-        ``INSTALL_TIMEOUT_SECONDS`` runs out. The answer says so without
-        touching the tracked state: the running install still has to verify.
+        The first upload owns the panel until it reboots or the install
+        timeout (``_install_timeout_seconds``) runs out. The answer says so
+        without touching the tracked state: the running install still has to
+        verify.
         """
         started = self._update_started_at or self._last_install_at
         msg = self.translate("A TFT install started at {started_at} is still running").replace(
@@ -1316,6 +1343,16 @@ class HAUIUpdateController(HAUIBase):
             self._update_version = version
         if state == UPDATE_STATE_INSTALLING:
             self._update_started_at = datetime.datetime.now(tz=datetime.UTC)
+            # The transfer runs at the link's rate as it is now: the new TFT can
+            # boot the link at another rate, which must not rewrite the estimate
+            # of an upload that already started. ``_install_bytes`` is set by the
+            # install that starts here (``_start_tft_upload``).
+            self._install_baud = self._display_link_baud()
+        else:
+            # Only an upload has a transfer rate and a file; a later check reads
+            # the link again.
+            self._install_baud = None
+            self._install_bytes = None
         self._update_last_error = error if state == UPDATE_STATE_ERROR else None
         self._update_state = state
         self.log(f"TFT update state: {state}")
@@ -1360,6 +1397,7 @@ class HAUIUpdateController(HAUIBase):
                 "update_reason": tft_reason,
                 "auto": self._auto_snapshot("tft"),
                 "progress": self._progress("tft"),
+                "install_timeout_seconds": self._install_timeout_seconds(),
             },
             "firmware": {
                 "installed_version": installed_firmware,
@@ -1624,6 +1662,61 @@ class HAUIUpdateController(HAUIBase):
             return "failed"
         return None
 
+    def _display_link_baud(self) -> int | None:
+        """The rate the panel runs its display link at, None when unknown.
+
+        ``display_baud`` is 0 while no display answers, and firmware before
+        0.5.7 does not publish it at all, so neither can scale an estimate.
+        """
+        baud = (self.app.device.device_info or {}).get("display_baud")
+        if baud is None:
+            return None
+        try:
+            value = int(baud)
+        except TypeError, ValueError:
+            return None
+        return value or None
+
+    def _tft_file_bytes(self, url: str) -> int | None:
+        """The size the file at ``url`` answers with, None when it reports none.
+
+        The estimate's wire time is the file's own length at the link's rate,
+        so the length is read once, off-worker, as the upload starts: a
+        ``HEAD`` (the view that stages a local upload answers one) or
+        otherwise the uploader's own one-byte range request.  A server that
+        answers neither leaves the estimate on the reference file rather than
+        guessing a length.
+        """
+        try:
+            size = self.app.run_off_worker(release_source.fetch_file_size, url, timeout=8.0)
+        except TimeoutError:
+            self.log(
+                f"Could not read the size of {url} in time; estimating this install on the "
+                "reference file",
+                level="WARNING",
+            )
+            return None
+        if not size:
+            self.log(
+                f"{url} reports no file size; estimating this install on the reference file",
+                level="DEBUG",
+            )
+        return size
+
+    def _tft_expected_seconds(self) -> int:
+        """How long a TFT upload takes: its wire time plus the fixed overhead.
+
+        Only the wire time follows the file and the link.  At 115200 bps, the
+        rate every TFT before 0.4.6 and the stock one use, the same file is
+        eight times as long on the wire, so a fixed fifteen minutes would
+        report that install as overdue while it is still transferring.  A
+        small repair or custom file is correspondingly shorter; the chunk
+        writes that dominate a full one dominate it as well.
+        """
+        baud = self._install_baud or self._display_link_baud() or TFT_REFERENCE_BAUD
+        size = self._install_bytes or TFT_REFERENCE_BYTES
+        return round(TFT_OVERHEAD_SECONDS + size * TFT_BITS_PER_BYTE / baud)
+
     def _progress(self, kind: str) -> _Progress | None:
         """The step the ``firmware`` or ``tft`` install is at, for the editor.
 
@@ -1637,7 +1730,7 @@ class HAUIUpdateController(HAUIBase):
         else:
             phase = self._display_phase()
             started = self._update_started_at
-            expected = TFT_EXPECTED_SECONDS
+            expected = self._tft_expected_seconds()
         if phase is None:
             self._phase_since.pop(kind, None)
             return None
@@ -1838,8 +1931,19 @@ class HAUIUpdateController(HAUIBase):
         """Start the overall install timeout (covers the slow portrait upload)."""
         self._cancel_timer("_install_timeout_timer")
         self._install_timeout_timer = self.app.run_in(
-            self._install_timeout_timer_callback, INSTALL_TIMEOUT_SECONDS
+            self._install_timeout_timer_callback, self._install_timeout_seconds()
         )
+
+    def _install_timeout_seconds(self) -> int:
+        """The install timeout for this panel's display link.
+
+        The upload *is* the wait, so a slower link moves the deadline with the
+        estimate instead of failing a transfer that is still running; never
+        below ``INSTALL_TIMEOUT_SECONDS``, which a panel that publishes no
+        display baud keeps.
+        """
+        slack = INSTALL_TIMEOUT_SECONDS - TFT_EXPECTED_SECONDS
+        return max(INSTALL_TIMEOUT_SECONDS, self._tft_expected_seconds() + slack)
 
     def _install_timeout_timer_callback(self, kwargs: dict[str, Any]) -> None:
         self._install_timeout_timer = None

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import { updateStateLabel, updateSummary } from'../../custom_components/nspanel_haui/frontend/dialogs/updates.js';
 import { mount, render, settle } from './support/render.mjs';
+import { window } from './support/browser.mjs';
 import { updatesStyles } from '../../custom_components/nspanel_haui/frontend/styles/updates-styles.js';
 
 function element(props = {}) {
@@ -443,6 +444,42 @@ test('the repair button asks the Device screen instead of installing by itself',
   assert.deepEqual(events, [{ name: 'kitchen' }]);
 });
 
+test('the local file picker takes a chosen file again, the same file included', async () => {
+  const dlg = await mount('nspanel-updates-sidebar', {
+    open: true,
+    deviceName: 'kitchen',
+    entryId: 'entry1',
+    _actionBusy: false,
+    deviceStatus: { connected: true, device_info: {}, update: { enabled: true, state: 'idle' } },
+    _picker: {
+      kind: 'tft', device: 'kitchen', releases: [], releasesError: '',
+      choice: 'file', url: '', file: null, error: '', uploading: false,
+    },
+  });
+  const input = dlg.shadowRoot.querySelector('#di-install-file');
+  const choose = (size) => {
+    const transfer = new window.DataTransfer();
+    transfer.items.add(new window.File([new Uint8Array(size)], 'custom.tft'));
+    input.files = transfer.files;
+    input.dispatchEvent(new Event('change'));
+  };
+
+  assert.match(dlg.shadowRoot.textContent, /uploaded to Home Assistant/);
+
+  choose(32);
+  await dlg.updateComplete;
+
+  assert.equal(dlg._picker.file.size, 32);
+  // The pick leaves the input empty, so choosing the same path is a fresh change
+  // instead of the selection the browser still held.
+  assert.equal(input.files.length, 0);
+  assert.match(dlg.shadowRoot.textContent, /Chosen file: custom\.tft/);
+
+  choose(64); // the same file name, rebuilt contents
+  await dlg.updateComplete;
+
+  assert.equal(dlg._picker.file.size, 64);
+});
 test('a repair is not offered while an update is running or the panel is offline', () => {
   const button = (props) => render(element(props).render())
     .querySelector('.haui-update-repair ha-button');

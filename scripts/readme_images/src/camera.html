@@ -1,0 +1,64 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>camera</title>
+<link rel="stylesheet" href="common.css">
+<link rel="stylesheet" href="devices.css">
+<style>
+  /* 1000 x 320 canvas, exported at 2x: the camera page on both models, text left. */
+  body { width: 1000px; height: 320px; }
+  .frame { width: 1000px; height: 320px; }
+
+  .glow {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(420px 280px at 78% 50%, rgba(72, 163, 234, 0.18), transparent 70%),
+      radial-gradient(240px 180px at 62% 92%, rgba(242, 128, 29, 0.07), transparent 70%);
+  }
+
+  .copy { position: absolute; left: 52px; top: 62px; width: 400px; }
+  .eyebrow {
+    font-size: 12.5px; font-weight: 400; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--faint);
+  }
+  h2 { margin-top: 14px; font-size: 32px; font-weight: 700; letter-spacing: -0.01em; line-height: 1.15; }
+  .lede { margin-top: 14px; font-size: 16px; font-weight: 300; line-height: 1.5; color: var(--muted); }
+
+  .us { left: 600px; top: 40px; --scale: 0.6; }
+  .eu { left: 740px; top: 40px; --scale: 0.86; }
+
+  .label {
+    position: absolute; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--faint); text-align: center;
+  }
+</style>
+</head>
+<body>
+  <div class="frame">
+    <div class="glow"></div>
+
+    <div class="copy">
+      <div class="eyebrow">Camera preview</div>
+      <h2>A camera's picture,<br>kept current</h2>
+      <p class="lede">Only what changed is painted, so a still scene sends nothing at all.
+        High, Medium or Low sets the detail and the frame rate together.</p>
+    </div>
+
+    <div class="device us">
+      <div class="screen"><img src="screens/portrait/camera.png" alt=""></div>
+      <div class="btn l"><i></i></div>
+      <div class="btn r"><i></i></div>
+    </div>
+
+    <div class="device eu">
+      <div class="screen"><img src="screens/landscape/camera.png" alt=""></div>
+      <div class="btn l"><i></i></div>
+      <div class="btn r"><i class="on"></i></div>
+    </div>
+
+    <div class="label" style="left: 600px; width: 115px; top: 244px;">US · portrait</div>
+    <div class="label" style="left: 740px; width: 193px; top: 244px;">EU · landscape</div>
+  </div>
+</body>
+</html>

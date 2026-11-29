@@ -31,8 +31,10 @@ The app composes its collaborators and holds no business logic: pages, items, co
 | `HAUIDevice` | `haui/device.py` | The whole device: reported state and versions, physical buttons, gestures, sounds, firmware auto switches; started and stopped with the app |
 | `HAUIPanel` | `haui/abstract/haui_panel.py` | A configured page: its configuration and the entities it uses, taken from the config |
 | `HAUIItem` | `haui/abstract/haui_item.py` | A configured entry in a panel: `HAUIEntity` for a real Home Assistant entity, an internal item (`skip`, `text`, `navigate`, `action`); name, value, icon, colour and state overrides resolve through it |
+| `EntityBarMixin` | `haui/abstract/mixins/entity_bar_mixin.py` | The display's row of item buttons (`bEntity1`…`bEntity6`): a page lists the slots it offers in `ENTITY_BAR`, `setup_entity_bar()` registers them, `update_entity_bar()` draws each item's icon and colour, and a press executes the item |
 
 A page lives as long as the panel it shows: navigation creates a new page instance each time a panel opens and stops it when the panel closes. The lifecycle hooks below run on that instance.
+
 
 ### Panel
 
@@ -232,7 +234,7 @@ What stays out of the flow: every key in `DEVICE_CONFIG`, the `update` block and
 
 ## HTTP API
 
-`api/__init__.py` registers these views (`VIEWS`), all under `/api/nspanel_haui/`. Every view needs an authenticated Home Assistant user, and all but the editor lookups require an admin. The editor calls them through `frontend/api/client.js`.
+`api/__init__.py` registers these views (`VIEWS`), all under `/api/nspanel_haui/`. Every view needs an authenticated Home Assistant user and all but the editor lookups require an admin, with two exceptions that exist because a *device* fetches them and has no token: `GET update_artifact/{token}` (a staged local file) and `GET image/{name}` (an uploaded picture). The editor calls them through `frontend/api/client.js`.
 
 | Module | Routes |
 |--------|--------|
@@ -241,6 +243,7 @@ What stays out of the flow: every key in `DEVICE_CONFIG`, the `update` block and
 | `api/themes.py` | `GET`/`POST themes/{entry_id}` |
 | `api/status.py` | `GET status/{entry_id}`; `GET`/`DELETE notifications/{entry_id}`; `POST refresh_display/{entry_id}` |
 | `api/updates.py` | `POST update_tft/{entry_id}`, `update_firmware/{entry_id}`, `check_update/{entry_id}`, `update_control/{entry_id}` (start, defer or skip a scheduled install); `GET tft_releases/{entry_id}`, `firmware_releases/{entry_id}`; `POST update_upload/{entry_id}/{kind}` (a local file, served to the device once through `GET update_artifact/{token}`, which needs no login); `GET`/`POST`/`DELETE rollout/{entry_id}` and `DELETE rollout/{entry_id}/{device}` (Fleet's *Install updates*) |
+| `api/images.py` | `POST images` (one uploaded picture; kept in `nspanel_haui/images` in the configuration directory); `GET image/{name}`, which serves a stored file *without* a login because the hub fetches what a panel names and has no token to send |
 
 The editor refreshes status by polling the authenticated `/api/nspanel_haui/status/{entry_id}` endpoint every five seconds: the editor store polls the selected device while the editor is open, and every device while the Fleet screen shows them. That is separate from `HAUIConnectionController`, which owns the handshake and the heartbeats, and the status view uses no Home Assistant `DataUpdateCoordinator`.
 

@@ -66,12 +66,32 @@ def _install_ha_stubs() -> None:
 
     aiohttp_client_mod.async_get_clientsession = lambda hass: _UnreachableSession()
 
+    # A local update download takes Home Assistant's own local address, the
+    # helper the hub's media covers read: the configured internal URL, else the
+    # address Home Assistant detects for itself.
+    network_mod = types.ModuleType("homeassistant.helpers.network")
+
+    class _NoURLAvailableError(Exception):
+        pass
+
+    def get_url(hass, *, allow_external=True, allow_cloud=True):
+        if hass.config.internal_url:
+            return hass.config.internal_url.rstrip("/")
+        api = hass.config.api
+        if api is not None and not api.use_ssl:
+            return f"http://{api.local_ip}:{api.port}"
+        raise _NoURLAvailableError
+
+    network_mod.get_url = get_url
+    network_mod.NoURLAvailableError = _NoURLAvailableError
+
     for name, mod in {
         "homeassistant.helpers.http": http_mod,
         "homeassistant.helpers.aiohttp_client": aiohttp_client_mod,
         "homeassistant.exceptions": exceptions_mod,
         "homeassistant.components.http.decorators": decorators_mod,
         "homeassistant.helpers.storage": storage_mod,
+        "homeassistant.helpers.network": network_mod,
     }.items():
         sys.modules.setdefault(name, mod)
 
@@ -154,7 +174,7 @@ class _Hass:
         self.events: list[str] = []
         self.config_entries = _ConfigEntries(entry, self.events)
         self.data: dict = {"nspanel_haui": {}}
-        self.config = types.SimpleNamespace(internal_url="http://ha.local:8123")
+        self.config = types.SimpleNamespace(internal_url="http://ha.local:8123", api=None)
         self.created_tasks: list = []
 
     def async_create_task(self, coro):
@@ -1715,6 +1735,154 @@ def test_local_tft_upload_ignores_the_error_of_an_earlier_attempt():
     assert len(hass.data[api.updates._UPLOADS_KEY]) == 1
 
 
+def test_a_staged_tft_file_is_replaced_by_the_retry_for_the_same_panel():
+    """A retried local upload stands where the earlier one did, so it adds no copy."""
+    entry = _entry_with({"name": "kitchen"})
+    hass = _Hass(entry)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    image = b"\x00\x01DN2E" + bytes(20)
+
+    first = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+    first_token = urlsplit(app.calls[1][1]).path.rsplit("/", 1)[-1]
+    second = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert (first["status_code"], second["status_code"]) == (200, 200)
+    artifacts = hass.data[api.updates._UPLOADS_KEY]
+    assert len(artifacts) == 1
+    assert first_token not in artifacts
+
+
+def test_a_staged_file_of_another_panel_or_kind_is_kept():
+    """Only the retry in the same slot replaces a file; every other upload keeps its own."""
+    entry = _entry_with({"name": "kitchen"})
+    hass = _Hass(entry)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app, "office": app}
+    image = b"\x00\x01DN2E" + bytes(20)
+
+    for device, kind, filename, content in [
+        ("kitchen", "tft", "panel.tft", image),
+        ("office", "tft", "panel.tft", image),
+        ("kitchen", "firmware", "ota.bin", b"\xe9" + bytes(20)),
+    ]:
+        result = asyncio.run(
+            api.DeviceUpdateUploadView().post(
+                _upload_request(hass, kind=kind, filename=filename, image=content, device=device),
+                entry_id="entry1",
+                kind=kind,
+            )
+        )
+        assert result["status_code"] == 200
+
+    assert len(hass.data[api.updates._UPLOADS_KEY]) == 3
+
+
+def test_a_retry_whose_install_does_not_start_keeps_the_file_it_replaces():
+    """The replaced bytes go only once the new install runs, never on a refused start."""
+    entry = _entry_with({"name": "kitchen"})
+    hass = _Hass(entry)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    image = b"\x00\x01DN2E" + bytes(20)
+    asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+    staged = dict(hass.data[api.updates._UPLOADS_KEY])
+
+    async def install_busy(version=None, url=None):
+        return {"state": "error", "last_error": "A TFT install is still running"}
+
+    app.async_install_tft = install_busy
+    result = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert result["status_code"] == 502
+    assert hass.data[api.updates._UPLOADS_KEY] == staged
+
+
+def test_a_full_staging_area_says_when_room_returns():
+    entry = _entry_with({"name": "kitchen"})
+    hass = _Hass(entry)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    expires_at = time.monotonic() + api.updates._UPDATE_UPLOAD_TTL
+    hass.data[api.updates._UPLOADS_KEY] = {
+        f"token-{index}": api.updates._StagedUpdate(
+            b"\xe9", expires_at, ("entry1", f"panel-{index}", "firmware")
+        )
+        for index in range(api.updates._STAGED_UPLOAD_MAX_COUNT)
+    }
+
+    result = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(
+                hass, kind="tft", filename="panel.tft", image=b"\x00\x01DN2E" + bytes(20)
+            ),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert result["status_code"] == 429
+    assert "released in about 60 min" in result["body"]["message"]
+    assert app.calls == []
+
+
+def test_a_retry_in_a_slot_fits_a_staging_area_at_the_count_limit():
+    """The file a retry replaces does not count, so a full area never blocks it."""
+    entry = _entry_with({"name": "kitchen"})
+    hass = _Hass(entry)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    expires_at = time.monotonic() + api.updates._UPDATE_UPLOAD_TTL
+    slot = ("entry1", "kitchen", "tft")
+    hass.data[api.updates._UPLOADS_KEY] = {
+        f"token-{index}": api.updates._StagedUpdate(
+            b"\x00\x01DN2E",
+            expires_at,
+            slot if index == 0 else ("entry1", f"panel-{index}", "firmware"),
+        )
+        for index in range(api.updates._STAGED_UPLOAD_MAX_COUNT)
+    }
+
+    result = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(
+                hass, kind="tft", filename="panel.tft", image=b"\x00\x01DN2E" + bytes(20)
+            ),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert result["status_code"] == 200
+    artifacts = hass.data[api.updates._UPLOADS_KEY]
+    assert len(artifacts) == api.updates._STAGED_UPLOAD_MAX_COUNT
+    assert "token-0" not in artifacts
+
+
 @pytest.mark.parametrize("view", [api.DeviceUpdateFirmwareView, api.DeviceUpdateTftView])
 def test_an_unreadable_install_body_installs_nothing(view):
     """A malformed body must not fall back to "install on every device"."""
@@ -1782,9 +1950,42 @@ def test_local_update_upload_rejects_invalid_input(
     assert not hass.data.get(api.updates._UPLOADS_KEY)
 
 
-def test_local_update_upload_requires_a_configured_internal_url():
+def test_local_tft_upload_downloads_from_the_detected_local_address():
+    """Without an internal URL the panel downloads from Home Assistant's own LAN address."""
     hass = _Hass(_entry_with({"name": "kitchen"}))
     hass.config.internal_url = None
+    hass.config.api = types.SimpleNamespace(local_ip="192.168.1.20", port=8123, use_ssl=False)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    image = b"\x00\x01DN2E" + bytes(20)
+
+    result = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert result["status_code"] == 200
+    _, staged_url = app.calls[1]
+    assert staged_url.startswith("http://192.168.1.20:8123/api/nspanel_haui/update_artifact/")
+    assert len(hass.data[api.updates._UPLOADS_KEY]) == 1
+
+
+@pytest.mark.parametrize(
+    ("internal_url", "server_api"),
+    [
+        (None, None),
+        ("http://ha.local:8123/?token=x", None),
+        (None, types.SimpleNamespace(local_ip="192.168.1.20", port=8123, use_ssl=True)),
+    ],
+    ids=["no-address-at-all", "unusable-configured-address", "https-without-internal-url"],
+)
+def test_local_update_upload_requires_a_reachable_address(internal_url, server_api):
+    hass = _Hass(_entry_with({"name": "kitchen"}))
+    hass.config.internal_url = internal_url
+    hass.config.api = server_api
     app = _WorkerApp()
     hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
     request = _upload_request(
@@ -1817,6 +2018,52 @@ def test_staged_update_download_supports_head_and_expires():
     assert head.headers["Content-Length"] == "6"
     assert invalid_range.status == 416
     assert expired.status == 404
+
+
+def test_a_staged_update_is_released_once_the_panel_stops_reading_it():
+    """Every served range holds the file; a transfer that ended frees it minutes later."""
+    entry = _entry_with({"name": "kitchen"})
+    hass = _Hass(entry)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    image = b"\x00\x01DN2E" + bytes(20)
+    asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+    token = urlsplit(app.calls[1][1]).path.rsplit("/", 1)[-1]
+    artifact = hass.data[api.updates._UPLOADS_KEY][token]
+    staged_for = artifact.expires_at - time.monotonic()
+
+    request = types.SimpleNamespace(
+        app={"hass": hass}, match_info={"token": token}, headers={"Range": "bytes=0-4095"}
+    )
+    asyncio.run(api.DeviceUpdateArtifactView().get(request, token=token))
+    after_a_range = artifact.expires_at
+    asyncio.run(api.DeviceUpdateArtifactView().head(request, token=token))
+
+    assert after_a_range - time.monotonic() <= api.updates._STAGED_UPLOAD_LEASE + 1
+    assert after_a_range - time.monotonic() < staged_for
+    assert staged_for <= api.updates._STAGED_UPLOAD_UNREAD_TTL + 1
+    # A HEAD is the hub's own size estimate, not the panel reading the file.
+    assert artifact.expires_at == after_a_range
+
+
+def test_a_served_staged_update_never_outlives_the_staging_ttl():
+    hass = _Hass(_entry_with({"name": "kitchen"}))
+    token = "secret"
+    hard = time.monotonic() + 30
+    hass.data[api.updates._UPLOADS_KEY] = {
+        token: api.updates._StagedUpdate(b"\xe9image", hard, None, hard)
+    }
+    request = types.SimpleNamespace(app={"hass": hass}, match_info={"token": token}, headers={})
+
+    asyncio.run(api.DeviceUpdateArtifactView().get(request, token=token))
+
+    assert hass.data[api.updates._UPLOADS_KEY][token].expires_at == hard
 
 
 def test_local_update_upload_requires_admin():
@@ -2879,3 +3126,146 @@ def test_display_repair_reports_the_controllers_reason():
 
     assert result["status_code"] == 502
     assert "no repair TFT" in result["body"]["message"]
+
+
+# --- uploaded pictures -----------------------------------------------------
+
+
+def _picture(size=(8, 8), color=(200, 30, 30), fmt="PNG") -> bytes:
+    """A real picture, encoded in ``fmt``, the way a browser uploads one."""
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new("RGB", size, color).save(buffer, format=fmt)
+    return buffer.getvalue()
+
+
+def _picture_request(hass, *, filename="hallway.png", image=b"", content_length=None):
+    request = _Request(hass, admin=True, query={"filename": filename})
+    request.content = _UploadBody(image)
+    request.content_length = len(image) if content_length is None else content_length
+    request.headers = {}
+    return request
+
+
+def _upload_hass(tmp_path, monkeypatch):
+    """The hub's hass with the configuration directory pointed at a temp folder."""
+    hass = _Hass(_entry_with())
+    hass.config.path = lambda *parts: str(tmp_path.joinpath(*parts))
+    return hass
+
+
+def test_an_uploaded_picture_is_stored_and_answered_with_the_address_a_panel_keeps(
+    tmp_path, monkeypatch
+):
+    hass = _upload_hass(tmp_path, monkeypatch)
+    image = _picture()
+
+    result = asyncio.run(api.ImageUploadView().post(_picture_request(hass, image=image)))
+
+    assert result["status_code"] == 200
+    name = result["body"]["name"]
+    assert result["body"]["url"] == f"/api/nspanel_haui/image/{name}"
+    assert (tmp_path / "nspanel_haui" / "images" / name).read_bytes() == image
+
+
+def test_a_picture_keeps_the_name_of_the_file_that_was_picked(tmp_path, monkeypatch):
+    hass = _upload_hass(tmp_path, monkeypatch)
+
+    result = asyncio.run(
+        api.ImageUploadView().post(
+            _picture_request(hass, filename="Hallway Photo 2.png", image=_picture())
+        )
+    )
+
+    assert result["body"]["name"] == "Hallway-Photo-2.png"
+
+
+def test_a_file_name_with_no_letters_or_a_leading_dot_still_gets_a_served_name(
+    tmp_path, monkeypatch
+):
+    """The served name stays a plain file name, whatever the picker hands over."""
+    hass = _upload_hass(tmp_path, monkeypatch)
+
+    hidden = asyncio.run(
+        api.ImageUploadView().post(_picture_request(hass, filename=".png", image=_picture()))
+    )
+    symbols = asyncio.run(
+        api.ImageUploadView().post(_picture_request(hass, filename="!!!.png", image=_picture()))
+    )
+
+    names = [hidden["body"]["name"], symbols["body"]["name"]]
+
+    assert all(not name.startswith(".") for name in names), names
+    assert len(set(names)) == 2, "two different pictures do not share one file"
+
+
+def test_a_second_picture_with_the_same_name_is_kept_beside_the_first(tmp_path, monkeypatch):
+    hass = _upload_hass(tmp_path, monkeypatch)
+    first, second = _picture(), _picture(color=(30, 30, 200))
+
+    one = asyncio.run(api.ImageUploadView().post(_picture_request(hass, image=first)))
+    two = asyncio.run(api.ImageUploadView().post(_picture_request(hass, image=second)))
+
+    assert (one["body"]["name"], two["body"]["name"]) == ("hallway.png", "hallway-2.png")
+
+
+def test_the_same_picture_uploaded_again_is_not_stored_twice(tmp_path, monkeypatch):
+    hass = _upload_hass(tmp_path, monkeypatch)
+    image = _picture()
+
+    one = asyncio.run(api.ImageUploadView().post(_picture_request(hass, image=image)))
+    two = asyncio.run(api.ImageUploadView().post(_picture_request(hass, image=image)))
+
+    assert one["body"]["name"] == two["body"]["name"]
+    stored = tmp_path / "nspanel_haui" / "images"
+    assert sorted(path.name for path in stored.iterdir()) == ["hallway.png"]
+
+
+def test_a_picture_is_turned_away_when_it_is_not_one_or_too_large(tmp_path, monkeypatch):
+    hass = _upload_hass(tmp_path, monkeypatch)
+
+    not_a_picture = asyncio.run(
+        api.ImageUploadView().post(_picture_request(hass, image=b"not a picture"))
+    )
+    empty = asyncio.run(api.ImageUploadView().post(_picture_request(hass, image=b"")))
+    too_large = asyncio.run(
+        api.ImageUploadView().post(
+            _picture_request(hass, image=_picture(), content_length=api.images.UPLOAD_MAX_BYTES + 1)
+        )
+    )
+
+    assert (not_a_picture["status_code"], empty["status_code"], too_large["status_code"]) == (
+        400,
+        400,
+        413,
+    )
+    assert not (tmp_path / "nspanel_haui").exists()
+
+
+def test_a_stored_picture_is_served_to_the_hub(tmp_path, monkeypatch):
+    hass = _upload_hass(tmp_path, monkeypatch)
+    uploaded = asyncio.run(api.ImageUploadView().post(_picture_request(hass, image=_picture())))
+
+    response = asyncio.run(
+        api.ImageView().get(_Request(hass, admin=True), name=uploaded["body"]["name"])
+    )
+
+    assert response.status == 200
+    assert response.content_type == "image/png"
+    assert response.body == _picture()
+
+
+def test_a_name_that_could_reach_another_file_serves_nothing(tmp_path, monkeypatch):
+    hass = _upload_hass(tmp_path, monkeypatch)
+    outside = tmp_path / "nspanel_haui" / "secret.png"
+    outside.parent.mkdir(parents=True)
+    outside.write_bytes(b"secret")
+
+    for name in ("../secret.png", "images/../secret.png", ".hidden.png"):
+        response = asyncio.run(api.ImageView().get(_Request(hass, admin=True), name=name))
+        # The error answer is the view's JSON in these tests, a response on the server.
+        status = response["status_code"] if isinstance(response, dict) else response.status
+        assert status == 404, name

@@ -36,6 +36,45 @@ def parse_icon(template: str) -> str:
     return template
 
 
+#: An icon a free text names: ``mdi:lightbulb``, ``hass:home``. A word boundary
+#: starts it, so ``/local/hallway.jpg`` is no icon, and the name may touch the
+#: punctuation a sentence puts after it.
+_ICON_TOKEN = re.compile(r"\b(?:mdi|hass):([a-z0-9]+(?:-[a-z0-9]+)*)", re.IGNORECASE)
+
+
+def parse_text_icons(text: str) -> tuple[str, list[str]]:
+    """A text with every icon it names by name drawn as that icon's glyph.
+
+    Unlike ``parse_icon``, which reads a single value, this reads a text a
+    person wrote: a name the display has no glyph for stays exactly as it was
+    written and is returned, so the page showing the text can say which one it
+    was instead of putting an alert glyph where a typo sits. Everything else -
+    line breaks, punctuation, capitalisation - is left untouched.
+
+    Args:
+        text: The text as the user wrote it.
+
+    Returns:
+        The text with the known icons replaced, and the names no icon matched.
+
+    Example:
+        >>> glyph, unknown = parse_text_icons("mdi:lightbulb on, mdi:nope off")
+        >>> unknown
+        ['nope']
+    """
+    unknown: list[str] = []
+
+    def replace_token(match: re.Match[str]) -> str:
+        name = match.group(1).lower()
+        if name in ICON_MAPPING:
+            return ICON_MAPPING[name]
+        if name not in unknown:
+            unknown.append(name)
+        return match.group(0)
+
+    return _ICON_TOKEN.sub(replace_token, text), unknown
+
+
 def get_icon(icon_name: str) -> str:
     """Returns the icon chr value from icon name.
 

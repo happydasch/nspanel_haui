@@ -5,7 +5,7 @@ description: All panel types available for NSPanel HAUI
 
 # Panel Types
 
-A panel is one screen on the display. There are **13 panel types** you can add, plus built-in popups and system panels. The **Add panel** catalog groups the types under **Backgrounds**, **Entities**, **Grouping** and **Tools**, and also lists **Extend a popup** and **Copy an existing panel**. Select a panel below to read what it shows and which options it has.
+A panel is one screen on the display. There are **15 panel types** you can add, plus built-in popups and system panels. The **Add panel** catalog groups the types under **Backgrounds**, **Entities**, **Grouping** and **Tools**, and also lists **Extend a popup** and **Copy an existing panel**. Select a panel below to read what it shows and which options it has.
 
 You add panels in the editor, see the [Editor overview](../editor/README.md). The [Screens overview](../screens.md) shows every panel in the landscape and the portrait layout.
 
@@ -35,10 +35,11 @@ Panels that control a single entity in full.
 | Preview | Panel | Type | Controls |
 |---------|-------|------|----------|
 | <a href="panel_light.md"><img src="../../assets/screens/landscape/light.png" alt="light panel" width="120" height="85"></a> | [Light](panel_light.md) | `light` | Brightness, color temperature, color and effects |
-| <a href="panel_media.md"><img src="../../assets/screens/landscape/media.png" alt="media panel" width="120" height="85"></a> | [Media](panel_media.md) | `media` | Playback, volume, sources and speaker groups of a media player |
+| <a href="panel_media.md"><img src="../../assets/screens/landscape/media.png" alt="media panel" width="120" height="85"></a> | [Media](panel_media.md) | `media` | Playback, volume, sources and the player's cover art |
 | <a href="panel_vacuum.md"><img src="../../assets/screens/landscape/vacuum.png" alt="vacuum panel" width="120" height="85"></a> | [Vacuum](panel_vacuum.md) | `vacuum` | Start, stop, return to dock, fan speed and locate |
 | <a href="panel_cover.md"><img src="../../assets/screens/landscape/cover.png" alt="cover panel" width="120" height="85"></a> | [Cover](panel_cover.md) | `cover` | Open, stop, close and a position slider |
 | <a href="panel_climate.md"><img src="../../assets/screens/landscape/climate.png" alt="climate panel" width="120" height="85"></a> | [Climate](panel_climate.md) | `climate` | Target temperature, modes, fan, swing and presets |
+| <a href="panel_camera.md"><img src="../../assets/screens/landscape/camera.png" alt="camera panel" width="120" height="85"></a> | [Camera](panel_camera.md) | `camera` | One camera's picture, refreshed on the display |
 
 ## Tools
 
@@ -49,6 +50,7 @@ Panels for special tasks.
 | <a href="panel_timer.md"><img src="../../assets/screens/landscape/timer.png" alt="timer panel" width="120" height="85"></a> | [Timer](panel_timer.md) | `timer` | A countdown timer or stopwatch. Needs no entity. |
 | <a href="panel_qr.md"><img src="../../assets/screens/landscape/qr.png" alt="qr panel" width="120" height="85"></a> | [QR Code](panel_qr.md) | `qr` | A QR code for your Wi-Fi |
 | <a href="panel_alarm.md"><img src="../../assets/screens/landscape/alarm.png" alt="alarm panel" width="120" height="85"></a> | [Alarm](panel_alarm.md) | `alarm` | A keypad to arm and disarm an alarm system |
+| <a href="panel_info.md"><img src="../../assets/screens/landscape/info.png" alt="info panel" width="120" height="85"></a> | [Info](panel_info.md) | `info` | Pages of text or pictures you write yourself, with the panel's shortcuts under them |
 
 ## Popups
 

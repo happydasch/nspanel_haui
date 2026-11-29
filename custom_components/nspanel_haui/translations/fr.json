@@ -212,6 +212,130 @@
           "description": "URL http(s) facultative d'une image OTA de firmware (firmware.ota.bin, pas l'image d'usine). Ne peut pas être combinée avec la version."
         }
       }
+    },
+    "show_image": {
+      "name": "Afficher une image",
+      "description": "Dessiner une image dans un rectangle de la page affichée par le panneau. L'image est reconstruite à partir de quelques centaines de rectangles dans les 65 536 couleurs de l'écran, dessinée en une demi-seconde environ, et disparaît au changement de page suivant. Idéal pour des logos, des icônes et des graphiques ; une photo plein écran devient une mosaïque.",
+      "fields": {
+        "device": {
+          "name": "Appareil",
+          "description": "Appareil NSPanel sur lequel dessiner. Si omis, s'applique à tous les appareils."
+        },
+        "url": {
+          "name": "URL",
+          "description": "URL http(s) de l'image (PNG, JPEG, GIF, BMP, WebP). Non combinable avec Chemin."
+        },
+        "path": {
+          "name": "Chemin",
+          "description": "L'image sous forme de fichier dans le dossier \"www\" de la configuration de Home Assistant, par exemple \"logo.png\" pour \"www/logo.png\". Non combinable avec URL."
+        },
+        "x": {
+          "name": "X",
+          "description": "Bord gauche du rectangle, en pixels de l'écran."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Bord supérieur du rectangle, en pixels de l'écran."
+        },
+        "w": {
+          "name": "Largeur",
+          "description": "Largeur du rectangle, en pixels de l'écran."
+        },
+        "h": {
+          "name": "Hauteur",
+          "description": "Hauteur du rectangle, en pixels de l'écran."
+        },
+        "progressive": {
+          "name": "Progressif",
+          "description": "Dessiner d'abord une version grossière : l'image apparaît presque aussitôt puis s'affine. Elle est dessinée à partir du même réglage de qualité et peut donc coûter en netteté au résultat final."
+        },
+        "quality": {
+          "name": "Qualité",
+          "description": "Nombre de rectangles que l'ensemble du dessin peut utiliser, passe grossière comprise ; plus il y en a, plus l'image est nette et lente (0,12 s jusqu'à environ 24 s au rythme prévu par le hub, alors que le panneau dessine plusieurs fois plus vite), jusqu'à un rectangle par pixel de l'écran dans un petit rectangle. La passe grossière faisant partie de ce réglage et non s'y ajoutant, elle peut coûter en netteté au résultat final."
+        }
+      }
+    },
+    "clear_image": {
+      "name": "Effacer l'image",
+      "description": "Repeindre un rectangle avec la couleur d'arrière-plan de la page affichée. Uniquement une couleur unie : sur une page dont le fond est une image, le rectangle reste un bloc — changez plutôt de page.",
+      "fields": {
+        "device": {
+          "name": "Appareil",
+          "description": "Appareil NSPanel dont le rectangle est effacé. Si omis, s'applique à tous les appareils."
+        },
+        "x": {
+          "name": "X",
+          "description": "Bord gauche du rectangle, en pixels de l'écran."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Bord supérieur du rectangle, en pixels de l'écran."
+        },
+        "w": {
+          "name": "Largeur",
+          "description": "Largeur du rectangle, en pixels de l'écran."
+        },
+        "h": {
+          "name": "Hauteur",
+          "description": "Hauteur du rectangle, en pixels de l'écran."
+        }
+      }
+    },
+    "start_camera_stream": {
+      "name": "Start camera stream",
+      "description": "Keep a camera's picture on the panel: a snapshot is drawn into a rectangle and refreshed a few times a second, and only the part that changed is sent. Expect a soft, slow picture rather than video. The stream stops on a page change, when the display sleeps, when the panel installs a TFT, when the camera stops answering, and with Stop camera stream.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "The camera entity to draw."
+        },
+        "x": {
+          "name": "X",
+          "description": "Left edge of the rectangle, in display pixels."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Top edge of the rectangle, in display pixels."
+        },
+        "w": {
+          "name": "Width",
+          "description": "Width of the rectangle, in display pixels."
+        },
+        "h": {
+          "name": "Height",
+          "description": "Height of the rectangle, in display pixels."
+        },
+        "fps": {
+          "name": "Frames per second",
+          "description": "How often to try for a new frame. A frame the panel is still drawing is skipped, never queued, so a value higher than the panel can draw simply skips more."
+        },
+        "cell": {
+          "name": "Detail",
+          "description": "Size of one rectangle, in display pixels: smaller is sharper and slower. The stream coarsens it on its own when a frame would exceed the rectangle limit, so this is the starting point."
+        },
+        "band": {
+          "name": "Change threshold",
+          "description": "How far a colour has to move before its rectangle is repainted, per channel. The default hides a camera's sensor noise and a flickering light; lower it for a fine gradient, raise it on a noisy camera that repaints too much."
+        },
+        "max_runs": {
+          "name": "Rectangles per frame",
+          "description": "The most rectangles one frame may cost. A frame over it is drawn coarser instead of taking longer."
+        }
+      }
+    },
+    "stop_camera_stream": {
+      "name": "Stop camera stream",
+      "description": "Stop the camera stream on a panel. The last frame stays on the screen until something else paints over it or the page changes.",
+      "fields": {
+        "device": {
+          "name": "Device",
+          "description": "Target NSPanel device. If omitted, applies to all devices."
+        }
+      }
     }
   }
 }

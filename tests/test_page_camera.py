@@ -12,13 +12,16 @@ from pathlib import Path
 from support.page_app import Entity, PageApp
 
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
+from custom_components.nspanel_haui.haui.mapping.icons import ICO_ZOOM
 from custom_components.nspanel_haui.haui.page.camera import (
+    FULL_RECT,
     PICTURE_RECT,
     QUALITY_CHOICES,
     CameraPage,
     picture_rect,
     quality_profile,
 )
+from custom_components.nspanel_haui.haui.page.info import InfoPage
 from custom_components.nspanel_haui.haui.utils.image_program import Rect
 from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
 
@@ -34,6 +37,61 @@ def _show(*, portrait: bool = False, item: dict | None = None, **panel_cfg):
     page = CameraPage(app, {"page_id": 20})
     page.set_panel(panel)
     return app, page
+
+
+# the shortcut row
+
+
+def _with_items(*entity_ids, **panel_cfg):
+    """A camera panel whose button row lists ``entity_ids``."""
+    entities = {CAMERA: Entity("streaming", {"friendly_name": "Front Door"})}
+    for entity_id in entity_ids:
+        entities[entity_id] = Entity("on", {"friendly_name": entity_id})
+    app = PageApp(entities)
+    page = CameraPage(app, {"page_id": 20})
+    page.set_panel(
+        HAUIPanel(app, {"type": "camera", "item": {"item": CAMERA}, "items": list(entity_ids)})
+    )
+    return app, page
+
+
+def _visible(app, name):
+    """Whether the last ``vis`` command for ``name`` shows it."""
+    shown = [cmd for cmd in app.cmds if cmd.startswith(f"vis {name},")]
+    return bool(shown) and shown[-1] == f"vis {name},1"
+
+
+def test_the_button_row_shows_one_item_per_slot_and_hides_the_rest():
+    app, _page = _with_items("light.hall", "switch.fan")
+
+    assert _visible(app, "bEntity1") and _visible(app, "bEntity2")
+    for name in ("bEntity3", "bEntity4", "bEntity5", "bEntity6"):
+        assert not _visible(app, name), name
+
+
+def test_a_button_row_press_executes_its_item():
+    """The row's buttons are the panel's own shortcuts, not the camera's controls."""
+    app, page = _with_items("light.hall")
+    executed = []
+    page.execute_item = executed.append
+
+    page.callback_function_component("bEntity1", "item")
+
+    assert [item.get_item_id() for item in executed] == ["light.hall"]
+
+
+def test_the_row_offers_only_the_slots_the_page_has():
+    """Every page with the row offers all six slots; the media page has its star instead."""
+    for page_class in (CameraPage, InfoPage):
+        assert len(page_class.ENTITY_BAR) == 6, page_class.__name__
+
+
+def test_every_listed_slot_is_a_widget_of_the_page():
+    for page_class in (CameraPage, InfoPage):
+        for name in page_class.ENTITY_BAR:
+            assert getattr(page_class.COMPONENTS, name, None) is not None or (
+                getattr(page_class.ENTITY_COMPONENTS, name, None) is not None
+            ), f"{page_class.__name__}.{name}"
 
 
 # what the page hands to the stream
@@ -113,7 +171,7 @@ def test_a_refresh_neither_paints_the_picture_nor_starts_a_stream():
     page.refresh_panel()
 
     assert app.camera_paints == [], "a refresh draws no picture"
-    assert not [cmd for cmd in app.cmds if "tText" in cmd], (
+    assert not [cmd for cmd in app.cmds if "tView" in cmd], (
         "and does not put the placeholder back over the picture"
     )
     assert len(app.camera_streams) == 1, "the stream was started by the panel"
@@ -130,6 +188,118 @@ def test_the_picture_is_painted_once_even_across_many_renders():
     page.refresh_panel()
 
     assert app.camera_paints == []
+
+
+# the zoom button: the picture over the whole content
+
+
+def _zoom_press(page):
+    """Press the header's zoom button, the way a release reaches the page."""
+    page.callback_function_component("fnc_btn_right_sec", "zoom")
+
+
+def test_the_header_offers_a_zoom_button():
+    """The same loupe the QR page gives its big code, on the same slot."""
+    app, _page = _show()
+
+    assert f'bFncRSec.txt="{ICO_ZOOM}"' in app.cmds, "the zoom icon is on the button"
+    assert "vis bFncRSec,1" in app.cmds, "and the button is shown"
+
+
+def test_the_zoom_button_enlarges_the_picture_over_the_whole_content():
+    app, page = _show()
+
+    _zoom_press(page)
+
+    assert page.picture_rect == FULL_RECT["landscape"]
+    assert app.camera_streams[-1]["rect"] == FULL_RECT["landscape"], (
+        "the stream was asked for the enlarged rectangle"
+    )
+    assert page.suspends_auto_page() is True, "the enlarged picture does not time out"
+
+
+def test_an_enlarged_picture_hides_the_page_buttons_and_gives_them_back():
+    """A hidden widget takes no touch; a picture painted over one takes nothing."""
+    app, page = _with_items("light.hall")
+    app.cmds.clear()
+
+    _zoom_press(page)
+
+    assert not _visible(app, "bEntity1"), "the row is out of the picture's way"
+    assert page.picture_rect == FULL_RECT["landscape"]
+
+    app.cmds.clear()
+    _zoom_press(page)
+
+    assert _visible(app, "bEntity1"), "and comes back with the page"
+    assert page.picture_rect == PICTURE_RECT["landscape"], "the page is its old self"
+    assert page.suspends_auto_page() is False
+
+
+def test_starting_enlarged_needs_no_press():
+    app, page = _show(start_enlarged=True)
+
+    assert app.camera_streams[0]["rect"] == FULL_RECT["landscape"]
+    assert page.suspends_auto_page() is True
+
+
+def test_a_render_while_enlarged_leaves_the_button_row_out():
+    """A state change redraws the row: with the picture over it, it stays hidden."""
+    app, page = _with_items("light.hall")
+    _zoom_press(page)
+    app.cmds.clear()
+
+    page.refresh_panel()
+    page.update_entity_bar()  # what an item's state change calls
+
+    assert not [cmd for cmd in app.cmds if cmd == "vis bEntity1,1"]
+
+
+def test_toggling_clears_what_the_other_layout_left_behind():
+    """The old picture covers pixels the new one does not: they go back to the page."""
+    app, page = _show()
+    app.cmds.clear()
+
+    _zoom_press(page)
+
+    assert [cmd for cmd in app.cmds if cmd.startswith("fill 0,50,")], (
+        "the content area was painted in the page colour"
+    )
+
+
+def test_the_enlarged_area_is_the_content_below_the_header():
+    """Both models: the whole visible width, below the header, to the last row."""
+    # the landscape bezel hides x >= 450, so the content is 450 wide, not 480
+    for orientation, width, height in (
+        ("landscape", 450, 320),
+        ("portrait", 320, 480),
+    ):
+        full = FULL_RECT[orientation]
+        small = PICTURE_RECT[orientation]
+
+        assert (full.x, full.w) == (0, width), f"{orientation}: the visible width"
+        assert full.y == 50, f"{orientation}: the header stays reachable"
+        assert full.y + full.h == height, f"{orientation}: down to the last row"
+        assert (
+            full.x <= small.x
+            and full.y <= small.y
+            and small.x + small.w <= full.x + full.w
+            and small.y + small.h <= full.y + full.h
+        ), f"{orientation}: the normal picture area is part of the enlarged one"
+
+
+def test_each_press_toggles_the_picture_area():
+    """One stream per rectangle: the page never asks for the one it already has."""
+    app, page = _show(start_enlarged=True)
+
+    _zoom_press(page)  # shrinks it
+    _zoom_press(page)  # and back
+
+    assert [call["rect"] for call in app.camera_streams] == [
+        FULL_RECT["landscape"],
+        PICTURE_RECT["landscape"],
+        FULL_RECT["landscape"],
+    ]
 
 
 # title and placeholder
@@ -150,8 +320,8 @@ def test_header_keeps_the_panel_title_when_it_has_one():
 def test_placeholder_says_the_picture_is_not_there_yet():
     app, _page = _show()
 
-    assert "vis tText,1" in app.cmds
-    assert 'tText.txt="Waiting for the camera"' in app.cmds
+    assert "vis tView,1" in app.cmds
+    assert 'tView.txt="Waiting for the camera"' in app.cmds
 
 
 def test_a_render_with_a_frame_paints_the_picture_instead_of_the_placeholder():
@@ -164,8 +334,8 @@ def test_a_render_with_a_frame_paints_the_picture_instead_of_the_placeholder():
     page.set_panel(panel)
 
     assert app.camera_paints == [["fill 0,0,480,268,1024"]]
-    assert "vis tText,0" in app.cmds, "the placeholder is hidden under the picture"
-    assert 'tText.txt="Waiting for the camera"' not in app.cmds
+    assert "vis tView,0" in app.cmds, "the placeholder is hidden under the picture"
+    assert 'tView.txt="Waiting for the camera"' not in app.cmds
 
 
 def test_a_page_drawn_again_repaints_its_picture_whole():
@@ -184,14 +354,14 @@ def test_a_page_drawn_again_repaints_its_picture_whole():
     page.set_panel(page.panel)
 
     assert app.camera_paints == [["fill 0,0,480,268,1024"]]
-    assert "vis tText,1" not in app.cmds, "and never puts the placeholder back over it"
+    assert "vis tView,1" not in app.cmds, "and never puts the placeholder back over it"
 
 
 def test_page_without_a_camera_says_so_and_streams_nothing():
     app, _page = _show(item={})
 
     assert app.camera_streams == []
-    assert 'tText.txt="No camera selected"' in app.cmds
+    assert 'tView.txt="No camera selected"' in app.cmds
 
 
 def test_the_page_names_the_camera_a_card_reads():
@@ -220,7 +390,7 @@ def test_first_frame_takes_the_placeholder_away():
 
     page.hide_placeholder()
 
-    assert app.cmds == ["vis tText,0"]
+    assert app.cmds == ["vis tView,0"]
 
 
 # lifecycle
@@ -248,7 +418,7 @@ def test_the_picture_rectangle_is_the_text_area_both_hmis_compile():
         app.device.is_portrait = orientation == "portrait"
         layout = json.loads((LAYOUTS / f"layout_{orientation}.json").read_text(encoding="utf-8"))
         camera = next(p for p in layout["pages"].values() if p["name"] == "camera")
-        text = next(c["attrs"] for c in camera["components"] if c["name"] == "tText")
+        text = next(c["attrs"] for c in camera["components"] if c["name"] == "tView")
 
         assert page.picture_rect == Rect(text["x"], text["y"], text["w"], text["h"]), orientation
         assert PICTURE_RECT[orientation] == page.picture_rect

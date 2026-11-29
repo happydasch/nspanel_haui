@@ -24,7 +24,7 @@ from custom_components.nspanel_haui.haui.mapping.const import ESPEvent
 from custom_components.nspanel_haui.haui.mapping.icons import ICO_PASSWORD
 from custom_components.nspanel_haui.haui.mapping.panel import get_user_panel_type_descriptors
 from custom_components.nspanel_haui.haui.page.alarm import AlarmPage
-from custom_components.nspanel_haui.haui.page.camera import CameraPage, picture_rect
+from custom_components.nspanel_haui.haui.page.camera import FULL_RECT, CameraPage, picture_rect
 from custom_components.nspanel_haui.haui.page.clock import ClockPage
 from custom_components.nspanel_haui.haui.page.grid import GridPage
 from custom_components.nspanel_haui.haui.page.light import LightPage
@@ -1299,7 +1299,7 @@ def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
         commands = _commands(messages[page_index + 1 :])
         first = next(i for i, cmd in enumerate(commands) if cmd.startswith("fill "))
         assert commands[first].endswith(",63488")
-        assert "vis tText,0" in commands[:first], "the placeholder is hidden before the paint"
+        assert "vis tView,0" in commands[:first], "the placeholder is hidden before the paint"
         late: list[dict] = []
         env.loop.call_soon_threadsafe(lambda: host.attach("camera-late", late.append))
         _wait(lambda: commands[first] in _commands(late))
@@ -1440,6 +1440,22 @@ def test_a_card_picture_follows_the_panel_s_quality(env):
 
     assert coarse != fine
     assert len(coarse) < len(fine), "low is the coarser picture"
+
+
+def test_a_card_of_an_enlarged_panel_plans_the_whole_content(env):
+    """The card follows the panel's own area: **Start enlarged** is not a panel-only setting."""
+    item = "camera.haui_preview_front_door"
+    host = _card_host(env)
+    panel = {"type": "camera", "item": {"item": item}, "start_enlarged": True}
+
+    runs = _run(env, host._async_camera_frame(panel))
+
+    rect = picture_rect(False, True)
+    assert rect == FULL_RECT["landscape"]
+    assert runs == camera_stream.plan_still_frame(
+        sample_snapshot(item), rect, QUALITY[DEFAULT_QUALITY]
+    ), "the card shows the picture in the area the panel would draw it in"
+    assert runs[0].startswith(f"fill {rect.x},{rect.y},{rect.w},{rect.h},")
 
 
 def test_a_card_fetches_the_snapshot_of_a_camera_no_device_shows(env, monkeypatch):
@@ -1593,7 +1609,32 @@ def test_a_card_render_of_a_camera_page_carries_the_planned_picture(env):
         assert commands[start : start + len(expected)] == expected, (
             "the whole picture reaches the card, in the order it paints"
         )
-        assert "vis tText,0" in commands, "the placeholder is gone from under it"
+        assert "vis tView,0" in commands, "the placeholder is gone from under it"
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_an_enlarged_camera_card_hides_its_buttons_and_shows_the_whole_picture(env):
+    """The card is the panel's own render, so its layout follows the option too."""
+    item = "camera.haui_preview_front_door"
+    host = _open(env, _config(), lambda _message: None)
+    try:
+        panel = {
+            "type": "camera",
+            "key": "front",
+            "item": {"item": item},
+            "items": [{"item": "light.lamp"}],
+            "start_enlarged": True,
+        }
+        render = _run(env, host.async_render(panel))
+
+        expected = camera_stream.plan_still_frame(
+            sample_snapshot(item), FULL_RECT["landscape"], QUALITY[DEFAULT_QUALITY]
+        )
+        commands = render["commands"]
+        start = next(i for i, command in enumerate(commands) if command == expected[0])
+        assert commands[start : start + len(expected)] == expected
+        assert "vis bEntity1,1" not in commands, "the page's buttons stay out of the picture"
     finally:
         _run(env, host.async_stop())
 

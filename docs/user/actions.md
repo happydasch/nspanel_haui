@@ -131,7 +131,7 @@ Two actions do this:
 | `y` | yes | — | Top edge of the rectangle, in display pixels |
 | `w` | yes | — | Width of the rectangle, in display pixels |
 | `h` | yes | — | Height of the rectangle, in display pixels |
-| `progressive` | no | `true` | Draw a coarse version first, so the image appears at once and then sharpens |
+| `progressive` | no | `true` | Draw a coarse version first, so the image appears at once and then sharpens; it is drawn out of `quality`, so it can cost the finished picture detail |
 | `quality` | no | `300` | How many rectangles the whole draw may use, 60–12000; more is sharper and slower; a small rectangle reaches one rectangle per display pixel. |
 
 ```yaml
@@ -209,6 +209,18 @@ data:
   photograph needs one rectangle per pixel — 153 600 for a whole 480x320 page —
   so the cell size is whatever the budget allows, which is what a page background
   picture is for.
+- **`progressive` shows something at once, and pays for it out of `quality`.** A
+  coarse version is drawn first — the image is a colour wash of about 60 rectangles
+  while the rest of it crosses the link — and the finished picture is then drawn
+  over it, so nothing of the wash survives. Both passes come out of the one
+  `quality`, so the preview can cost the finished picture detail — a background
+  picture of ours lands on 9-pixel blocks at `quality: 300` instead of 8, and a
+  picture already near one block per display pixel loses more — while a small
+  picture at that resolution is drawn once rather than passed over with the same
+  blocks. A budget the preview leaves nothing to sharpen with is a single pass
+  instead. `progressive: false` draws the finest picture that budget buys and
+  nothing else. A media player's cover art and an info panel's picture are drawn
+  in two passes the same way.
 - **A long image arrives in bands.** The hub sends the rectangles in slices the
   panel can hold in memory and sends the next one as each finishes, so a big,
   detailed image starts drawing at once and fills in rather than waiting. A page

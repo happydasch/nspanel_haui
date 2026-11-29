@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import Any
 
 from custom_components.nspanel_haui.haui.mapping.color import Theme
-from custom_components.nspanel_haui.haui.version import MediaLayout
 
 
 class Entity:
@@ -41,6 +40,25 @@ class Blinker:
     def refresh(self) -> None:
         if self.callback is not None:
             self.callback()
+
+
+class Navigation:
+    """Records the panels a page opens, with the arguments it passed."""
+
+    def __init__(self) -> None:
+        #: The page on the display and the panel it shows; a command batch logs both.
+        self.page: Any = None
+        self.panel: Any = None
+        self.opened: list[tuple[Any, dict[str, Any]]] = []
+
+    def open_panel(self, panel_id: Any, **kwargs: Any) -> None:
+        self.opened.append((panel_id, kwargs))
+
+    def close_panel(self) -> None:
+        self.opened.append(("close", {}))
+
+    def go_back(self) -> None:
+        self.opened.append(("back", {}))
 
 
 class Controller:
@@ -84,10 +102,6 @@ class Device:
     def get_locale(self) -> str:
         return "en_US"
 
-    @property
-    def media_layout(self) -> MediaLayout | None:
-        return MediaLayout.from_tft(self.device_info.get("tft_version"))
-
 
 class DeviceConfig:
     """Two navigation panels, so a page gets its previous/next header buttons."""
@@ -114,7 +128,12 @@ class PageApp:
         self.listeners: list[tuple[str, str | None]] = []
         self.ticks: dict[str, list[Any]] = {}
         controller = controller or Controller()
-        self.controller: dict[str, Any] = {"esphome": controller, "notification": controller}
+        self.navigation = Navigation()
+        self.controller: dict[str, Any] = {
+            "esphome": controller,
+            "notification": controller,
+            "navigation": self.navigation,
+        }
         self.device = Device(device_settings)
         self.device.is_portrait = portrait
         self.device_config = DeviceConfig()

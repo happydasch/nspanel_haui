@@ -341,6 +341,47 @@ def test_progressive_off_returns_the_full_program_only():
     assert len(programs) == 1
 
 
+def test_a_budget_that_cannot_improve_on_the_coarse_pass_is_spent_on_one_pass():
+    """``progressive`` may not cost detail: a small ``quality`` still buys the finest grid.
+
+    The coarse pass is a preview and comes out of the same budget, so a low
+    ``quality`` can leave nothing to sharpen it with. The coarse pass is then not a
+    preview but the picture - a coarser one, drawn with fewer runs than the same
+    ``quality`` in a single pass (a measured photo at ``quality: 90`` came out
+    cell 18 with 40 of its 90 runs unspent, against cell 14 in one pass) - so the
+    budget is spent at once instead.
+    """
+    rect = Rect(0, 0, 120, 120)
+
+    programs, cell = image_plan(_photo(120), rect, budget=90, progressive=True)
+    (plain,), plain_cell = image_plan(_photo(120), rect, budget=90, progressive=False)
+
+    assert programs == [plain]
+    assert cell == plain_cell
+
+
+def test_a_single_pass_from_a_progressive_plan_is_the_plan_without_it():
+    """Whenever ``progressive`` sends one pass, that pass is the non-progressive plan.
+
+    Two ways to get here - the budget is at its floor, or the whole of it cannot
+    improve on the coarse grid - and either way a preview may not buy a coarser
+    picture with fewer runs than the same ``quality`` in one pass. Where both
+    passes fit, the coarse one costs a cell step (the documented price) and the
+    two together still stay inside the budget.
+    """
+    rect = Rect(0, 0, 120, 120)
+    photo = _photo(120)
+
+    for budget in (MIN_RUN_BUDGET, 90, 120, 300, RUN_BUDGET, MAX_RUN_BUDGET):
+        programs, cell = image_plan(photo, rect, budget=budget, progressive=True)
+        (plain,), plain_cell = image_plan(photo, rect, budget=budget, progressive=False)
+
+        assert sum(len(program) for program in programs) <= budget
+        if len(programs) == 1:
+            assert programs == [plain]
+            assert cell == plain_cell
+
+
 @pytest.mark.parametrize(
     "data,rect,budget",
     [

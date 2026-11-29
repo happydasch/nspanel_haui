@@ -7,6 +7,7 @@ import copy
 
 import pytest
 
+from custom_components.nspanel_haui.haui.controller.update import INSTALL_TIMEOUT_SECONDS
 from custom_components.nspanel_haui.hub import rollout as rollout_module
 from custom_components.nspanel_haui.hub.rollout import (
     ROLLOUTS_KEY,
@@ -28,6 +29,7 @@ def _snapshot(
     tft_installed="0.5.0",
     tft_state="idle",
     tft_error=None,
+    display_timeout=INSTALL_TIMEOUT_SECONDS,
 ):
     return {
         "device": "x",
@@ -38,6 +40,7 @@ def _snapshot(
             "available": tft,
             "state": tft_state,
             "last_error": tft_error,
+            "install_timeout_seconds": display_timeout,
         },
         "firmware": {
             "available": firmware,
@@ -120,11 +123,16 @@ class _Clock:
         await asyncio.sleep(0)
 
 
-def _rollout(apps):
+def _rollout(apps, poll_seconds=5.0):
     clock = _Clock()
     hass = _Hass(apps)
     rollout = UpdateRollout(
-        hass, ENTRY, sleep=clock.sleep, clock=clock, poll_seconds=5.0, settle_seconds=60.0
+        hass,
+        ENTRY,
+        sleep=clock.sleep,
+        clock=clock,
+        poll_seconds=poll_seconds,
+        settle_seconds=60.0,
     )
     return rollout, hass
 
@@ -190,6 +198,32 @@ def test_tft_only_device_installs_its_tft():
 
     assert [entry for entry in log if entry[1] in ("firmware", "tft")] == [("kitchen", "tft")]
     assert snapshot["devices"][0]["kind"] == "tft"
+    assert _states(snapshot) == {"kitchen": "done"}
+
+
+def test_a_slower_display_link_install_is_waited_for():
+    """The rollout honours the controller's own deadline, not a fixed 20 minutes.
+
+    An upload on a panel whose boot scan fell back to 115200 bps is allowed for
+    longer than ``INSTALL_TIMEOUT_SECONDS``, so the rollout must not stop it and
+    report a failure the hub does not see.
+    """
+    log = []
+    slow_link = INSTALL_TIMEOUT_SECONDS + 15 * 60
+    busy = [
+        _snapshot(tft=True, tft_state="installing", connected=False, display_timeout=slow_link)
+        for _ in range(25)
+    ]
+    steps = [*busy, _snapshot(tft_state="done", display_timeout=slow_link)]
+    apps = {
+        "kitchen": _Device(
+            log, "kitchen", _snapshot(tft=True, display_timeout=slow_link), tft_steps=steps
+        )
+    }
+    rollout, _ = _rollout(apps, poll_seconds=60.0)
+
+    snapshot = asyncio.run(_run(rollout, ["kitchen"]))
+
     assert _states(snapshot) == {"kitchen": "done"}
 
 

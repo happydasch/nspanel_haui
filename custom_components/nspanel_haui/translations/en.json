@@ -247,11 +247,11 @@
         },
         "progressive": {
           "name": "Progressive",
-          "description": "Draw a coarse version first, so the image appears almost at once and then sharpens."
+          "description": "Draw a coarse version first, so the image appears almost at once and then sharpens. It is drawn out of the same Quality figure, so it can cost the finished picture detail."
         },
         "quality": {
           "name": "Quality",
-          "description": "How many rectangles the whole draw may use, the coarse pass included; more is sharper and slower (0.12 s to about 24 s at the pace the hub plans for, while the panel streams a draw several times faster), down to one rectangle per display pixel in a small rectangle."
+          "description": "How many rectangles the whole draw may use, the coarse pass included; more is sharper and slower (0.12 s to about 24 s at the pace the hub plans for, while the panel streams a draw several times faster), down to one rectangle per display pixel in a small rectangle. Because the coarse pass is part of it rather than extra, it can cost the finished picture detail."
         }
       }
     },

@@ -14,7 +14,6 @@ from .mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING, SYS_PANEL_MAPPING
 from .schedule import ScheduleEntry, active_entry, next_boundary
 from .utils.item import default_service
 from .utils.value import number_state
-from .version import MediaLayout
 
 if TYPE_CHECKING:
     from ..hub.app import NSPanelHAUI
@@ -246,11 +245,6 @@ class HAUIDevice(HAUIBase):
     def display_model(self) -> str:
         """The configured display model (``eu`` or ``us``), lower-cased."""
         return str(self.get("display_model")).lower()
-
-    @property
-    def media_layout(self) -> MediaLayout | None:
-        """The media layout installed on the display, if reported."""
-        return MediaLayout.from_tft(self.device_info.get("tft_version"))
 
     @property
     def is_portrait(self) -> bool:

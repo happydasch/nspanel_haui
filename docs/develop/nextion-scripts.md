@@ -187,7 +187,6 @@ the only one set to *on press* rather than *on press and release*.
 |---|---|---|---|---|---|
 | grid | `pGrid` | press | `vis pGrid,0` | hides the editor-only design grid | — (`Preinitialize` does it too; this is the belt-and-braces copy) |
 | grid | `g1Overlay`…`g6Overlay` | press, release | `click g<N>Btn,1/0`, the same value into `g<N>Icon/Name/Power.bco` | the tile lights up under the finger | the hotspot's id is the tile's tap (`haui/page/grid.py`) |
-| media | `m1Overlay`, `m2Overlay` | press, release | `click m<N>Btn,1/0` into `m<N>Icon.bco` | the same feedback for the favorites and group shortcuts | `haui/page/media.py` |
 | settings | `hBrght`, `hBrghtDim` | press, release | `click tBrghtPct,0` / `click tBrghtDimPct,0` | asks the matching label to recompute itself | the hub repeats the same `click` after it writes a value (`haui/page/settings.py`) |
 | settings | `tBrghtPct`, `tBrghtDimPct` | release | `covx <slider>.val,<label>.txt,0,0` then `+="%"` | the percentage follows the thumb without a hub round trip | the hub writes the slider value and the label's colour, never its text |
 

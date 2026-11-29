@@ -247,11 +247,11 @@
         },
         "progressive": {
           "name": "Progressiv",
-          "description": "Zuerst eine grobe Fassung zeichnen, damit das Bild fast sofort erscheint und danach schärfer wird."
+          "description": "Zuerst eine grobe Fassung zeichnen, damit das Bild fast sofort erscheint und danach schärfer wird. Sie wird aus derselben Qualitätsangabe gezeichnet und kann das fertige Bild daher an Detail verlieren lassen."
         },
         "quality": {
           "name": "Qualität",
-          "description": "Anzahl der Rechtecke, die das gesamte Zeichnen nutzen darf, einschließlich der groben Fassung; mehr bedeutet schärfer und langsamer (0,12 s bis etwa 24 s in dem Tempo, mit dem der Hub rechnet, während das Panel ein Bild mehrere Male schneller zeichnet), in einem kleinen Rechteck bis zu einem Rechteck pro Display-Pixel."
+          "description": "Anzahl der Rechtecke, die das gesamte Zeichnen nutzen darf, einschließlich der groben Fassung; mehr bedeutet schärfer und langsamer (0,12 s bis etwa 24 s in dem Tempo, mit dem der Hub rechnet, während das Panel ein Bild mehrere Male schneller zeichnet), in einem kleinen Rechteck bis zu einem Rechteck pro Display-Pixel. Da die grobe Fassung Teil dieser Angabe und nicht zusätzlich ist, kann sie das fertige Bild an Detail verlieren lassen."
         }
       }
     },

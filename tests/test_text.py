@@ -48,6 +48,32 @@ def test_glyphless_characters_count_as_wide_as_the_line_is_high():
     assert text.text_width("€", 2) == 32
 
 
+def test_fit_line_cuts_where_the_box_overflows():
+    """A clipped value is not passed off as a whole one."""
+    box = text.TextBox(120, 30, 2, 200)
+    wide = "W" * 40
+
+    assert text.fit_line(["short"], 1, box) == "short"
+    cut = text.fit_line([wide], 1, box)
+    assert cut.endswith(".."), "the cut is marked"
+    assert text.text_width(cut, 1) <= box.width - 2 * box.border
+
+
+def test_fit_line_without_a_suffix_is_only_the_window():
+    """Scrolling text is cut to what the widget shows, with no ellipsis to scroll past."""
+    box = text.TextBox(120, 30, 2, 200)
+    window = text.fit_line(["W" * 40], 1, box, suffix="")
+
+    assert not window.endswith(".")
+    assert 0 < len(window) < 40
+    assert text.text_width(window, 1) <= box.width - 2 * box.border
+
+
+def test_fit_line_leaves_no_more_than_the_widget_stores():
+    box = text.TextBox(1000, 30, 2, 10)  # room for the line, room for 10 bytes only
+    assert text.fit_line(["W" * 40], 1, box, suffix="") == "W" * 10
+
+
 def test_fit_text_empty():
     assert text.fit_text("", 1, BOX) == []
     assert text.fit_text("   ", 1, BOX) == []

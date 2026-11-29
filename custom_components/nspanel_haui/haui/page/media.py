@@ -14,37 +14,45 @@ from ..features import MediaPlayerFeatures as F
 from ..mapping.const import PopupPanelKey
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import (
+    ICO_FAVORITE,
     ICO_NEXT,
     ICO_PAUSE,
     ICO_PLAY,
-    ICO_POWER,
     ICO_PREV,
-    ICO_REPEAT,
-    ICO_REPEAT_OFF,
-    ICO_REPEAT_ONE,
-    ICO_SELECT_GROUP,
-    ICO_SELECT_MEDIA,
-    ICO_SELECT_SOURCE,
-    ICO_SHUFFLE,
-    ICO_SHUFFLE_DISABLED,
-    ICO_STOP,
     ICO_VOLUME_DOWN,
     ICO_VOLUME_UP,
 )
 from ..utils.icon import get_icon
 from ..utils.image_program import Rect
-from ..utils.text import TextBox, fit_line, text_width
-from ..version import MediaLayout, firmware_supports_draw_runs
+from ..utils.text import TextBox, fit_line
+from ..version import firmware_supports_draw_runs
 
-_MEDIA_NAME_BOXES = {
-    "landscape": TextBox(90, 50, 2, 20),
-    "portrait": TextBox(234, 50, 2, 20),
+# The sleeve's rectangle: what the current HMIs compile for ``tIcon``. Cover programs
+# use absolute pixels, so these must match the installed TFT.
+ICON_RECT = {"landscape": Rect(12, 76, 170, 170), "portrait": Rect(76, 155, 166, 166)}
+
+# The two metadata widgets beside the sleeve (``tMTitle``, ``tMInterpret``) as the HMIs
+# compile them: their one-line area per display model, border kept clear on both sides,
+# and the 30 bytes each stores. A text wider than its widget scrolls, so this is only the
+# window it is shown through; ``tests/test_page_media.py`` checks it against both layouts.
+_METADATA_BOXES: dict[str, dict[str, TextBox]] = {
+    "landscape": {
+        "tMTitle": TextBox(248, 30, 2, 30),
+        "tMInterpret": TextBox(248, 24, 2, 30),
+    },
+    "portrait": {
+        "tMTitle": TextBox(296, 28, 2, 30),
+        "tMInterpret": TextBox(296, 22, 2, 30),
+    },
 }
+#: The font each metadata widget is compiled in.
+_METADATA_FONTS: dict[str, int] = {"tMTitle": 1, "tMInterpret": 0}
 
-# Cover programs use absolute pixels: these must match the installed tIcon,
-# not just the browser's latest HMI.
-ICON_RECT = {"landscape": Rect(12, 60, 250, 250), "portrait": Rect(35, 55, 250, 250)}
-_LEGACY_ICON_RECT = {"landscape": Rect(18, 56, 120, 120), "portrait": Rect(12, 58, 50, 50)}
+# What the favorites popup offers: a Sonos favorite's name selects a source, a media
+# favorite's content type and id go to ``play_media``. The markers are prefixes of the
+# selection values, so they must not be something a content id could start with.
+_SONOS_FAVORITE = "sonos_favorites:"
+_MEDIA_FAVORITE = "media_favorites:"
 
 
 class MediaPage(HAUIPage):
@@ -69,25 +77,15 @@ class MediaPage(HAUIPage):
                 kind="item",
                 domain="sensor",
                 description=_("Sensor entity containing Sonos favorites data."),
-                section=_("Media Player"),
-            ),
-            PageOption(
-                key="group_items",
-                kind="list_entities",
-                domain="media_player",
-                default=[],
-                label=_("Group media player entities"),
-                description=(
-                    "Additional media player entity IDs to group as a multi-room speaker set."
-                ),
-                section=_("Groups"),
+                section=_("Favorites"),
             ),
             PageOption(
                 key="media_favorites",
                 kind="list_items",
                 default=[],
                 label=_("Media favorites"),
-                description=_("Media content IDs shown in the media selector."),
+                # one literal on one line: the extractor matches the marker, not a join
+                description=_("Media content ids or player entity ids the star offers."),
                 section=_("Favorites"),
             ),
             PageOption(
@@ -95,7 +93,7 @@ class MediaPage(HAUIPage):
                 kind="bool",
                 default=False,
                 label=_("Sonos favorites in source list"),
-                description=("Iterpret favorites as sonos favorites."),
+                description=_("Offer the Sonos favorites in the source list instead."),
                 section=_("Favorites"),
             ),
         ],
@@ -103,9 +101,12 @@ class MediaPage(HAUIPage):
         icon="mdi:music",
     )
 
-    # The sleeve (TFT 1.1.4) rebuilt the page: shuffle, repeat, the power button and
-    # the shortcut name labels are gone, the favorites shortcut moved to the first
-    # pair, and the volume is one wide slider across the bottom.
+    # The page the current TFT compiles: a 170 px sleeve at the left under the header and
+    # the track rail beside it - title and artist across the rail's top, the progress bar
+    # under them, the transport trio below - over the volume slider between its -/+ pair.
+    # The cover art is painted straight into the sleeve's rectangle, and the sleeve itself
+    # is compiled in the card colour. The page carries no favorite widget of its own: the
+    # star is the header's second right button, and the page has no power button.
     COMPONENTS = ComponentRegistry(
         header=Component(2, "tHeader"),
         title=Component(3, "tTitle"),
@@ -121,52 +122,9 @@ class MediaPage(HAUIPage):
         btn_next=Component(13, "bNext"),
         h_volume=Component(14, "hVolume"),
         j_progress=Component(15, "jProgress"),
-        m1_btn=Component(16, "m1Btn"),
-        m1_icon=Component(17, "m1Icon"),
-        m1_overlay=Component(18, "m1Overlay"),
-        m2_btn=Component(19, "m2Btn"),
-        m2_icon=Component(20, "m2Icon"),
-        m2_overlay=Component(21, "m2Overlay"),
-    )
-
-    # The layout before the sleeve drives a TFT of its own, which still has the
-    # shuffle, repeat and power buttons, the −/+ pair, the shortcut name labels and
-    # the three shortcuts (source, group, media).
-    LEGACY_COMPONENTS = ComponentRegistry(
-        header=Component(2, "tHeader"),
-        title=Component(3, "tTitle"),
-        fnc_left_pri=Component(4, "bFncLPri"),
-        fnc_left_sec=Component(5, "bFncLSec"),
-        fnc_right_pri=Component(6, "bFncRPri"),
-        fnc_right_sec=Component(7, "bFncRSec"),
-        t_icon=Component(8, "tIcon"),
-        t_m_title=Component(9, "tMTitle"),
-        t_m_interpret=Component(10, "tMInterpret"),
-        btn_shuffle=Component(11, "bShuffle"),
-        btn_prev=Component(12, "bPrev"),
-        btn_play=Component(13, "bPlay"),
-        btn_next=Component(14, "bNext"),
-        btn_repeat=Component(15, "bRepeat"),
         btn_vol_down=Component(16, "bVolDown"),
         btn_vol_up=Component(17, "bVolUp"),
-        h_volume=Component(18, "hVolume"),
-        m1_btn=Component(19, "m1Btn"),
-        m1_icon=Component(20, "m1Icon"),
-        m1_name=Component(21, "m1Name"),
-        m1_overlay=Component(22, "m1Overlay"),
-        m2_btn=Component(23, "m2Btn"),
-        m2_icon=Component(24, "m2Icon"),
-        m2_name=Component(25, "m2Name"),
-        m2_overlay=Component(26, "m2Overlay"),
-        m3_btn=Component(27, "m3Btn"),
-        m3_icon=Component(28, "m3Icon"),
-        m3_name=Component(29, "m3Name"),
-        m3_overlay=Component(30, "m3Overlay"),
-        btn_power=Component(31, "bPower"),
-        j_progress=Component(32, "jProgress"),
     )
-
-    _REPEAT_ICONS = {"all": ICO_REPEAT, "one": ICO_REPEAT_ONE, "off": ICO_REPEAT_OFF}
 
     _SIMPLE_SERVICES = {
         "media_prev": "media_previous_track",
@@ -183,19 +141,27 @@ class MediaPage(HAUIPage):
 
     @staticmethod
     def _looks_like_entity_id(value: str) -> bool:
-        return value.startswith("media_player.") and "." in value
+        """Whether a favorite names a media player rather than a content id."""
+        return value.startswith("media_player.")
+
+    @staticmethod
+    def _favorite_list(value: Any) -> list[str]:
+        """The panel's media favorites, in the order the editor lists them."""
+        if not isinstance(value, list):
+            return []
+        return [str(entry).strip() for entry in value if str(entry).strip()]
 
     def prepare(self) -> None:
         self._title = ""
         self._media_item: HAUIItem | None = None
-        self._group_items: list[str] = []
         self._sonos_favorites: HAUIItem | None = None
         self._sonos_favorites_in_source = False
         self._media_favorites: list[str] = []
+        # whether the favorites the panel configures take the header's second right slot
+        self._header_favorites = False
         self._scrolling: dict[Component, str] = {}
-        self._layout: MediaLayout | None = None
         self._metadata: dict[Component, str] = {}
-        self._shortcuts: tuple[bool, bool, bool] | None = None
+        self._source_touch: bool | None = None
         self._handle_scrolling: str | None = None
         self._handle_progress: str | None = None
         # cover art: where it goes, the picture the page is showing in the icon's
@@ -208,40 +174,30 @@ class MediaPage(HAUIPage):
         self._cover_supported = False
 
     def start_panel(self, panel: HAUIPanel) -> None:
-        # debug: panel config for media/override troubleshooting
-        self.log(
-            f"MediaPage.start_panel: key={panel.get('key', None)!r} type={panel.get_type()!r} "
-            f"sonos_favorites={self.option(panel, 'sonos_favorites')!r} "
-            f"media_favorites={self.option(panel, 'media_favorites')!r} "
-            f"sonos_favorites_in_source={self.option(panel, 'sonos_favorites_in_source')!r} "
-            f"item_id={panel.get('item_id', None)!r} item={self.option(panel, 'item')!r}",
-            level="DEBUG",
-        )
-        # set function buttons
-        media_state_btn = {
-            "fnc_component": self.comp.fnc_right_sec,
-            "fnc_name": "media_state",
-            "fnc_args": {
-                "icon": ICO_STOP,
-                "color": self.get_color("header_accent"),
-                "visible": False,
-            },
-        }
-        self.set_function_buttons(
-            self.comp.fnc_left_pri,
-            self.comp.fnc_left_sec,
-            self.comp.fnc_right_pri,
-            media_state_btn,
-        )
-        self._layout = self.app.device.media_layout
-        # both layouts set the volume with the slider; only the legacy page adds −/+
-        self.bind_slider(self.comp.h_volume, self.process_volume)
+        self.bind_slider(self.COMPONENTS.h_volume, self.process_volume)
         self._sonos_favorites = self._item_from_ref(self.option(panel, "sonos_favorites"))
         # sonos favorites in source popup
         self._sonos_favorites_in_source = self.option(panel, "sonos_favorites_in_source")
-        # media favorites and group items — plain entity ID strings from config
-        self._media_favorites = self._entity_ids(self.option(panel, "media_favorites"))
-        self._group_items = self._entity_ids(self.option(panel, "group_items"))
+        self._media_favorites = self._favorite_list(self.option(panel, "media_favorites"))
+        # whether the panel has favorites decides what the header's second right button is
+        self._header_favorites = bool(self._favorite_selection())
+        # the page compiles no favorites widget, so the star is the header's second right
+        # button: a render offers it while the panel has a favorite to play, and the slot
+        # stays empty on a panel without one, because the media page has no power button
+        self.set_function_buttons(
+            self.COMPONENTS.fnc_left_pri,
+            self.COMPONENTS.fnc_left_sec,
+            self.COMPONENTS.fnc_right_pri,
+            {
+                "fnc_component": self.COMPONENTS.fnc_right_sec,
+                "fnc_name": "favorites",
+                "fnc_args": {
+                    "icon": ICO_FAVORITE,
+                    "color": self.get_color("header_accent"),
+                    "visible": False,
+                },
+            },
+        )
         # set item
         item = self._item_from_ref(panel.get("item_id", None) or self.option(panel, "item"))
         self.set_media_item(item)
@@ -266,14 +222,14 @@ class MediaPage(HAUIPage):
         # a cover still on its way belongs to a page that is gone
         self._cover_token = object()
         self._cover_draw = None
-        if self._handle_progress is not None:
-            self.app.cancel_timer(self._handle_progress)
-            self._handle_progress = None
-        if self._handle_scrolling is not None:
-            self.app.cancel_timer(self._handle_scrolling)
-            self._handle_scrolling = None
+        self._cancel_timers()
 
     # misc
+
+    def _cancel_timers(self) -> None:
+        """Stop the scrolling and the progress timer, whichever of them runs."""
+        self._cancel_timer("_handle_scrolling")
+        self._cancel_timer("_handle_progress")
 
     def _scrolling_text(self, _data: dict | None = None) -> None:
         with self.rec_cmd:
@@ -282,26 +238,22 @@ class MediaPage(HAUIPage):
                 self.set_component_text(component, self._metadata_window(component, rotated))
 
     def _metadata_window(self, component: Component, text: str) -> str:
-        """One readable line, never a string the narrow sleeve widget will wrap or reject."""
-        if not self._sleeve:
-            return text
-        font = 1 if component == self.comp.t_m_title else 0
-        width = (180 if self.app.device.is_portrait else 170) - 4  # two-pixel inset
-        used = size = 0
-        for i, char in enumerate(text):
-            used += text_width(char, font)
-            size += len(char.encode("utf-8"))
-            if used > width or size > 30:  # both HMI metadata widgets store 30 bytes
-                return text[:i]
-        return text
+        """What the narrow metadata widget shows of ``text``: one line, cut where it stops.
 
-    def _set_metadata(self, component: Component, text: str, legacy_limit: int) -> None:
+        A text wider than its widget scrolls (``_set_metadata``), so the cut needs no
+        ellipsis - it is only the window the text is seen through.
+        """
+        orientation = "portrait" if self.app.device.is_portrait else "landscape"
+        box = _METADATA_BOXES[orientation][component.name]
+        return fit_line([text], _METADATA_FONTS[component.name], box, suffix="")
+
+    def _set_metadata(self, component: Component, text: str) -> None:
         # Progress/volume changes must not restart a scrolling title mid-line.
         if self._metadata.get(component) == text:
             return
         self._metadata[component] = text
         window = self._metadata_window(component, text)
-        scrolling = window != text if self._sleeve else len(text) > legacy_limit
+        scrolling = window != text
         if scrolling:
             self._scrolling[component] = f"{text} {get_icon('minus')} "
         else:
@@ -311,28 +263,9 @@ class MediaPage(HAUIPage):
     # cover art
 
     @property
-    def _sleeve(self) -> bool:
-        return self._layout is MediaLayout.SLEEVE
-
-    @property
-    def comp(self) -> ComponentRegistry:
-        """The page's widgets on the display that is running.
-
-        A widget id is what a touch event carries, so the sleeve's page, which
-        renumbered the widgets after the header, must not be driven with the
-        pre-sleeve ids.
-        """
-        return self.COMPONENTS if self._sleeve else self.LEGACY_COMPONENTS
-
-    @property
-    def icon_rect(self) -> Rect | None:
+    def icon_rect(self) -> Rect:
         """The rectangle of the icon widget on this device's display."""
-        if self._layout is None:
-            return None
-        if self._layout is MediaLayout.SMALL_ICON and not self.app.device.is_portrait:
-            return Rect(12, 68, 50, 50)
-        rects = ICON_RECT if self._sleeve else _LEGACY_ICON_RECT
-        return rects["portrait" if self.app.device.is_portrait else "landscape"]
+        return ICON_RECT["portrait" if self.app.device.is_portrait else "landscape"]
 
     def _apply_cover(self, url: str) -> None:
         """Show the player's cover art in the icon's place, or keep the icon.
@@ -347,13 +280,12 @@ class MediaPage(HAUIPage):
             return
         self._cover_url = url
         self._cover_token = object()
-        rect = self.icon_rect
-        if not url or not self._cover_supported or rect is None:
+        if not url or not self._cover_supported:
             # the icon stands in - the render this runs in puts it back, and the
             # firmware's own log line was said once when the panel started
             self._cover_shown = False
             return
-        self.app.request_picture(url, rect, partial(self._cover_ready, self._cover_token))
+        self.app.request_picture(url, self.icon_rect, partial(self._cover_ready, self._cover_token))
 
     def _cover_ready(
         self, token: object, runs: list[str] | None, error: BaseException | None
@@ -368,7 +300,9 @@ class MediaPage(HAUIPage):
                 f" ({error or 'no picture in it'}); the icon stays",
                 level="WARNING",
             )
-            self._paint_icon()
+            # the picture this track wanted is not coming: the one still up is the
+            # previous track's, so it is replaced rather than left looking current
+            self._paint_icon(replace_cover=True)
             return
         self._cover_shown = True
         self._cover_draw = token
@@ -385,16 +319,39 @@ class MediaPage(HAUIPage):
             # a widget command to a display that may already have switched pages.
             self._cover_shown = False
         elif not self._cover_shown:
-            self.send_cmd(f"ref {self.comp.t_icon.name}")
+            self.send_cmd(f"ref {self.COMPONENTS.t_icon.name}")
 
-    def _paint_icon(self) -> None:
-        """Put the player's icon back where a cover is not shown."""
-        self._cover_shown = False
-        if self._media_item is None:
+    def _paint_sleeve(self) -> None:
+        """Give the sleeve the theme's card colour, whether or not a cover is drawn in it.
+
+        The HMI compiles ``tIcon`` in a fixed card colour, so the sleeve is a rectangle
+        before the page is rendered; painting its background in the theme's own card
+        colour is what makes it follow a light or coloured theme the way the rest of the
+        page does. A widget write repaints that whole rectangle, so this only runs where
+        no cover is on the display (see ``_paint_icon``).
+        """
+        if self._cover_shown:
             return
+        self.set_component_back_color(
+            self.COMPONENTS.t_icon, self.get_color("component_background")
+        )
+
+    def _paint_icon(self, *, replace_cover: bool = False) -> None:
+        """Put the player's icon back where a cover is not shown.
+
+        A widget write repaints the widget's whole rectangle, so writing ``tIcon``
+        erases a cover that is drawn in it. The icon therefore only goes in where
+        there is no picture - or where ``replace_cover`` says the picture that is
+        up is not the one this page wants any more.
+        """
+        if self._cover_shown and not replace_cover:
+            return
+        self._cover_shown = False
         with self.rec_cmd:
-            self.set_component_text(self.comp.t_icon, self._media_item.get_icon())
-            self.set_component_text_color(self.comp.t_icon, self._media_item.get_color())
+            self._paint_sleeve()
+            if self._media_item is not None:
+                self.set_component_text(self.COMPONENTS.t_icon, self._media_item.get_icon())
+                self.set_component_text_color(self.COMPONENTS.t_icon, self._media_item.get_color())
 
     def set_media_item(self, item: HAUIItem | None) -> None:
         self._media_item = item
@@ -403,94 +360,46 @@ class MediaPage(HAUIPage):
         # One listener for all attributes: metadata changes arrive with an
         # unchanged state, so per-attribute listeners miss song changes.
         self.add_item_listener(item.get_item_id(), self.callback_media_entity, attribute="all")
-        # media icon
-        if self._sleeve or item.supports(F.SELECT_SOURCE):
-            self.on_release(self.comp.t_icon, self.callback_select_source)
-        # play button; the sleeve has no −/+ pair, its slider drags the volume
+        # the cover is the page's source touch
+        self.on_release(self.COMPONENTS.t_icon, self.callback_select_source)
         self._register_feature_buttons(
             item,
-            ((self.comp.btn_play, "media_play", ICO_PLAY, F.PAUSE | F.PLAY),),
+            ((self.COMPONENTS.btn_play, "media_play", ICO_PLAY, F.PAUSE | F.PLAY),),
         )
-        if not self._sleeve:
-            self._register_feature_buttons(
-                item,
-                (
-                    (self.comp.btn_vol_down, "volume_down", ICO_VOLUME_DOWN, F.VOLUME_SET),
-                    (self.comp.btn_vol_up, "volume_up", ICO_VOLUME_UP, F.VOLUME_SET),
-                ),
-            )
-        self.set_function_component(
-            self.comp.h_volume,
-            self.comp.h_volume.name,
-            "set_volume",
-            visible=item.supports(F.VOLUME_SET),
-        )
-        # track, shuffle and repeat buttons
         self._register_feature_buttons(
             item,
             (
-                (self.comp.btn_prev, "media_prev", ICO_PREV, F.PREVIOUS_TRACK),
-                (self.comp.btn_next, "media_next", ICO_NEXT, F.NEXT_TRACK),
+                (self.COMPONENTS.btn_vol_down, "volume_down", ICO_VOLUME_DOWN, F.VOLUME_SET),
+                (self.COMPONENTS.btn_vol_up, "volume_up", ICO_VOLUME_UP, F.VOLUME_SET),
             ),
         )
-        if not self._sleeve:
-            self._register_feature_buttons(
-                item,
-                (
-                    (
-                        self.LEGACY_COMPONENTS.btn_shuffle,
-                        "media_shuffle",
-                        ICO_SHUFFLE_DISABLED,
-                        F.SHUFFLE_SET,
-                    ),
-                    (
-                        self.LEGACY_COMPONENTS.btn_repeat,
-                        "media_repeat",
-                        ICO_REPEAT_OFF,
-                        F.REPEAT_SET,
-                    ),
-                ),
-            )
+        self.set_function_component(
+            self.COMPONENTS.h_volume,
+            self.COMPONENTS.h_volume.name,
+            "set_volume",
+            visible=item.supports(F.VOLUME_SET),
+        )
+        self._register_feature_buttons(
+            item,
+            (
+                (self.COMPONENTS.btn_prev, "media_prev", ICO_PREV, F.PREVIOUS_TRACK),
+                (self.COMPONENTS.btn_next, "media_next", ICO_NEXT, F.NEXT_TRACK),
+            ),
+        )
         # visibility is set by the progress timer while playing
         self.set_function_component(
-            self.comp.j_progress,
-            self.comp.j_progress.name,
+            self.COMPONENTS.j_progress,
+            self.COMPONENTS.j_progress.name,
             "progress",
             color=self.get_color("text_inactive"),
             back_color=self.get_color("component_background"),
             value=0,
         )
-        if self._sleeve:
-            # Join/unjoin targets are the other speakers, not the player being controlled.
-            self._group_items = [e for e in self._group_items if e != item.get_item_id()]
-            self.on_release(self.comp.m1_overlay, self.callback_select_media)
-            self.on_release(self.comp.m2_overlay, self.callback_select_group)
-            if self._sonos_favorites and self._sonos_favorites.has_item_id():
-                self.add_item_listener(
-                    self._sonos_favorites.get_item_id(), self.callback_media_entity, attribute="all"
-                )
-            return
-        # source button
-        source_list = item.get_item_attr("source_list", [])
-        source = bool(
-            item.supports(F.SELECT_SOURCE)
-            and len(source_list) > 0
-            or (self._sonos_favorites is not None and self._sonos_favorites_in_source is True)
-        )
-        self.set_media_button(1, ICO_SELECT_SOURCE, self.translate("Source"), source)
-        self.on_release(self.LEGACY_COMPONENTS.m1_overlay, self.callback_select_source)
-        # group button
-        group = bool(item.supports(F.GROUPING) and (self._get_group_members() or self._group_items))
-        self.set_media_button(2, ICO_SELECT_GROUP, self.translate("Group"), group)
-        self.on_release(self.comp.m2_overlay, self.callback_select_group)
-        # media button
-        media = False
-        if len(self._media_favorites) > 0 or (
-            self._sonos_favorites is not None and self._sonos_favorites_in_source is False
-        ):
-            media = True
-        self.set_media_button(3, ICO_SELECT_MEDIA, self.translate("Media"), media)
-        self.on_release(self.comp.m3_overlay, self.callback_select_media)
+        if self._sonos_favorites and self._sonos_favorites.has_item_id():
+            # the source popup lists its favorites, so the page follows them
+            self.add_item_listener(
+                self._sonos_favorites.get_item_id(), self.callback_media_entity, attribute="all"
+            )
 
     def _register_feature_buttons(self, item: HAUIItem, buttons: tuple) -> None:
         """Registers (component, fnc_name, icon, feature flags) buttons, visible when supported."""
@@ -505,62 +414,61 @@ class MediaPage(HAUIPage):
                 visible=item.supports(flags),
             )
 
-    def _get_group_members(self) -> list[str]:
-        """The player's current group members (``None`` means not grouped)."""
-        if not self.item_is_available(self._media_item):
-            return []
-        members = self._media_item.get_item_attr("group_members") or []
-        if self._sleeve:
-            return [e for e in members if e != self._media_item.get_item_id()]
-        return members
-
-    def set_media_button(self, idx: int, icon: str, name: str, visible: bool = True) -> None:
-        m_btn = getattr(self.LEGACY_COMPONENTS, f"m{idx}_btn")
-        m_ico = getattr(self.LEGACY_COMPONENTS, f"m{idx}_icon")
-        m_name = getattr(self.LEGACY_COMPONENTS, f"m{idx}_name")
-        m_ovl = getattr(self.LEGACY_COMPONENTS, f"m{idx}_overlay")
-        for x in [m_btn, m_ico, m_name, m_ovl]:
-            if visible:
-                self.show_component(x)
-        self.set_component_text(m_ico, icon)
-        orientation = "portrait" if self.app.device.is_portrait else "landscape"
-        self.set_component_text(m_name, fit_line([name], 1, _MEDIA_NAME_BOXES[orientation]))
-
-    def _update_shortcuts(self) -> None:
+    def _update_source_touch(self) -> None:
+        """Offer the source popup on the cover only while the player has sources."""
         item = self._media_item
-        source = group = favorite = False
+        source = False
         if self.item_is_available(item):
             sonos = self._sonos_favorites and self._sonos_favorites.get_item_attr("items")
             source = bool(
                 (item.supports(F.SELECT_SOURCE) and item.get_item_attr("source_list"))
                 or (sonos and self._sonos_favorites_in_source)
             )
-            group = bool(
-                item.supports(F.GROUPING) and (self._group_items or self._get_group_members())
-            )
-            favorite = bool(
-                self._media_favorites or (sonos and not self._sonos_favorites_in_source)
-            )
-        if self._shortcuts == (source, group, favorite):
+        if self._source_touch == source:
             return
-        self._shortcuts = (source, group, favorite)
-        self.set_component_touch(self.comp.t_icon, source)
-        for icon, overlay, glyph, visible in (
-            (self.comp.m1_icon, self.comp.m1_overlay, get_icon("mdi:star"), favorite),
-            (
-                self.comp.m2_icon,
-                self.comp.m2_overlay,
-                get_icon("mdi:speaker-multiple"),
-                group,
-            ),
-        ):
-            if visible:
-                self.set_component_text(icon, glyph)
-                self.show_component(icon)
-                self.show_component(overlay)
-            else:
-                self.hide_component(icon)
-                self.hide_component(overlay)
+        self._source_touch = source
+        self.set_component_touch(self.COMPONENTS.t_icon, source)
+
+    def _favorite_selection(self) -> list[dict[str, str]]:
+        """What the favorites button offers: the Sonos favorites and the media favorites.
+
+        A media favorite is a content id (played as music, its last path segment as its
+        name) or a media player's entity id, whose current ``media_content_id`` and
+        ``media_content_type`` are what the player can start.
+        """
+        selection: list[dict[str, str]] = []
+        # the Sonos favorites are either favorites or part of the source list
+        if self._sonos_favorites is not None and not self._sonos_favorites_in_source:
+            items = self._sonos_favorites.get_item_attr("items", {}) or {}
+            for name in items.values():
+                selection.append({"value": f"{_SONOS_FAVORITE}{name}", "name": name})
+        for favorite in self._media_favorites:
+            content_id = favorite
+            content_type = "music"
+            name = favorite.rsplit("/", maxsplit=1)[-1]
+            if self._looks_like_entity_id(favorite):
+                entity = HAUIEntity(self.app, favorite)
+                content_id = entity.get_entity_attr("media_content_id", "") or ""
+                content_type = entity.get_entity_attr("media_content_type", "") or "music"
+                name = entity.get_entity_attr("friendly_name", "") or favorite
+            if not content_id:
+                self.log(
+                    f"media favorites: {favorite} has nothing to play "
+                    "(no media_content_id); it is left out",
+                    level="WARNING",
+                )
+                continue
+            selection.append(
+                {"value": f"{_MEDIA_FAVORITE}{content_type}:{content_id}", "name": name}
+            )
+        return selection
+
+    def update_favorites(self) -> None:
+        """Offer the favorites star in the header while there is a favorite to play."""
+        if not self._header_favorites:
+            return
+        visible = self.item_is_available(self._media_item) and bool(self._favorite_selection())
+        self.update_function_component(self.FNC_BTN_R_SEC, visible=visible)
 
     def update_media_title(self) -> None:
         title = self._title
@@ -577,45 +485,27 @@ class MediaPage(HAUIPage):
         if not self.item_is_available(self._media_item):
             has_entity = self._media_item is not None and self._media_item.has_item_id()
             message = self.translate("Unavailable") if has_entity else ""
-            # the icon repaint below clears whatever cover was in its place
-            self._cover_url = ""
-            self._cover_shown = False
+            # an answer for the player that just went away is stale either way
             self._cover_token = object()
-            self.set_component_text(self.comp.t_icon, "")
+            if not self._cover_shown:
+                # nothing is drawn in the sleeve: the icon is what stands there,
+                # and an empty one says the player has nothing to show - over the
+                # sleeve's own rectangle
+                self._cover_url = ""
+                self._paint_sleeve()
+                self.set_component_text(self.COMPONENTS.t_icon, "")
             self._scrolling.clear()
             self._metadata.clear()
-            if self._handle_scrolling is not None:
-                self.app.cancel_timer(self._handle_scrolling)
-                self._handle_scrolling = None
-            if self._handle_progress is not None:
-                self.app.cancel_timer(self._handle_progress)
-                self._handle_progress = None
-            self.set_component_text(self.comp.t_m_title, message)
-            self.set_component_text(self.comp.t_m_interpret, "")
-            if not has_entity and not self._sleeve:
-                for component in (
-                    self.LEGACY_COMPONENTS.m1_btn,
-                    self.LEGACY_COMPONENTS.m1_icon,
-                    self.LEGACY_COMPONENTS.m1_name,
-                    self.LEGACY_COMPONENTS.m1_overlay,
-                    self.LEGACY_COMPONENTS.m2_btn,
-                    self.LEGACY_COMPONENTS.m2_icon,
-                    self.LEGACY_COMPONENTS.m2_name,
-                    self.LEGACY_COMPONENTS.m2_overlay,
-                    self.LEGACY_COMPONENTS.m3_btn,
-                    self.LEGACY_COMPONENTS.m3_icon,
-                    self.LEGACY_COMPONENTS.m3_name,
-                    self.LEGACY_COMPONENTS.m3_overlay,
-                ):
-                    self.hide_component(component)
+            self._cancel_timers()
+            self.set_component_text(self.COMPONENTS.t_m_title, message)
+            self.set_component_text(self.COMPONENTS.t_m_interpret, "")
         else:
             self.update_media_info()
-        if self._sleeve:
-            self._update_shortcuts()
+        self._update_source_touch()
         self.update_media_controls()
+        self.update_favorites()
         self.update_volume()
         self.update_progress()
-        self.update_power_button()
 
     def update_media_info(self) -> None:
         if not self.item_is_available(self._media_item):
@@ -633,13 +523,12 @@ class MediaPage(HAUIPage):
                     media_interpret = media_channel
                 else:
                     media_interpret = self.translate("Unknown Interpret")
-        # the player's cover art takes the icon's place; while it is up, repainting
-        # the icon would paint over it, so the icon is only set when it is missing
+        # the player's cover art takes the icon's place; the icon only goes back
+        # where no picture is on the display, which ``_paint_icon`` decides
         self._apply_cover(str(item.get_item_attr("entity_picture", "") or ""))
-        if not self._cover_shown:
-            self._paint_icon()
-        self._set_metadata(self.comp.t_m_title, media_title, 20)
-        self._set_metadata(self.comp.t_m_interpret, media_interpret, 30)
+        self._paint_icon()
+        self._set_metadata(self.COMPONENTS.t_m_title, media_title)
+        self._set_metadata(self.COMPONENTS.t_m_interpret, media_interpret)
         if self._scrolling and self._handle_scrolling is None:
             self._handle_scrolling = self.app.run_every(
                 self._scrolling_text, 0, self.SCROLLING_INTERVAL
@@ -650,19 +539,14 @@ class MediaPage(HAUIPage):
     def update_media_controls(self) -> None:
         if not self.item_is_available(self._media_item):
             hidden = [
-                self.comp.btn_prev,
-                self.comp.btn_play,
-                self.comp.btn_next,
-                self.comp.h_volume,
-                self.comp.j_progress,
+                self.COMPONENTS.btn_prev,
+                self.COMPONENTS.btn_play,
+                self.COMPONENTS.btn_next,
+                self.COMPONENTS.h_volume,
+                self.COMPONENTS.j_progress,
+                self.COMPONENTS.btn_vol_down,
+                self.COMPONENTS.btn_vol_up,
             ]
-            if not self._sleeve:
-                hidden += [
-                    self.comp.btn_vol_down,
-                    self.comp.btn_vol_up,
-                    self.LEGACY_COMPONENTS.btn_shuffle,
-                    self.LEGACY_COMPONENTS.btn_repeat,
-                ]
             for component in hidden:
                 self.hide_component(component)
             return
@@ -670,39 +554,18 @@ class MediaPage(HAUIPage):
         state = item.get_item_state()
         # enable by supported_features: queue info is Sonos-only
         colors = self.button_color_args(True)
-        if not self._sleeve:
-            # shuffle
-            shuffle = item.get_item_attr("shuffle")
-            shuffle_icon = None
-            if shuffle is False:
-                shuffle_icon = ICO_SHUFFLE_DISABLED
-            elif shuffle is True:
-                shuffle_icon = ICO_SHUFFLE
-            self.update_supported_component(
-                self.LEGACY_COMPONENTS.btn_shuffle.name,
-                item.supports(F.SHUFFLE_SET),
-                icon=shuffle_icon,
-                **colors,
-            )
-            # repeat
-            self.update_supported_component(
-                self.LEGACY_COMPONENTS.btn_repeat.name,
-                item.supports(F.REPEAT_SET),
-                icon=self._REPEAT_ICONS.get(item.get_item_attr("repeat")),
-                **colors,
-            )
         play_icon = ICO_PAUSE if state == "playing" else ICO_PLAY
         self.update_supported_component(
-            self.comp.btn_play.name,
+            self.COMPONENTS.btn_play.name,
             item.supports(F.PLAY | F.PAUSE),
             icon=play_icon,
         )
         # prev, next
         self.update_supported_component(
-            self.comp.btn_prev.name, item.supports(F.PREVIOUS_TRACK), **colors
+            self.COMPONENTS.btn_prev.name, item.supports(F.PREVIOUS_TRACK), **colors
         )
         self.update_supported_component(
-            self.comp.btn_next.name, item.supports(F.NEXT_TRACK), **colors
+            self.COMPONENTS.btn_next.name, item.supports(F.NEXT_TRACK), **colors
         )
 
     def update_volume(self) -> None:
@@ -711,14 +574,13 @@ class MediaPage(HAUIPage):
         item = self._media_item
         volume = int((item.get_item_attr("volume_level") or 0) * 100)
         volume_visible = item.supports(F.VOLUME_SET)
-        self.set_slider_color(self.comp.h_volume)
+        self.set_slider_color(self.COMPONENTS.h_volume)
         self.update_function_component(
-            self.comp.h_volume.name, value=volume, visible=volume_visible
+            self.COMPONENTS.h_volume.name, value=volume, visible=volume_visible
         )
-        if not self._sleeve:
-            # the −/+ pair steps what the slider drags
-            self.update_function_component(self.comp.btn_vol_down.name, visible=volume_visible)
-            self.update_function_component(self.comp.btn_vol_up.name, visible=volume_visible)
+        # the −/+ pair steps what the slider drags
+        self.update_function_component(self.COMPONENTS.btn_vol_down.name, visible=volume_visible)
+        self.update_function_component(self.COMPONENTS.btn_vol_up.name, visible=volume_visible)
 
     def update_progress(self, _data: dict | None = None) -> None:
         if not self.item_is_available(self._media_item):
@@ -727,46 +589,25 @@ class MediaPage(HAUIPage):
         state = item.get_item_state()
         media_duration = item.get_item_attr("media_duration", 0)
         media_position = item.get_item_attr("media_position", 0)
-        media_position_updated_at = item.get_item_attr("media_position_updated_at", "")
-        if isinstance(media_position_updated_at, datetime.datetime):
-            media_position_updated_at = media_position_updated_at.timestamp()
-            now = datetime.datetime.now().timestamp()
-            media_position += now - media_position_updated_at
-        elif media_position_updated_at:
-            media_position_updated_at = datetime.datetime.fromisoformat(
-                media_position_updated_at
-            ).timestamp()
-            now = datetime.datetime.now().timestamp()
-            media_position += now - media_position_updated_at
+        # the position is where it was when the player published it: a stream that
+        # does not tick it (Sonos) is followed from that stamp instead
+        published = item.get_item_attr("media_position_updated_at", "")
+        if isinstance(published, str) and published:
+            published = datetime.datetime.fromisoformat(published)
+        if isinstance(published, datetime.datetime):
+            media_position += datetime.datetime.now().timestamp() - published.timestamp()
         if media_duration > 0 and media_position > 0 and state == "playing":
             progress = int(media_position / (media_duration / 100))
-            self.update_function_component(self.comp.j_progress.name, visible=True, value=progress)
+            self.update_function_component(
+                self.COMPONENTS.j_progress.name, visible=True, value=progress
+            )
         else:
-            self.update_function_component(self.comp.j_progress.name, visible=False)
+            self.update_function_component(self.COMPONENTS.j_progress.name, visible=False)
         # start the progress timer lazily, only while a media panel is active
         if self.is_started() and self._handle_progress is None:
             self._handle_progress = self.app.run_every(
                 self.update_progress, 0, self.PROGRESS_INTERVAL
             )
-
-    def update_power_button(self) -> None:
-        if not self.item_is_available(self._media_item):
-            if not self._sleeve:  # the sleeve TFT has no body power button
-                self.hide_component(self.LEGACY_COMPONENTS.btn_power)
-            self.update_function_component(self.FNC_BTN_R_SEC, visible=False)
-            return
-        item = self._media_item
-        assert item is not None
-        state = item.get_item_state()
-        # power switch supported
-        if item.supports(F.TURN_ON):
-            icon = ICO_POWER
-            self.update_function_component(self.FNC_BTN_R_SEC, visible=True, icon=icon)
-        elif state == "playing":
-            icon = ICO_STOP
-            self.update_function_component(self.FNC_BTN_R_SEC, visible=True, icon=icon)
-        else:
-            self.update_function_component(self.FNC_BTN_R_SEC, visible=False)
 
     # callback
 
@@ -780,26 +621,25 @@ class MediaPage(HAUIPage):
         if not self.item_is_available(self._media_item):
             return
         item = self._media_item
-        state = item.get_item_state()
-        if fnc_name == "media_state":
-            if state == "playing":
-                item.call_item_service("media_stop")
-            else:
-                item.call_item_service("toggle")
-        elif fnc_name == "media_shuffle":
-            suffle = not item.get_item_attr("shuffle", False)
-            item.call_item_service("shuffle_set", shuffle=suffle)
-        elif fnc_name == "media_repeat":
-            repeat = item.get_item_attr("repeat")
-            if repeat == "off":
-                repeat = "all"
-            elif repeat == "all":
-                repeat = "one"
-            else:
-                repeat = "off"
-            item.call_item_service("repeat_set", repeat=repeat)
+        if fnc_name == "favorites":
+            self.callback_select_favorites()
         elif fnc_name in self._SIMPLE_SERVICES:
             item.call_item_service(self._SIMPLE_SERVICES[fnc_name])
+
+    def callback_select_favorites(self) -> None:
+        """Offer the panel's favorites: the source list's are picked on the cover."""
+        selection = self._favorite_selection()
+        if not selection:
+            self.log("Skipping favorites popup, no favorites configured")
+            return
+        self.app.controller["navigation"].open_panel(
+            PopupPanelKey.POPUP_SELECT,
+            title=self.translate("Favorites"),
+            items=selection,
+            select_mode="default",
+            selection_callback_fnc=self.callback_media,
+            close_on_select=True,
+        )
 
     def callback_select_source(self, event: HAUIEvent, component: Component) -> None:
         if not self.item_is_available(self._media_item):
@@ -808,9 +648,6 @@ class MediaPage(HAUIPage):
         source_list = self._media_item.get_item_attr("source_list", [])
         source = self._media_item.get_item_attr("source", "")
         selection = []
-        # add source list
-        if self._sleeve and not self._media_item.supports(F.SELECT_SOURCE):
-            source_list = []
         for name in source_list or []:
             selection.append({"value": name, "name": name})
         # add sonos favorites
@@ -832,90 +669,6 @@ class MediaPage(HAUIPage):
         else:
             self.log("Skipping popup, no source items found")
 
-    def callback_select_media(self, event: HAUIEvent, component: Component) -> None:
-        if not self.item_is_available(self._media_item):
-            return
-        navigation = self.app.controller["navigation"]
-        selection = []
-        # add sonos favorites
-        if self._sonos_favorites is not None and self._sonos_favorites_in_source is False:
-            items = self._sonos_favorites.get_item_attr("items", {})
-            for name in items.values():
-                value = f"sonos_favorites:{name}"
-                selection.append({"value": value, "name": name})
-        # entity IDs resolve their metadata; other strings are content IDs
-        for favorite in self._media_favorites:
-            content_id = favorite
-            content_type = "music"
-            name = favorite.rsplit("/", maxsplit=1)[-1]
-            if self._looks_like_entity_id(favorite):
-                entity = HAUIEntity(self.app, favorite)
-                content_id = entity.get_entity_attr("media_content_id", favorite)
-                content_type = entity.get_entity_attr("media_content_type", "music")
-                name = entity.get_entity_attr("friendly_name", favorite)
-            if content_id:
-                value = f"media_favorites:{content_type}:{content_id}"
-                selection.append({"value": value, "name": name})
-            else:
-                self.log(f"Skipping media favorite {favorite}: no media_content_id")
-        # show popup
-        if len(selection) > 0:
-            navigation.open_panel(
-                PopupPanelKey.POPUP_SELECT,
-                title=self.translate("Favorites") if self._sleeve else self.translate("Media"),
-                items=selection,
-                select_mode="default",
-                selection_callback_fnc=self.callback_media,
-                close_on_select=True,
-            )
-        else:
-            self.log("Skipping popup, no media items found")
-            self.log(
-                f"No media items found page_config={self.config},"
-                f" panel_type={self.panel.get_type() if self.panel is not None else 'unknown'}"
-            )
-
-    def callback_select_group(self, event: HAUIEvent, component: Component) -> None:
-        self.log(f"Got group callback: {component}")
-        if not self.item_is_available(self._media_item):
-            return
-        if self._sleeve and not self._media_item.supports(F.GROUPING):
-            return
-        group_members = self._get_group_members()
-        navigation = self.app.controller["navigation"]
-        item_map = {}
-        items = []
-        # collect all items for group
-        for value in group_members:
-            item_map[value] = HAUIEntity(self.app, value)
-        # collect all items defined by group items — plain entity ID strings
-        for entity_id in self._group_items:
-            if entity_id not in item_map:
-                item_map[entity_id] = HAUIEntity(self.app, entity_id)
-        # generate selection items
-        for entity_id, entity in item_map.items():
-            name = entity.get_entity_attr("friendly_name", entity_id)
-            self.log(f"{entity_id} - {name}")
-            items.append({"value": entity_id, "name": name})
-        # show popup
-        if len(items) > 0:
-            navigation.open_panel(
-                PopupPanelKey.POPUP_SELECT,
-                title=self.translate("Group"),
-                items=items,
-                selected=group_members,
-                multiple=True,
-                select_mode="default",
-                selection_callback_fnc=self.callback_group,
-                close_on_select=True,
-            )
-        else:
-            self.log("Skipping popup, no media items found")
-            self.log(
-                f"No media items found page_config={self.config},"
-                f" panel_type={self.panel.get_type() if self.panel is not None else 'unknown'}"
-            )
-
     def callback_source(self, selection: str) -> None:
         self.log(f"Got source selection: {selection}")
         if not self.item_is_available(self._media_item):
@@ -923,49 +676,19 @@ class MediaPage(HAUIPage):
         self._media_item.call_item_service("select_source", source=selection)
 
     def callback_media(self, selection: str) -> None:
-        self.log(f"Got media selection: {selection}")
+        """Start what the favorites popup offered: a Sonos favorite or a media favorite."""
+        self.log(f"Got favorite selection: {selection}")
         if not self.item_is_available(self._media_item):
             return
-        if selection.startswith("sonos_favorites:"):
-            source = selection.split(":", maxsplit=1)[-1]
+        if selection.startswith(_SONOS_FAVORITE):
+            # a Sonos favorite is one of the player's sources
+            source = selection[len(_SONOS_FAVORITE) :]
             self._media_item.call_item_service("select_source", source=source)
-        elif selection.startswith("media_favorites:"):
-            media_info = selection.split(":", maxsplit=2)
-            content_type = media_info[1]
-            content_id = media_info[2]
+        elif selection.startswith(_MEDIA_FAVORITE):
+            content_type, _, content_id = selection[len(_MEDIA_FAVORITE) :].partition(":")
             self._media_item.call_item_service(
-                "play_media",
-                media_content_type=content_type,
-                media_content_id=content_id,
+                "play_media", media_content_type=content_type, media_content_id=content_id
             )
-
-    def callback_group(self, selection: list) -> None:
-        self.log(f"Got group selection: {selection}")
-        if not self.item_is_available(self._media_item):
-            return
-        group_members = self._get_group_members()
-        # look for new group members
-        new_group_members = []
-        for value in selection:
-            if value not in group_members:
-                new_group_members.append(value)
-        # look for removed group members
-        removed_group_members = []
-        for value in group_members:
-            if value not in selection:
-                removed_group_members.append(value)
-        self.log(
-            f"Group members: {group_members}"
-            f" to join: {new_group_members}"
-            f" to unjoin: {removed_group_members}"
-        )
-        # update group members
-        if len(new_group_members) > 0:
-            self._media_item.call_item_service("join", group_members=list(selection))
-        if len(removed_group_members) > 0:
-            for entity_id in removed_group_members:
-                entity = HAUIEntity(self.app, entity_id)
-                entity.call_entity_service("unjoin")
 
     # event
 

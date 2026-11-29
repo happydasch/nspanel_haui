@@ -28,7 +28,7 @@ The numbers live in the layout specs — `scripts/hmi_layout/landscape_layout.py
 Touch sizes follow the same grid: header buttons are 50 × 50 px, a grid tile 140 × 123 px with its 48 × 48 px power button, a row 51 px high, and a six-across button row is 50 px tall at x 12, 87, 162, 237, 313, 388.
 
 - Keep interactive content left of x 450 in landscape. Touches in the hidden band are valid, but nothing is visible there.
-- The Media sleeve is full bleed below the header: 250 × 250 px at the left in landscape, 250 × 250 px across the top in portrait. Only the source touch belongs inside that rectangle; cover fills must never paint over a shortcut, track label or playback control.
+- The Media sleeve sits below the header in the theme's component background: 170 × 170 px at the left in landscape with the track rail beside it (title and artist across the rail's top, the progress bar under them, the transport trio below) and the volume slider between its −/+ pair under the sleeve; 166 × 166 px in portrait, with the track information under the header, the progress bar under it, the sleeve under that, and the transport trio above the volume pair. The page compiles no favorites widget: the star is the header's secondary right button, offered only on a panel whose settings list a favorite, and there is no power or stop button on the page. Only the source touch belongs inside that rectangle; cover fills must never paint over a track label or playback control. The page paints the rectangle and nothing else paints it back: a widget write repaints the sleeve whole, so `_paint_icon` leaves `tIcon` alone while a cover is up. A cover is a full paint, not a stream update, so it buys the sleeve's detail with the wire rather than with time (`hub/media_cover.py` `COVER_RUN_BUDGET`): 2 px cells on a photograph, where the `show_image` default of 300 runs lands on 10–11 px blocks and reads as a mosaic.
 - Picture-only pages (Clock, Clock Two, Weather, System) use the whole height and set `USE_SYSTEM_COLORS = False`.
 - Alignment is compiled per widget. The layout spec writes geometry, the slider cursor (`wid`, `hig`, `pco`) and `sendkey`; `scripts/hmi_layout/theme.py` writes the theme colours. Set alignment and every other attribute in the Nextion Editor, in both projects ([the HMI↔Python contract](nextion-editor.md#the-hmipython-contract)).
 
@@ -206,6 +206,8 @@ python -m scripts.translations.extract_translations
 ```
 
 The script scans the Python and JavaScript sources for string-literal `t()`, `host._t()`, `self.translate()` and `_()` calls, adds missing keys to every `haui/locale/*.json` (English text in `en.json`, an empty string elsewhere), removes keys nothing references, and prints what changed per language. Fill in the empty values and commit the locale files with the code.
+
+It matches with a regular expression, not an AST: keep a translatable string one literal on one line, and never spell out a marker call (like `_("text")`) inside a comment — the extractor reads it as a key and ships it. `tests/test_slovak_locale.py` refuses an empty or placeholder-mismatched Slovak value, so fill `sk.json` in the same commit, and give de/fr/nl/pl their value too so the editor does not fall back to English.
 
 ### Files to create or modify
 

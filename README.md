@@ -263,7 +263,7 @@ A panel is one screen on the display. Add as many as you like and swipe between 
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_media.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/media.png" alt="Media on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_media.html"><b>Media</b></a><br>
-      <sub>Playback, volume, sources, speaker groups</sub>
+      <sub>Playback, volume, sources, album cover</sub>
     </td>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_climate.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/climate.png" alt="Climate on the display" width="180"></a><br>
@@ -283,6 +283,18 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <sub>Start, dock, fan speed, locate</sub>
     </td>
     <td align="center" valign="top" width="25%">
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/camera.png" alt="Camera on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html"><b>Camera</b></a><br>
+      <sub>One camera's picture, refreshed on the display</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_info.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/info.png" alt="Info on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_info.html"><b>Info</b></a><br>
+      <sub>Your own text or picture, with shortcuts</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_timer.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/timer.png" alt="Timer on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_timer.html"><b>Timer</b></a><br>
       <sub>Countdown timer and stopwatch</sub>
@@ -292,8 +304,6 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_alarm.html"><b>Alarm</b></a><br>
       <sub>Keypad to arm and disarm</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_qr.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/qr.png" alt="QR Code on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_qr.html"><b>QR Code</b></a><br>
@@ -304,6 +314,8 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_notify.html"><b>Notification</b></a><br>
       <sub>Popup for messages from Home Assistant</sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_select.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_select.png" alt="Select on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_select.html"><b>Select</b></a><br>
@@ -320,6 +332,7 @@ A panel is one screen on the display. Add as many as you like and swipe between 
 - **Tap to control**: tap a light, media player, climate, cover, vacuum or alarm entity on a grid or
   row, and its full controls open as a popup.
 - **Both layouts**: every panel exists for the landscape and the portrait display.
+- **Pictures**: a camera panel keeps one camera's picture current on the display, and a media panel draws the player's cover art — see [`show_image`](https://happydasch.github.io/nspanel_haui/user/actions.html#images-on-the-panel) for a picture on any page.
 - **Protect a panel**: give any panel a PIN.
 
 Browse [all panel types](https://happydasch.github.io/nspanel_haui/user/panels/index.html) or see

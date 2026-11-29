@@ -20,13 +20,35 @@ Integration and firmware should match; otherwise **Diagnostics** shows **Firmwar
 1. **Read the release notes** and the [breaking changes](../develop/upgrading.md#upgrading) of the release you are installing.
 2. **Update the integration** in the Home Assistant **Marketplace**, then restart Home Assistant.
 3. **Update the firmware.** Press **Install** on the panel's **HAUI Firmware** update (`update.<device>_haui_firmware`). The panel downloads it and restarts.
-4. **Wait for the display.** About a minute after the panel reconnects, the hub installs the required TFT, and the panel restarts once more when it is done. The write is paced by the display acknowledging each 4 KB chunk rather than by the link, so there is no fixed duration to quote: the **Updates** sidebar shows the time the install has run, and past 15 minutes it says the install is taking longer than usual.
+4. **Wait for the display.** About a minute after the panel reconnects, the hub installs the required TFT, and the panel restarts once more when it is done. The write is paced by the display acknowledging each 4 KB chunk rather than by the link, so there is no fixed duration to quote: the **Updates** sidebar shows the time the install has run and says the install is taking longer than usual once it passes its estimate. That estimate follows the panel and the file — about 15 minutes for the full display file at the 921600 bps a current TFT runs the display link at, about 13 minutes for the small repair file, and considerably longer on a panel whose boot scan fell back to 115200 bps.
 
 The firmware update can appear before you have updated the integration, because both ship with the same release. Update the integration first anyway.
 
 ### Media controls on TFT 1.1.4
 
-Existing [Media panels](panels/panel_media.md) and player popups switch to the album sleeve layout after the display update. Tap the cover for sources, the star for favorites, and the group icon for speakers. Volume keeps its slider; shuffle and repeat are no longer on this screen. Saved players, favorites and groups do not change.
+Existing [Media panels](panels/panel_media.md) and player popups switch to the album sleeve layout after the display update. Tap the cover for sources. Volume keeps its slider; shuffle, repeat and the body power button are no longer on this screen.
+
+### Shortcut rows, the single-content info page and the media favorites (TFT 1.1.5)
+
+The Info, Camera and Media pages share one row of buttons, and all six are the panel's
+**Shortcuts** on the Info and Camera pages. The [Info panel](panels/panel_info.md) therefore
+shows one text or one picture instead of pages you turn: a text longer than the area is
+cut after the first screen, and its former **Pages** lines are read as that one text, so
+a picture that shared them needs its own panel. The Media page has no shortcut row: it
+shrank its sleeve to sit beside the track rail, keeps its − / + volume buttons beside the
+slider, and gives the title bar's free slot to a **favorites** star: the page has no
+favorites button of its own, and its **Media favorites** and **Sonos favorites** are
+offered on that star — a Sonos favorite selects a source, a media favorite starts with
+`play_media`. The star only appears on a panel that lists a favorite, and the media page
+has no power button. Use the player in Home Assistant for grouping. No panel needs to be
+reconfigured.
+
+### Panels follow the current display
+
+The hub no longer keeps the older media layouts for displays that were not updated: a
+panel switches to the page the shipped TFT compiles. Install the display update with the
+firmware, as the steps above say.
+
 
 ### The first boot after 0.5.7
 
@@ -72,7 +94,7 @@ Open the **Updates** sidebar, press **Install** beside **Firmware** or **Display
 - a compiled Nextion `.tft` file (up to 16 MiB)
 - an ESPHome OTA `.bin` file (not a factory image)
 
-The hub validates the file before installing it. The panel downloads it from Home Assistant, so it must reach Home Assistant's **Internal URL**. See [Installing updates](../develop/update-process.md#editor-the-updates-sidebar).
+The hub validates the file before installing it. Choosing a file names it under the field, and you can choose another file — or the same one again — until you press **Install**. The panel downloads it from Home Assistant, so it must reach Home Assistant's own local address: the **Internal URL** under **Settings → System → Network** when you set one, otherwise the address Home Assistant detects for itself. If the instance knows of no address the panel could reach, the install says so instead of starting. See [Installing updates](../develop/update-process.md#editor-the-updates-sidebar).
 
 ## If something goes wrong
 

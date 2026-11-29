@@ -330,6 +330,23 @@ class UpdatesSidebar extends HauiDialog {
 
   _updatePicker(changes) { this._picker = { ...this._picker, ...changes }; }
 
+  /**
+   * Take the file the picker's input just chose and clear the input.
+   *
+   * A file input keeps its selection and the browser fires no `change` when the
+   * same path is chosen again, so after a failed upload (the picker stays open)
+   * the file could not be chosen a second time — and a file rebuilt under the
+   * same name kept uploading the first contents, which the browser still held.
+   * Clearing the value makes every pick a fresh `change`; the chosen name is
+   * shown in the field hint instead.
+   * @param {HTMLInputElement} input
+   */
+  _chooseLocalFile(input) {
+    const file = input.files?.[0] || null;
+    input.value = '';
+    this._updatePicker({ file, error: '' });
+  }
+
   _finishLocalUpload(error = '') {
     if (!this._picker?.uploading) return;
     this._picker = error ? { ...this._picker, uploading: false, error } : null;
@@ -437,10 +454,12 @@ class UpdatesSidebar extends HauiDialog {
               type="file"
               accept=${tft ? '.tft' : '.bin'}
               ?disabled=${uploading}
-              @change=${(e) => this._updatePicker({ file: e.target.files?.[0] || null, error: '' })}
+              @change=${(e) => this._chooseLocalFile(e.target)}
             />
-            <div class="haui-field-hint">
-              ${t('The file is uploaded to Home Assistant and must be reachable by the device.')}
+            <div class="haui-field-hint ${file ? 'is-persistent' : ''}">
+              ${file
+                ? t('Chosen file: {name}').replace('{name}', file.name)
+                : t('The file is uploaded to Home Assistant and must be reachable by the device.')}
             </div>
           </div>
         ` : ''}

@@ -203,7 +203,7 @@ test('the TFT picker uploads a selected local .tft file', () => {
   dlg._installFromPicker();
 
   assert.match(labels, /Local TFT file/);
-  assert.match(labels, /uploaded to Home Assistant/);
+  assert.match(labels, /Chosen file: custom\.tft/);
   assert.equal(dlg._picker.uploading, true);
   dlg._finishLocalUpload();
   assert.equal(dlg._picker, null);

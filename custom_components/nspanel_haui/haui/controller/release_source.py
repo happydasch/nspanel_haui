@@ -105,6 +105,33 @@ def fetch_json(url: str, timeout: float) -> Any:
     return requests.get(url, timeout=timeout).json()
 
 
+def fetch_file_size(url: str, timeout: float = 3.0) -> int | None:
+    """Return the byte length ``url`` reports, None when it says nothing.
+
+    The panel downloads the same file, so this is the size its upload moves and
+    what the install estimate's wire time is computed from.  A ``HEAD`` answers
+    it for a release asset and for the view that stages a local upload; a
+    server that refuses ``HEAD`` is asked for the uploader's own one-byte
+    range, whose ``Content-Range`` names the whole file.
+    """
+    try:
+        response = requests.head(url, timeout=timeout, allow_redirects=True)
+        response.raise_for_status()
+        length = int(response.headers.get("Content-Length") or 0)
+        if length > 0:
+            return length
+    except requests.exceptions.RequestException, ValueError:
+        pass
+    try:
+        response = requests.get(url, headers={"Range": "bytes=0-0"}, timeout=timeout)
+        response.raise_for_status()
+        total = response.headers.get("Content-Range", "").rpartition("/")[2]
+        size = int(total) if total.isdigit() else 0
+    except requests.exceptions.RequestException, ValueError:
+        return None
+    return size or None
+
+
 def parse_version(value: Any) -> Version | None:
     """Parse ``value`` as a version; None for an empty, non-string or invalid value."""
     if not isinstance(value, str) or not value:

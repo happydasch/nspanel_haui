@@ -8,7 +8,11 @@ import io
 
 import pytest
 
-from custom_components.nspanel_haui.haui.utils.image_program import Rect
+from custom_components.nspanel_haui.haui.utils.image_program import (
+    PROGRESSIVE_RUNS,
+    Rect,
+    image_plan,
+)
 from custom_components.nspanel_haui.hub import media_cover
 from custom_components.nspanel_haui.hub.media_cover import (
     MediaCoverError,
@@ -18,6 +22,10 @@ from custom_components.nspanel_haui.hub.media_cover import (
 
 _RECT = Rect(12, 68, 50, 50)
 
+#: The two sleeves a cover is drawn into (``haui/page/media.py`` ``ICON_RECT``):
+#: the landscape page's, beside its track rail, and the portrait page's wider one.
+_SLEEVES = (Rect(12, 72, 170, 170), Rect(76, 150, 166, 166))
+
 
 def _png(size=(16, 16), colour=(200, 30, 30)):
     """A PNG of one colour, as the hub's picture decoder expects it."""
@@ -25,6 +33,23 @@ def _png(size=(16, 16), colour=(200, 30, 30)):
 
     buffer = io.BytesIO()
     Image.new("RGB", size, colour).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _photo(size=(120, 120)):
+    """A PNG with real detail in it: a colour ramp, a disc and a block."""
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", size)
+    width, height = size
+    for y in range(height):
+        for x in range(width):
+            image.putpixel((x, y), (x * 255 // width, y * 255 // height, 128))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((10, 10, width // 2, height // 2), fill=(240, 200, 30))
+    draw.rectangle((width // 3, height // 2, width - 10, height - 10), fill=(20, 30, 200))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
     return buffer.getvalue()
 
 
@@ -73,6 +98,82 @@ def test_a_cover_costs_at_most_its_run_budget(monkeypatch):
     runs = cover_runs("http://radio.example/cover.png", _RECT, budget=60)
 
     assert len(runs) <= 60
+
+
+def test_a_cover_appears_whole_before_it_sharpens(monkeypatch):
+    """A coarse pass first, so the sleeve shows the picture at once and then refines."""
+    monkeypatch.setattr(media_cover, "_download", lambda url: _photo())
+
+    boxes = _fills(_RECT, "http://radio.example/cover.png", _RECT)
+
+    whole = (_RECT.x, _RECT.y, _RECT.w, _RECT.h)
+    # every pass opens by clearing its whole rectangle, so two of those are the
+    # coarse pass and the full program painted over it
+    assert [box for box in boxes if box == whole] == [whole, whole]
+
+
+def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):
+    """Every picture path starts with a small pass, at its page's own rectangle.
+
+    ``cover_runs`` is what draws both a media player's cover (``media.ICON_RECT``)
+    and an info panel's picture (``info.PICTURE_RECT``), and the picture area is
+    several times a sleeve: it takes seconds at the panel's fill rate, so the
+    coarse pass is the only thing on the display until it arrives. The two
+    rectangles are read from the pages, so a page that moves its picture area is
+    checked at the size it really draws.
+    """
+    from custom_components.nspanel_haui.haui.page import info, media
+
+    areas = [*media.ICON_RECT.values(), *info.PICTURE_RECT.values()]
+    for area in areas:
+        monkeypatch.setattr(
+            media_cover,
+            "_download",
+            lambda url, size=(area.w, area.h): _photo(size),
+        )
+        whole = (area.x, area.y, area.w, area.h)
+        boxes = _fills(area, "http://radio.example/cover.png", area)
+        # Each pass opens by clearing its whole rectangle: the first is the coarse
+        # pass, the second the full program painted over it.
+        wide = [index for index, box in enumerate(boxes) if box == whole]
+
+        assert len(wide) == 2, (
+            f"{area}: {len(wide)} clearing fills, wanted a coarse and a full pass"
+        )
+        assert 0 < wide[1] <= PROGRESSIVE_RUNS, f"{area}: the coarse pass is {wide[1]} runs"
+        assert wide[1] < len(boxes), f"{area}: nothing sharpens the coarse pass"
+
+
+@pytest.mark.parametrize("rect", _SLEEVES, ids=("landscape", "portrait"))
+def test_a_photographic_cover_is_drawn_as_a_picture_not_a_mosaic(rect):
+    """The default budget is what decides the sleeve's detail (``COVER_RUN_BUDGET``).
+
+    A sleeve is 170 px square in landscape and 166 px in portrait, so a 10-11 px
+    cell - what the ``show_image`` default of 300 runs plans - is a mosaic on
+    either. The cover's own budget and tolerance must reach 2 px cells on both,
+    and they are one decision: lower either and this test fails.
+    """
+    _programs, cell = image_plan(
+        _photo((rect.w, rect.h)),
+        rect,
+        budget=media_cover.COVER_RUN_BUDGET,
+        progressive=True,
+        tolerance=media_cover.COVER_TOLERANCE,
+    )
+
+    assert cell <= 2
+
+
+def test_a_flat_cover_spends_a_fraction_of_its_budget(monkeypatch):
+    """The budget is a cap: a station logo stops at one pixel per cell, cheaply."""
+    sleeve = _SLEEVES[0]
+    monkeypatch.setattr(
+        media_cover, "_download", lambda url: _png((sleeve.w, sleeve.h), (12, 120, 200))
+    )
+
+    runs = cover_runs("http://radio.example/cover.png", sleeve)
+
+    assert len(runs) < media_cover.COVER_RUN_BUDGET // 2
 
 
 def test_a_url_that_is_not_a_picture_is_refused(monkeypatch):

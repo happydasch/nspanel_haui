@@ -62,20 +62,23 @@ def _grid() -> dict[str, Rect]:
 
 
 def _info() -> dict[str, Rect]:
-    layout: dict[str, Rect] = {"tText": (MARGIN, 65, 260, 240)}
-    for n in range(6):
-        layout[f"btMode{n + 1}"] = (299 + 76 * (n // 3), 69 + 92 * (n % 3), 50, 50)
+    # The text area spans the content width above one row of six buttons; ``InfoPage``
+    # draws its text and its pictures into ``tText`` (``PICTURE_RECT``/``_TEXT_BOXES``
+    # in ``haui/page/info.py``) and shows the panel's shortcuts on the row.
+    layout: dict[str, Rect] = {"tText": (MARGIN, 65, CONTENT_W, 180)}
+    layout.update(_six_buttons("bEntity", 259))
     return layout
 
 
 def _camera() -> dict[str, Rect]:
     # The dedicated camera page: one large picture area between two columns of
-    # mode buttons. ``CameraPage`` paints ``tText`` as its picture
+    # buttons. ``CameraPage`` paints ``tView`` as its picture
     # (``PICTURE_RECT`` in ``haui/page/camera.py``: the widget's own rectangle),
     # so the columns stay clear of it.
-    layout: dict[str, Rect] = {"tText": (65, 68, 320, 240)}
-    for n in range(6):
-        layout[f"btMode{n + 1}"] = (12 if n < 3 else 388, 69 + 92 * (n % 3), 50, 50)
+    layout: dict[str, Rect] = {"tView": (65, 68, 320, 240)}
+    for n in range(3):
+        layout[f"bEntity{n + 1}"] = (MARGIN, 68 + 95 * n, 50, 50)
+        layout[f"bEntity{n + 4}"] = (388, 68 + 95 * n, 50, 50)
     return layout
 
 
@@ -96,7 +99,7 @@ def _row() -> dict[str, Rect]:
 
 def _select() -> dict[str, Rect]:
     layout: dict[str, Rect] = {}
-    rows = (64, 127, 190, 253)
+    rows = (65, 128, 191, 254)
     for i, y in enumerate(rows):
         layout[f"bSelFull{i + 1}"] = (MARGIN, y, CONTENT_W, 55)
     for n in range(12):
@@ -172,23 +175,21 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "tInfo": (280, 150, RIGHT - 280, 32),
     },
     "media": {
-        # A 250 px sleeve left of a 170 px rail: title, artist and progress, then
-        # the favorites and group shortcuts beside the transport trio, and the
-        # volume slider along the bottom.
-        "tIcon": (12, 60, 250, 250),
-        "tMTitle": (268, 60, 170, 30),
-        "tMInterpret": (268, 92, 170, 24),
-        "jProgress": (268, 120, 170, 6),
-        "m1Btn": (268, 140, 50, 50),
-        "m1Icon": (270, 142, 46, 46),
-        "m1Overlay": (268, 140, 50, 50),
-        "m2Btn": (388, 140, 50, 50),
-        "m2Icon": (390, 142, 46, 46),
-        "m2Overlay": (388, 140, 50, 50),
-        "bPrev": (268, 200, 50, 50),
-        "bPlay": (329, 200, 50, 50),
-        "bNext": (388, 200, 50, 50),
-        "hVolume": (268, 268, 170, 30),
+        # A 170 px sleeve at the left under the header, with the track rail beside it:
+        # the title and artist across the rail's top, the progress bar under them, and
+        # the transport trio below; the volume slider between its −/+ pair sits under the
+        # sleeve. The cover art is drawn into exactly the sleeve's rectangle
+        # (``haui/page/media.py`` ``ICON_RECT``), so its size is the sleeve's.
+        "tIcon": (12, 76, 170, 170),
+        "tMTitle": (190, 76, 248, 30),
+        "tMInterpret": (190, 107, 248, 24),
+        "jProgress": (190, 134, 248, 12),
+        "bPrev": (225, 170, 50, 50),
+        "bPlay": (290, 170, 50, 50),
+        "bNext": (355, 170, 50, 50),
+        "bVolDown": (12, 260, 50, 50),
+        "hVolume": (70, 272, 310, 30),
+        "bVolUp": (388, 260, 50, 50),
     },
     "row": _row(),
     "grid": _grid(),
@@ -198,7 +199,7 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "bFan": (MARGIN, 75, 50, 50),
         "bPreset": (MARGIN, 133, 50, 50),
         "bSwing": (MARGIN, 191, 50, 50),
-        **_six_buttons("btMode", 260),
+        **_six_buttons("btMode", 259),
     },
     "timer": {
         "bStart": (165, 250, 60, 60),
@@ -209,9 +210,9 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "bAction": (134, 100, 60, 60),
         "bHome": (256, 100, 60, 60),
         "bLocate": (378, 100, 60, 60),
-        **_six_buttons("bEntity", 260),
+        **_six_buttons("bEntity", 259),
     },
-    "clock": _six_buttons("bEntity", 260),
+    "clock": _six_buttons("bEntity", 259),
     "weather": _weather(),
     "qr": {"qrCode": (MARGIN, 85, 180, 180)},
     "notify": {

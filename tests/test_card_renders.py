@@ -129,8 +129,7 @@ def test_every_card_paints_its_body_text_in_the_selected_theme(hub_loop):
 
     media = renders["media"]["commands"]
     assert f"tMTitle.pco={colors.get('component_text')}" in media
-    assert f"m2Btn.pco={colors.get('component_text')}" in media
-    assert f"m2Icon.pco={colors.get('component_active')}" in media
+    assert f"bVolUp.pco={colors.get('component_active')}" in media
     assert f"tStatus.pco={colors.get('component_text')}" in renders["vacuum"]["commands"]
     assert f"tTemp.pco={colors.get('component_text')}" in renders["climate"]["commands"]
 
@@ -177,17 +176,7 @@ def test_demo_entity_panels_show_the_controls_their_sample_entity_supports(hub_l
     renders = sample_world.render_every_card(hub_loop, "eu")
 
     media = renders["media"]["commands"]
-    for widget in (
-        "bPrev",
-        "bNext",
-        "bPlay",
-        "hVolume",
-        "jProgress",
-        "m1Icon",
-        "m1Overlay",
-        "m2Icon",
-        "m2Overlay",
-    ):
+    for widget in ("bPrev", "bNext", "bPlay", "hVolume", "jProgress", "bVolDown", "bVolUp"):
         assert f"vis {widget},1" in media
     assert "tsw tIcon,1" in media
     vacuum = renders["vacuum"]["commands"]

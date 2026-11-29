@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from enum import Enum
 from functools import lru_cache
 from pathlib import Path
 
@@ -82,21 +81,3 @@ def _parse_version(version: str | None) -> Version | None:
         return Version(version)
     except InvalidVersion:
         return None
-
-
-class MediaLayout(Enum):
-    SMALL_ICON = "small_icon"
-    LARGE_ICON = "large_icon"
-    SLEEVE = "sleeve"
-
-    @classmethod
-    def from_tft(cls, version: str | None) -> MediaLayout | None:
-        """Which icon can safely be overpainted; unknown TFTs keep the widget."""
-        parsed = _parse_version(version)
-        if parsed is None:
-            return None
-        if parsed >= Version("1.1.4"):
-            return cls.SLEEVE
-        if parsed >= Version("1.1.3"):
-            return cls.LARGE_ICON
-        return cls.SMALL_ICON

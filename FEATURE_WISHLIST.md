@@ -11,7 +11,7 @@ picture like this:
 
 Sections follow the roadmap's horizons. v0.6 is in development now: pictures on
 the panel (image drawing, live media cover, a camera page that keeps its snapshot
-current), the panel work — new pages, extended pages, and the idle and
+current — all three shipped), the panel work — new pages, extended pages, and the idle and
 disconnected-page behaviour — a bigger background set, and the options that make
 them feel finished. Everything else stays in the open pool until it is selected.
 A candidate is promoted by moving it into a version section with a
@@ -32,8 +32,8 @@ discussion it came from when there is one.
 
 Content and everyday use: pictures on the panel first — an image the panel draws
 by itself, a media panel that shows its cover and a camera page that keeps its
-snapshot current — then the pages themselves: a fan, an info page, a graph, free
-text, cover tilt, water heater and humidifier, an energy view, the spare climate
+snapshot current, all three shipped — then the pages themselves: a fan, a graph,
+templated text, cover tilt, water heater and humidifier, an energy view, the spare climate
 slots, and the idle and disconnected-page behaviour. A refreshed and larger
 background set, plus the options that make a panel feel finished, close the
 cycle. Other candidates remain in the open pool until selected for it.
@@ -47,9 +47,9 @@ experiences.
   Home Assistant history — house power, temperature, humidity, solar — with
   min/max and a colour per panel. The number on a tile says little without its
   shape.
-- **Text / notes panel** — Multi-line static or templated text: a calendar
-  agenda, a todo list, house rules, guest Wi-Fi. Today text only fits in a
-  notification popup or a single `text` item.
+- **Templated text on the info panel** — The Info panel shows one static text; let
+  its lines be templates so the agenda, the todo list or the notice updates by
+  itself. Nothing on the page follows an entity today.
 - **Fan panel** — Off/low/medium/high as buttons when the fan has three speeds or
   fewer, a percentage slider when it supports `set_percentage`, and a preset-mode
   picker otherwise; show the active preset and an oscillation toggle when
@@ -61,25 +61,15 @@ experiences.
   state. A cheaper first step: render a `fan` item as a speed slider in the row
   panel when the entity supports `set_speed`, which the row already does for
   `number` / `input_number`.
-- **Camera / doorbell page** — A page for one camera entity that keeps its
-  picture on the display: the entity's latest snapshot drawn into the page,
-  refreshed on a configured interval while the page is shown, with its state and
-  a manual refresh beside it. Not video — a snapshot is one draw of a few
-  thousand `fill` rectangles, and a frame rate is not what the serial link can
-  carry, so the interval and a reduced size are the tuning (`show_image` already
-  streams a draw at the display's own acknowledgement rate). Done: a camera page
-  paints its snapshot on both display models after the page loads and after the
-  display wakes, refreshes no faster than the configured interval, stops while
-  its page is not shown, and shows an unavailable frame instead of the last one
-  when a snapshot fails.
-- **Info page** — A read-only page of panel facts for someone standing at the
+- **Diagnostics page** — A read-only page of panel facts for someone standing at the
   wall: uptime, Wi-Fi signal, free heap, connection state and the last command
   error, with the versions the About panel already carries. The editor's
   diagnostics card covers this on screen today (see *Already possible*); the gap
   is the on-device view, reached from the settings panel, and the firmware
   already publishes every reading. Done: the page shows those readings, they
   follow changes while it is open, and a reading the firmware does not report
-  reads unknown instead of zero.
+  reads unknown instead of zero. (The shipped **Info** panel is different: it shows
+  a text or a picture you write yourself.)
 - **Cover tilt and battery** — A second slider beside position so position *and*
   tilt are visible and settable at once, plus a battery level when the cover or
   a configured sensor reports one. `cover.py` handles `current_position` only —

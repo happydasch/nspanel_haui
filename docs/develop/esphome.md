@@ -237,7 +237,7 @@ cannot make usable.
 ### The camera page is one of the stream's callers
 
 `haui/page/camera.py` does not draw anything itself: it owns the display's camera page
-(page id 21) and hands that page's big text area (`tText`) to the stream as its
+(page id 20) and hands that page's view area (`tView`) to the stream as its
 rectangle (`PICTURE_RECT`, per orientation, cropped to fill) - the widget's own
 compiled coordinates, the way the media page's cover art goes where its icon widget
 is - and stays out of the way. Four things follow from a stream being started by a
@@ -276,6 +276,17 @@ page rather than by a service:
   stream is started at the quality's density and `min_cell` pins it there, so a
   calm scene cannot sharpen past what the panel was set to (the service's `cell`
   is a mere starting point and still refines to `MIN_CELL_PX`).
+- **The area is the page's to change, and a rectangle is a stream's.** The header's
+  zoom button (the QR page's magnifier, `FNC_ZOOM`) swaps `PICTURE_RECT` for
+  `FULL_RECT` - the whole content below the header - and back, hiding the page's
+  own shortcut buttons while the picture covers them: a Nextion sends a touch to
+  the widget under the finger, so a button merely painted over would still take
+  taps. Because the rectangle is part of `CameraStream.signature`, the switch ends
+  one stream and starts another, which paints its whole area; the page clears the
+  content area to its background colour first, since the layout it came from owned
+  pixels the new one does not. A card of the panel plans its picture in the same
+  area (`picture_rect(portrait, enlarged)`). An enlarged page also holds off the
+  idle page (`suspends_auto_page`), like the QR page's big code.
 
 ## Page
 

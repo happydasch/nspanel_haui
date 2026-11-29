@@ -1,9 +1,11 @@
 """Draw a media player's cover art into the panel's icon rectangle.
 
 A Nextion has no image buffer, so a cover is the same kind of picture
-``show_image`` sends: one ``fill`` per block of the picture, a few hundred of them
-for a 50x50 icon (``haui/utils/image_program.py``). At icon size that is a mosaic
-rather than artwork, and it is drawn once per picture instead of every frame.
+``show_image`` sends: one ``fill`` per block of the picture
+(``haui/utils/image_program.py``). A cover is drawn once per picture instead of
+every frame, so it spends the wire on detail rather than on speed
+(``COVER_RUN_BUDGET``) - and in a coarse pass first, so the sleeve shows the
+picture at once and then sharpens (``image_plan(..., progressive=True)``).
 
 Two rules shape this module:
 
@@ -26,7 +28,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from ..haui.utils.image_program import RUN_BUDGET, ImageProgramError, Rect, image_plan
+from ..haui.utils.image_program import ImageProgramError, Rect, image_plan
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -36,6 +38,24 @@ if TYPE_CHECKING:
 #: The ceilings ``show_image`` puts on a picture: a cover is a cover, and a
 #: download that carries more than this is not one.
 COVER_MAX_BYTES: Final = 4 * 1024 * 1024
+#: Runs a cover may cost. A cover is a **full paint**, not a stream's update: it
+#: goes up once per track, so it spends the wire on detail the way a camera's
+#: first frame does (``image_stream.FIRST_FRAME_RUNS``). Measured on both sleeves
+#: (170 px in landscape, 165 px in portrait): the ``show_image`` default of 300
+#: runs lands on 10-11 px blocks, which reads as a mosaic, and 4 000 reaches 2 px
+#: blocks, where the picture is the picture (a photo costs 2 077-2 646 runs on the
+#: 170 px sleeve, and simpler art reaches 1 px blocks well inside the cap). The
+#: budget is a cap, not a cost - a flat station logo stops at one pixel per cell
+#: after a few hundred runs either way, and the pass that shows the sleeve at once
+#: comes out of this budget too.
+COVER_RUN_BUDGET: Final = 4000
+#: Per-channel delta that still merges into one run, coarser than the module
+#: default (``image_program.COLOUR_TOLERANCE``) because a cover is small art seen
+#: from across a room: at the same budget 16 buys a grid 8 cannot fit - on the
+#: 170 px sleeve a photo reaches cell 2 in 2 077-2 646 runs at 16 where the module
+#: default spends 3 059-3 826 for the same grid - and the banding it can introduce
+#: is invisible at that size.
+COVER_TOLERANCE: Final = 16
 #: Seconds a cover may take to arrive. Long enough for a slow station logo, short
 #: enough that the off-worker pool is not held by a server that will not answer.
 COVER_FETCH_TIMEOUT: Final = 10
@@ -85,17 +105,32 @@ def base_url(hass: Any) -> str:
         return ""
 
 
-def cover_runs(url: str, rect: Rect, *, budget: int = RUN_BUDGET) -> list[str]:
+def cover_runs(
+    url: str,
+    rect: Rect,
+    *,
+    budget: int = COVER_RUN_BUDGET,
+    tolerance: int = COVER_TOLERANCE,
+) -> list[str]:
     """The run program that paints the cover at ``url`` into ``rect`` (blocking).
+
+    The picture is planned **progressively**: a coarse pass first, then the full
+    program over it, so a picture that takes a moment to cross the link shows
+    something at once instead of leaving the sleeve empty. Both passes come out of
+    the one budget, and a picture whose coarse pass is already its finest grid is
+    sent once (``image_plan``).
 
     Args:
         url: The full address of the picture.
         rect: The widget rectangle the picture goes in, in display pixels.
-        budget: Runs the program may cost; the default is the latency
-            ``show_image`` draws an image at.
+        budget: Runs the program may cost; the default is what a full paint of the
+            sleeve is worth (``COVER_RUN_BUDGET``).
+        tolerance: Per-channel delta that still merges into one run
+            (``COVER_TOLERANCE``).
 
     Returns:
-        The ``fill`` instructions, in the order they are painted.
+        The ``fill`` instructions, in the order they are painted: the coarse
+        pass's runs, then the full program's.
 
     Raises:
         MediaCoverError: When the picture cannot be downloaded, is too large, or
@@ -103,7 +138,9 @@ def cover_runs(url: str, rect: Rect, *, budget: int = RUN_BUDGET) -> list[str]:
     """
     data = _download(url)
     try:
-        programs, _cell = image_plan(data, rect, budget=budget)
+        programs, _cell = image_plan(
+            data, rect, budget=budget, progressive=True, tolerance=tolerance
+        )
     except ImageProgramError as exc:
         raise MediaCoverError(f"{url} is not a picture the panel can draw: {exc}") from exc
     return [run for program in programs for run in program]

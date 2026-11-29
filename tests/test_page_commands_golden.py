@@ -301,12 +301,10 @@ def test_media_render(name, state, features):
         {
             "type": "media",
             "item": {"item": "media_player.k"},
-            "group_items": [{"item": "media_player.g"}],
-            "media_favorites": ["media_player.g"],
+            "sonos_favorites_in_source": True,
         },
         {"media_player.k": entity},
     )
-    page.callback_function_component("x", "media_state")
     _check(name, _out(app, page, entity))
 
 

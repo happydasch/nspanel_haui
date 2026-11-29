@@ -247,11 +247,11 @@
         },
         "progressive": {
           "name": "Progressif",
-          "description": "Dessiner d'abord une version grossière : l'image apparaît presque aussitôt puis s'affine."
+          "description": "Dessiner d'abord une version grossière : l'image apparaît presque aussitôt puis s'affine. Elle est dessinée à partir du même réglage de qualité et peut donc coûter en netteté au résultat final."
         },
         "quality": {
           "name": "Qualité",
-          "description": "Nombre de rectangles que l'ensemble du dessin peut utiliser, passe grossière comprise ; plus il y en a, plus l'image est nette et lente (0,12 s jusqu'à environ 24 s au rythme prévu par le hub, alors que le panneau dessine plusieurs fois plus vite), jusqu'à un rectangle par pixel de l'écran dans un petit rectangle."
+          "description": "Nombre de rectangles que l'ensemble du dessin peut utiliser, passe grossière comprise ; plus il y en a, plus l'image est nette et lente (0,12 s jusqu'à environ 24 s au rythme prévu par le hub, alors que le panneau dessine plusieurs fois plus vite), jusqu'à un rectangle par pixel de l'écran dans un petit rectangle. La passe grossière faisant partie de ce réglage et non s'y ajoutant, elle peut coûter en netteté au résultat final."
         }
       }
     },

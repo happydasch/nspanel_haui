@@ -31,8 +31,10 @@ The app composes its collaborators and holds no business logic: pages, items, co
 | `HAUIDevice` | `haui/device.py` | The whole device: reported state and versions, physical buttons, gestures, sounds, firmware auto switches; started and stopped with the app |
 | `HAUIPanel` | `haui/abstract/haui_panel.py` | A configured page: its configuration and the entities it uses, taken from the config |
 | `HAUIItem` | `haui/abstract/haui_item.py` | A configured entry in a panel: `HAUIEntity` for a real Home Assistant entity, an internal item (`skip`, `text`, `navigate`, `action`); name, value, icon, colour and state overrides resolve through it |
+| `EntityBarMixin` | `haui/abstract/mixins/entity_bar_mixin.py` | The display's row of item buttons (`bEntity1`…`bEntity6`): a page lists the slots it offers in `ENTITY_BAR`, `setup_entity_bar()` registers them, `update_entity_bar()` draws each item's icon and colour, and a press executes the item |
 
 A page lives as long as the panel it shows: navigation creates a new page instance each time a panel opens and stops it when the panel closes. The lifecycle hooks below run on that instance.
+
 
 ### Panel
 

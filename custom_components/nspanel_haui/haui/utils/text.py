@@ -296,17 +296,18 @@ def fits_line(text: str, font: int, box: TextBox) -> bool:
     )
 
 
-def fit_line(candidates: Sequence[str], font: int, box: TextBox) -> str:
+def fit_line(candidates: Sequence[str], font: int, box: TextBox, *, suffix: str = "..") -> str:
     """The first of *candidates* that *box* shows whole on a single line.
 
     Candidates run from the preferred text to its shortest form.  When none
-    fits, the last one is cut where it overflows and ends in "..", so a clipped
-    value never passes for a whole one.
+    fits, the last one is cut where it overflows and ends in *suffix*, so a
+    clipped value never passes for a whole one.  A text that scrolls passes
+    ``suffix=""``: the cut is only the window it is shown through.
     """
     for text in candidates:
         if fits_line(text, font, box):
             return text
     text = candidates[-1]
-    while text and not fits_line(f"{text}..", font, box):
+    while text and not fits_line(f"{text}{suffix}", font, box):
         text = text[:-1]
-    return f"{text.rstrip()}.." if text else ""
+    return f"{text.rstrip()}{suffix}" if text else ""

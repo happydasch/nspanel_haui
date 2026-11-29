@@ -101,9 +101,23 @@ def _stage_update(hass: Any, image: bytes) -> str:
 
 
 def _artifact_base_url(hass: Any) -> str | None:
-    """Use only Home Assistant's configured internal URL for device downloads."""
-    value = getattr(hass.config, "internal_url", None)
-    if not isinstance(value, str) or not value:
+    """Home Assistant's own address, where the panel downloads a staged update.
+
+    The configured internal URL when there is one, else the local address Home
+    Assistant detects for itself — the address ``hub.media_cover`` reads, and
+    never the external or Cloud URL, since the panel sits on the same LAN.
+
+    Returns:
+        The address without a trailing slash, or None when this instance knows
+        of no address the panel could reach.
+    """
+    # Imported here like hub.media_cover, so this view module loads without
+    # Home Assistant's network helper.
+    from homeassistant.helpers.network import NoURLAvailableError, get_url
+
+    try:
+        value = get_url(hass, allow_external=False, allow_cloud=False)
+    except NoURLAvailableError:
         return None
     parsed = urlsplit(value)
     if (
@@ -256,7 +270,9 @@ class DeviceUpdateUploadView(HomeAssistantView):
         base_url = _artifact_base_url(hass)
         if base_url is None:
             raise ApiError(
-                "Set Home Assistant's internal URL to an address reachable by the NSPanel", 400
+                "Set Home Assistant's internal URL in Settings → System → Network to an "
+                "address the NSPanel can reach",
+                400,
             )
 
         image = await _read_upload(request, _UPLOAD_MAX_BYTES[kind])

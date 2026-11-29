@@ -247,11 +247,11 @@
         },
         "progressive": {
           "name": "Progresívne",
-          "description": "Najprv nakresliť hrubú verziu, aby sa obrázok objavil takmer okamžite a potom sa zostril."
+          "description": "Najprv nakresliť hrubú verziu, aby sa obrázok objavil takmer okamžite a potom sa zostril. Kreslí sa z rovnakého nastavenia kvality, takže hotový obrázok môže stratiť na detailoch."
         },
         "quality": {
           "name": "Kvalita",
-          "description": "Počet obdĺžnikov, ktoré môže použiť celá kresba, vrátane hrubého prechodu; viac znamená ostrejší a pomalší obraz (0,12 s až približne 24 s pri tempe, s ktorým počíta hub, kým panel kreslí obrázok niekoľkonásobne rýchlejšie), v malom obdĺžniku až jeden obdĺžnik na pixel displeja."
+          "description": "Počet obdĺžnikov, ktoré môže použiť celá kresba, vrátane hrubého prechodu; viac znamená ostrejší a pomalší obraz (0,12 s až približne 24 s pri tempe, s ktorým počíta hub, kým panel kreslí obrázok niekoľkonásobne rýchlejšie), v malom obdĺžniku až jeden obdĺžnik na pixel displeja. Keďže hrubá verzia je súčasťou tohto nastavenia a nie navyše, hotový obrázok môže stratiť na detailoch."
         }
       }
     },

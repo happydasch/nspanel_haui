@@ -247,11 +247,11 @@
         },
         "progressive": {
           "name": "Progressief",
-          "description": "Eerst een grove versie tekenen, zodat de afbeelding bijna meteen verschijnt en daarna scherper wordt."
+          "description": "Eerst een grove versie tekenen, zodat de afbeelding bijna meteen verschijnt en daarna scherper wordt. Die wordt uit dezelfde kwaliteitsinstelling getekend en kan het eindresultaat daardoor aan detail laten inboeten."
         },
         "quality": {
           "name": "Kwaliteit",
-          "description": "Aantal rechthoeken dat de hele tekening mag gebruiken, de grove versie inbegrepen; meer betekent scherper en langzamer (0,12 s tot ongeveer 24 s in het tempo waarop de hub rekent, terwijl het paneel een afbeelding meerdere malen sneller tekent), in een kleine rechthoek tot één rechthoek per beeldpunt."
+          "description": "Aantal rechthoeken dat de hele tekening mag gebruiken, de grove versie inbegrepen; meer betekent scherper en langzamer (0,12 s tot ongeveer 24 s in het tempo waarop de hub rekent, terwijl het paneel een afbeelding meerdere malen sneller tekent), in een kleine rechthoek tot één rechthoek per beeldpunt. Omdat de grove versie deel is van deze instelling en niet extra, kan ze het eindresultaat aan detail laten inboeten."
         }
       }
     },

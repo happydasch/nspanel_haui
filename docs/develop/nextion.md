@@ -203,10 +203,26 @@ at `quality: 200` the plan was cell 10 (190 runs) where cell 6 needed 157.
 
 Every pass starts with that fill, including the coarse pass of a progressive
 draw, so the full pass wipes the coarse one before its own blocks go down and
-nothing of the approximation survives. The preview replays exactly these runs:
+nothing of the approximation survives. The coarse pass is not free, because both
+come out of the one `quality`: `PROGRESSIVE_RUNS` (60) can cost the finished
+picture detail (a full-page background at `quality: 300` is cell 9 with it and
+cell 8 without; a 96x96 picture at `quality: 600` is cell 3 against cell 1), and
+when what is left cannot beat the coarse grid the pass is **dropped** and the
+whole budget spent at once — otherwise `quality: 90` drew a photo at cell 18
+where one pass reaches cell 14, with 40 of the 90 runs unspent.
+`progressive: false` is therefore the plan to reach for when measuring a panel's
+draw rate (below), not only a shortcut. The preview replays exactly these runs:
 the editor's Nextion simulator and the dashboard card paint the hub's program,
 and `scripts/image_program/gen_image_preview.py` replays it offline in the
 display's own 65 536 colours, so a tile there is what the panel shows.
+
+**Every picture the hub draws into a page is planned this way**, because a full
+paint of a page-sized rectangle takes seconds: `show_image` (`progressive`, on by
+default), a media player's cover and an info panel's picture (`cover_runs`, always
+`progressive=True`), and a camera's first frames (`DeltaPlanner`'s startup layers,
+`_STARTUP_PASSES`). A new picture path that skips the coarse pass leaves the
+display empty for the whole paint, so plan it progressively unless the picture is
+a few hundred runs at most.
 
 ### A panel that drops runs
 

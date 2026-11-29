@@ -115,8 +115,15 @@ def _climate() -> dict[str, Rect]:
             "bDown2": (258, 250, 50, 50),
         }
     )
-    for i in range(6):
-        layout[f"btMode{i + 1}"] = (10 + 50 * i, 417, 50, 50)
+    for name, rect in (
+        ("btMode1", (29, 359, 50, 50)),
+        ("btMode2", (119, 358, 50, 50)),
+        ("btMode3", (231, 351, 50, 50)),
+        ("btMode4", (27, 413, 50, 50)),
+        ("btMode5", (119, 417, 50, 50)),
+        ("btMode6", (233, 416, 50, 50)),
+    ):
+        layout[name] = rect
     return layout
 
 
@@ -172,23 +179,6 @@ def _cover() -> dict[str, Rect]:
     return layout
 
 
-def _fan() -> dict[str, Rect]:
-    # The fan page is the cover page with speed buttons: same three buttons on the
-    # left, the same slider beside them and the same info line below. No page class
-    # renders it yet, but the spec is complete, so the geometry cannot drift.
-    layout = _header()
-    layout.update(
-        {
-            "bUp": (68, 96, 60, 60),
-            "bStop": (68, 202, 60, 60),
-            "bDown": (68, 308, 60, 60),
-            "hVertPos": (146, 74, 90, 304),
-            "tInfo": (12, 390, 296, 36),
-        }
-    )
-    return layout
-
-
 def _grid() -> dict[str, Rect]:
     layout = _header()
     tile_w, tile_h = 147, 130
@@ -209,23 +199,21 @@ def _grid() -> dict[str, Rect]:
 
 
 def _info() -> dict[str, Rect]:
-    # The info page carries the largest text area of any page above a row of six
-    # mode buttons.
+    # The info page carries the largest text area of any page, above a block of six
+    # buttons that show the panel's shortcuts.
     layout = _header()
-    layout["tText"] = (12, 55, 296, 335)
-    for i in range(6):
-        layout[f"btMode{i + 1}"] = (10 + 50 * i, 417, 50, 50)
+    layout["tText"] = (12, 55, 296, 293)
+    _entity_rows(layout, (360, 420))
     return layout
 
 
 def _camera() -> dict[str, Rect]:
     # The dedicated camera page lays its picture area out the same way the info page
     # does, a little shorter so the area stays square-ish: ``CameraPage`` paints
-    # ``tText`` as its picture (``PICTURE_RECT`` in ``haui/page/camera.py``).
+    # ``tView`` as its picture (``PICTURE_RECT`` in ``haui/page/camera.py``).
     layout = _header()
-    layout["tText"] = (12, 55, 290, 290)
-    for i in range(6):
-        layout[f"btMode{i + 1}"] = (10 + 50 * i, 417, 50, 50)
+    layout["tView"] = (12, 55, 290, 290)
+    _entity_rows(layout, (360, 420))
     return layout
 
 
@@ -250,22 +238,21 @@ def _media() -> dict[str, Rect]:
     layout = _header()
     layout.update(
         {
-            # A 250 px sleeve at the top; under it the title and artist with the
-            # favorites and group shortcuts on their right, then the progress bar,
-            # the transport trio and the volume slider along the bottom.
-            "tIcon": (35, 55, 250, 250),
-            "tMTitle": (12, 314, 296, 28),
-            "tMInterpret": (12, 342, 296, 22),
-            "jProgress": (12, 365, 296, 6),
-            "hVolume": (12, 435, 296, 30),
+            # The track title and artist under the header, the progress bar under them,
+            # then a 166 px sleeve, with the transport trio beside it over the volume
+            # slider between its −/+ pair.
+            "tMTitle": (12, 60, 296, 28),
+            "tMInterpret": (12, 90, 296, 22),
+            "jProgress": (12, 115, 296, 12),
+            "tIcon": (76, 155, 166, 166),
+            "bPrev": (52, 342, 50, 50),
+            "bPlay": (135, 342, 50, 50),
+            "bNext": (218, 342, 50, 50),
+            "bVolDown": (12, 416, 50, 50),
+            "hVolume": (68, 428, 184, 30),
+            "bVolUp": (259, 416, 50, 50),
         }
     )
-    for name, x in (("bPrev", 74), ("bPlay", 135), ("bNext", 196)):
-        layout[name] = (x, 373, 50, 50)
-    # Shortcut pair in the transport row: favorites left, speaker group right.
-    for prefix, x in (("m1", 12), ("m2", 258)):
-        layout[f"{prefix}Btn"] = layout[f"{prefix}Overlay"] = (x, 373, 50, 50)
-        layout[f"{prefix}Icon"] = (x + 2, 375, 46, 46)
     return layout
 
 
@@ -422,7 +409,6 @@ PORTRAIT_LAYOUT: dict[str, dict[str, Rect]] = {
     "clock": _clock(),
     "clocktwo": _clocktwo(),
     "cover": _cover(),
-    "fan": _fan(),
     "grid": _grid(),
     "info": _info(),
     "light": _light(),

@@ -66,12 +66,32 @@ def _install_ha_stubs() -> None:
 
     aiohttp_client_mod.async_get_clientsession = lambda hass: _UnreachableSession()
 
+    # A local update download takes Home Assistant's own local address, the
+    # helper the hub's media covers read: the configured internal URL, else the
+    # address Home Assistant detects for itself.
+    network_mod = types.ModuleType("homeassistant.helpers.network")
+
+    class _NoURLAvailableError(Exception):
+        pass
+
+    def get_url(hass, *, allow_external=True, allow_cloud=True):
+        if hass.config.internal_url:
+            return hass.config.internal_url.rstrip("/")
+        api = hass.config.api
+        if api is not None and not api.use_ssl:
+            return f"http://{api.local_ip}:{api.port}"
+        raise _NoURLAvailableError
+
+    network_mod.get_url = get_url
+    network_mod.NoURLAvailableError = _NoURLAvailableError
+
     for name, mod in {
         "homeassistant.helpers.http": http_mod,
         "homeassistant.helpers.aiohttp_client": aiohttp_client_mod,
         "homeassistant.exceptions": exceptions_mod,
         "homeassistant.components.http.decorators": decorators_mod,
         "homeassistant.helpers.storage": storage_mod,
+        "homeassistant.helpers.network": network_mod,
     }.items():
         sys.modules.setdefault(name, mod)
 
@@ -154,7 +174,7 @@ class _Hass:
         self.events: list[str] = []
         self.config_entries = _ConfigEntries(entry, self.events)
         self.data: dict = {"nspanel_haui": {}}
-        self.config = types.SimpleNamespace(internal_url="http://ha.local:8123")
+        self.config = types.SimpleNamespace(internal_url="http://ha.local:8123", api=None)
         self.created_tasks: list = []
 
     def async_create_task(self, coro):
@@ -1782,9 +1802,42 @@ def test_local_update_upload_rejects_invalid_input(
     assert not hass.data.get(api.updates._UPLOADS_KEY)
 
 
-def test_local_update_upload_requires_a_configured_internal_url():
+def test_local_tft_upload_downloads_from_the_detected_local_address():
+    """Without an internal URL the panel downloads from Home Assistant's own LAN address."""
     hass = _Hass(_entry_with({"name": "kitchen"}))
     hass.config.internal_url = None
+    hass.config.api = types.SimpleNamespace(local_ip="192.168.1.20", port=8123, use_ssl=False)
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    image = b"\x00\x01DN2E" + bytes(20)
+
+    result = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert result["status_code"] == 200
+    _, staged_url = app.calls[1]
+    assert staged_url.startswith("http://192.168.1.20:8123/api/nspanel_haui/update_artifact/")
+    assert len(hass.data[api.updates._UPLOADS_KEY]) == 1
+
+
+@pytest.mark.parametrize(
+    ("internal_url", "server_api"),
+    [
+        (None, None),
+        ("http://ha.local:8123/?token=x", None),
+        (None, types.SimpleNamespace(local_ip="192.168.1.20", port=8123, use_ssl=True)),
+    ],
+    ids=["no-address-at-all", "unusable-configured-address", "https-without-internal-url"],
+)
+def test_local_update_upload_requires_a_reachable_address(internal_url, server_api):
+    hass = _Hass(_entry_with({"name": "kitchen"}))
+    hass.config.internal_url = internal_url
+    hass.config.api = server_api
     app = _WorkerApp()
     hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
     request = _upload_request(

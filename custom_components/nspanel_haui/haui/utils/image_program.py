@@ -495,16 +495,20 @@ def image_plan(
             display's own resolution.
         progressive: Also return a coarse pass, so the image appears in ~0.12 s
             and sharpens. Its cells are larger than the full program's, so it is
-            not a prefix of it - the full pass paints over it.
+            not a prefix of it - the full pass paints over it. It comes out of the
+            same budget, so it can cost the finished picture detail; a budget it
+            leaves nothing to sharpen is spent on one pass instead.
         tolerance: Per-channel delta that still merges into one run.
 
     Returns:
         The programs (``[full]``, or ``[coarse, full]`` with ``progressive``,
         each a list of ``fill`` instructions that covers its whole rectangle:
         one clearing fill in the picture's canvas colour, then the blocks that
-        colour does not cover) and the cell size of the finest pass. When
-        nothing finer than the coarse pass fits what it left of the budget, that
-        pass is the picture and only it is returned.
+        colour does not cover) and the cell size of the finest pass. A coarse pass
+        that the rest of the budget cannot improve on is not sent at all - the
+        whole budget goes into the one pass instead, which is finer than the
+        coarse one, and only a rectangle already at one block per pixel comes back
+        as that pass alone.
 
     Raises:
         ImageProgramError: When the image cannot be decoded, the rect has no
@@ -532,8 +536,17 @@ def image_plan(
         )
         if full is not None and full[1] < coarse_cell:
             return [coarse, full[0]], full[1]
-        # The coarse pass is already at the finest grid or nothing finer fits
-        # what it left: sending it twice would paint the same picture twice.
+        # Nothing finer than the coarse grid fits what it left, so the coarse pass
+        # is not a preview any more - it is the picture, and a coarser one than the
+        # same budget buys in one pass (at ``quality: 90`` a measured photo is cell
+        # 18 through it and cell 14 in one pass, 40 of those 90 runs unspent).
+        # ``quality`` is how much the draw may use, so it is spent at once instead.
+        whole = _compile(canvas, rect, colour, budget=budget, tolerance=tolerance)
+        if whole is not None and whole[1] < coarse_cell:
+            return [whole[0]], whole[1]
+        # Even the whole budget reaches no finer grid - a small rectangle already at
+        # one block per pixel. Sending the coarse picture twice would paint the same
+        # one twice.
         return [coarse], coarse_cell
     compiled = _compile(canvas, rect, colour, budget=budget, tolerance=tolerance)
     if compiled is None:  # pragma: no cover - a single cell fits every budget

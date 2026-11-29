@@ -95,9 +95,10 @@ PANELS: list[dict[str, Any]] = [
         "title": "Media",
         "item": {"item": "media_player.tv"},
         "media_favorites": [
-            "media-source://media_source/local/morning-coffee.mp3",
-            "media-source://media_source/local/evening-jazz.mp3",
+            "http://stream.example/lofi",
+            "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
         ],
+        "sonos_favorites_in_source": False,
     },
     {"type": "cover", "key": "cover_0", "title": "Blind", "item": {"item": "cover.blind"}},
     {

@@ -13,6 +13,10 @@ Attrs = dict[str, dict[str, dict[str, int]]]
 PAGE_BACKGROUND = 4226
 
 _BG = {"bco": PAGE_BACKGROUND}
+# The card a page draws a picture or a track on (the media sleeve, a slider's rail as
+# the HMIs compile it): the hub repaints it with ``component_background``, so the value
+# is only the stand-in the editor and the pre-render page show.
+_CARD = {"bco": 12678}
 # The hub writes the clock and weather pages' readings in ``header_text``.
 _HEADER_TEXT = {"pco": 65535}
 _FLAT = {"bco": PAGE_BACKGROUND, "bco2": PAGE_BACKGROUND}  # pressed state stays flat
@@ -35,15 +39,19 @@ THEME_ATTRS: Attrs = {
     },
     "cover": _on_page("cover", "bUp", "bStop", "bDown", "tInfo"),
     "media": {
+        # The sleeve is a card, not a hole in the page: it is compiled in the card
+        # colour (the same stand-in a slider's rail uses) and the hub keeps it the
+        # theme's component background, so it stays a rectangle without a cover.
+        "tIcon": _CARD,
         **_on_page(
             "media",
-            "tIcon",
             "tMTitle",
             "tMInterpret",
             "bPrev",
             "bPlay",
             "bNext",
-            *[f"m{n}{part}" for n in range(1, 3) for part in ("Btn", "Icon")],
+            "bVolDown",
+            "bVolUp",
         ),
     },
     "settings": _on_page(

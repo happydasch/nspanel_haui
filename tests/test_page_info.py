@@ -1,4 +1,4 @@
-"""The info panel: its own pages of text or pictures, and the pager that turns them.
+"""The info panel: one text or one picture, and the shortcut row under it.
 
 Assertions are on the display commands and on what the page asks the hub for, not
 on the page's bookkeeping: a page is what the display shows.
@@ -6,13 +6,12 @@ on the page's bookkeeping: a page is what the display shows.
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock
 
 from support.page_app import PageApp
 
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
 from custom_components.nspanel_haui.haui.page.info import (
-    _FNC_NEXT_PAGE,
-    _FNC_PREV_PAGE,
     _TEXT_BOXES,
     PICTURE_RECT,
     InfoPage,
@@ -26,20 +25,20 @@ from custom_components.nspanel_haui.haui.version import DRAW_RUNS_FIRMWARE_VERSI
 
 LAYOUTS = Path(__file__).resolve().parent.parent / "custom_components/nspanel_haui/frontend/virtual"
 _PICTURE = "/local/hallway.jpg"
-# Fills more than one page of the smallest font in the page's text area.
+# Longer than the page's area holds at the smallest font.
 LONG = "The bins go out on Tuesday evening, and the garden waste every other week. " * 3
 
 
-def _show(pages, *, portrait=False, firmware=True, title="Info"):
+def _show(pages, *, portrait=False, firmware=True, title="Info", log=None, **panel_cfg):
     app = PageApp({}, portrait=portrait)
+    if log is not None:
+        app.log = log
     app.device.device_info = {"yaml_version": DRAW_RUNS_FIRMWARE_VERSION} if firmware else {}
     page = InfoPage(app, {"page_id": InfoPage.DESCRIPTOR.page_id})
-    page.set_panel(HAUIPanel(app, {"type": "info", "title": title, "pages": pages}))
+    cfg = {"type": "info", "title": title, "pages": pages}
+    cfg.update(panel_cfg)
+    page.set_panel(HAUIPanel(app, cfg))
     return app, page
-
-
-def _turn(page, fnc_name):
-    page.callback_function_component(fnc_name, fnc_name)
 
 
 def _clear(app):
@@ -53,7 +52,7 @@ def _commands(app):
 # what a line is
 
 
-def test_a_line_is_a_text_page_and_a_marked_line_is_a_picture_page():
+def test_a_line_is_a_text_and_a_marked_line_is_a_picture():
     entries = parse_pages(
         "Doors are locked after 22:00.\n"
         "image: /local/hallway.jpg\n"
@@ -78,23 +77,21 @@ def test_a_line_that_only_looks_like_a_prefix_stays_text():
 
 
 def test_blank_lines_and_an_empty_picture_are_skipped():
-    assert parse_pages("first\n\n  \nimage:\nlast") == [
-        PageContent(text="first"),
-        PageContent(text="last"),
-    ]
+    assert parse_pages("\n\nimage:   \n  \nkeep me\n") == [PageContent(text="keep me")]
 
 
 def test_a_list_of_lines_is_read_the_same_way():
-    assert parse_pages(["first", "image: /local/x.jpg"]) == [
+    assert parse_pages(["first", {"item": "second\nthird"}]) == [
         PageContent(text="first"),
-        PageContent(picture="/local/x.jpg"),
+        PageContent(text="second"),
+        PageContent(text="third"),
     ]
 
 
 def test_a_pictures_label_is_its_file_name():
-    assert picture_label("http://ha:8123/local/hallway.jpg") == "hallway.jpg"
-    assert picture_label("/local/a%20b.png?token=1") == "a b.png"
-    assert picture_label("http://ha:8123/") == "http://ha:8123/"
+    assert picture_label("/local/hallway.jpg") == "hallway.jpg"
+    assert picture_label("https://example.com/a/b/plan.png?v=2") == "plan.png"
+    assert picture_label("https://example.com") == "https://example.com"
 
 
 # where a picture goes
@@ -118,11 +115,8 @@ def test_the_picture_area_and_text_box_are_the_ones_both_hmis_compile():
         ), orientation
 
 
-def test_a_picture_page_asks_the_hub_for_the_picture_in_that_area():
-    app, page = _show(f"first\nimage: {_PICTURE}")
-    _clear(app)
-
-    _turn(page, _FNC_NEXT_PAGE)
+def test_the_panel_asks_the_hub_for_its_picture_in_that_area():
+    app, _page = _show(f"image: {_PICTURE}")
 
     assert [request["url"] for request in app.cover_requests] == [_PICTURE]
     assert app.cover_requests[0]["rect"] == PICTURE_RECT["landscape"]
@@ -132,7 +126,7 @@ def test_a_picture_page_asks_the_hub_for_the_picture_in_that_area():
 
 
 def test_the_painted_picture_takes_the_placeholder_away():
-    app, page = _show(f"image: {_PICTURE}")
+    app, _page = _show(f"image: {_PICTURE}")
     _clear(app)
 
     app.cover(["fill 12,65,10,10,1"])
@@ -146,12 +140,13 @@ def test_a_portrait_panel_paints_the_portrait_picture_area():
     assert app.cover_requests[0]["rect"] == PICTURE_RECT["portrait"]
 
 
-def test_a_picture_that_arrives_after_the_page_turned_away_is_dropped():
-    app, page = _show(f"image: {_PICTURE}\nsecond")
+def test_a_picture_that_arrives_after_the_panel_is_gone_is_dropped():
+    app, page = _show(f"image: {_PICTURE}")
     _clear(app)
-    _turn(page, _FNC_NEXT_PAGE)
 
-    app.cover_requests[0]["on_done"](["fill 12,65,10,10,1"], None)
+    page.stop_panel(page.panel)
+
+    app.cover(["fill 12,65,10,10,1"], None)
 
     assert "fill 12,65,10,10,1" not in _commands(app)
     assert "vis tText,0" not in _commands(app)
@@ -186,73 +181,76 @@ def test_a_refresh_leaves_the_picture_alone():
     assert len(app.cover_requests) == 1, "the picture is asked for once"
 
 
-# paging
+# what the page shows
 
 
-def test_each_line_is_one_page_with_a_counter():
-    app, page = _show("first\nsecond")
-
-    assert 'tTitle.txt="Info (1/2)"' in _commands(app)
-    assert 'tText.txt="first"' in _commands(app)
-
-    _clear(app)
-    _turn(page, _FNC_NEXT_PAGE)
-    assert 'tTitle.txt="Info (2/2)"' in _commands(app)
-    assert 'tText.txt="second"' in _commands(app)
-
-    _clear(app)
-    _turn(page, _FNC_PREV_PAGE)
-    assert 'tTitle.txt="Info (1/2)"' in _commands(app)
-    assert 'tText.txt="first"' in _commands(app)
+def _text_cmd(text):
+    """The command that puts ``text`` in the area: the display breaks lines with CR."""
+    return 'tText.txt="' + text.replace("\n", "\\r") + '"'
 
 
-def test_an_arrow_shows_only_towards_a_page_that_exists():
-    app, page = _show("first\nsecond")
+def test_the_panels_lines_make_one_text():
+    app, _page = _show("Doors are locked after 22:00.\nBins go out on Tuesday.")
 
-    assert "vis btMode3,0" in _commands(app), "no page before the first"
-    assert "vis btMode4,1" in _commands(app)
-
-    _clear(app)
-    _turn(page, _FNC_NEXT_PAGE)
-
-    assert "vis btMode3,1" in _commands(app)
-    assert "vis btMode4,0" in _commands(app), "no page after the last"
+    assert _text_cmd("Doors are locked after 22:00.\nBins go out on Tuesday.") in _commands(app)
 
 
-def test_a_turn_past_the_ends_changes_nothing():
-    app, page = _show("only")
-    _clear(app)
+def test_the_text_takes_the_largest_font_that_holds_it():
+    app, _page = _show("Doors are locked.")
 
-    _turn(page, _FNC_PREV_PAGE)
-    _turn(page, _FNC_NEXT_PAGE)
-
-    assert _commands(app) == []
+    assert "tText.font=3" in _commands(app)
 
 
-def test_a_single_page_has_no_counter_and_no_arrows():
-    app, _page = _show("only")
+def test_a_long_text_is_cut_to_the_screen_and_says_so_in_the_log():
+    """The page has no pager, so what does not fit cannot be shown."""
+    log = MagicMock()
+    app, _page = _show(LONG, log=log)
+    box = _TEXT_BOXES["landscape"]
+    shown = next(cmd for cmd in _commands(app) if cmd.startswith("tText.txt="))
 
-    assert 'tTitle.txt="Info"' in _commands(app)
-    assert "vis btMode4,1" not in _commands(app)
-    assert "vis btMode3,1" not in _commands(app)
+    assert "tText.font=1" in _commands(app), "the smallest font, so as much fits as possible"
+    assert shown == _text_cmd(fit_text(LONG, 1, box)[0])
+    assert any("cut after the first screen" in call.args[0] for call in log.call_args_list)
 
 
-def test_no_pages_says_so():
+def test_a_picture_beside_a_text_shows_the_first_line_and_says_so_in_the_log():
+    log = MagicMock()
+    app, _page = _show(f"Doors are locked.\nimage: {_PICTURE}", log=log)
+
+    assert app.cover_requests == [], "only the first line is shown"
+    assert 'tText.txt="Doors are locked."' in _commands(app)
+    assert any("cannot share it" in call.args[0] for call in log.call_args_list)
+
+
+def test_no_content_says_so():
     app, _page = _show("")
 
-    assert 'tText.txt="No pages configured"' in _commands(app)
+    assert 'tText.txt="Nothing to show"' in _commands(app)
     assert 'tTitle.txt="Info"' in _commands(app)
 
 
-def test_a_text_that_does_not_fit_takes_the_pages_it_needs():
-    app, page = _show(LONG)
-    box = _TEXT_BOXES["landscape"]
-    pages = len(fit_text(LONG, 1, box))
-    assert pages > 1
+def test_the_title_is_the_panels_own_with_no_counter():
+    app, _page = _show("first\nsecond")
 
-    assert f'tTitle.txt="Info (1/{pages})"' in _commands(app)
-    assert "tText.font=1" in _commands(app), "the smallest font, so the pages stay few"
+    assert 'tTitle.txt="Info"' in _commands(app)
 
-    _clear(app)
-    _turn(page, _FNC_NEXT_PAGE)
-    assert f'tTitle.txt="Info (2/{pages})"' in _commands(app)
+
+# the shortcut row
+
+
+def test_the_six_buttons_show_the_panels_items():
+    app, _page = _show("Doors are locked.", items=["light.hall", "switch.fan"])
+
+    shown = [cmd for cmd in _commands(app) if cmd.startswith("vis bEntity")]
+    assert "vis bEntity1,1" in shown and "vis bEntity2,1" in shown
+    assert "vis bEntity3,0" in shown and "vis bEntity6,0" in shown
+
+
+def test_a_shortcut_press_executes_its_item():
+    app, page = _show("Doors are locked.", items=["light.hall"])
+    executed = []
+    page.execute_item = executed.append
+
+    page.callback_function_component("bEntity1", "item")
+
+    assert [item.get_item_id() for item in executed] == ["light.hall"]

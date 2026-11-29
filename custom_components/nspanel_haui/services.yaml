@@ -391,7 +391,8 @@ show_image:
       name: "Progressive"
       description: >-
         When on, a coarse version of the image is drawn first, so it appears
-        almost at once and then sharpens.
+        almost at once and then sharpens.  It is drawn out of the same Quality
+        figure, so it can cost the finished picture detail.
       required: false
       default: true
       selector:
@@ -406,7 +407,10 @@ show_image:
         streams a draw at the display's own rate, several times faster than that
         plan, so it usually finishes in a fraction of it.  The grid never gets
         finer than one rectangle per display pixel, so a small rectangle reaches
-        the display's own resolution before the top.
+        the display's own resolution before the top.  Because the coarse pass is
+        part of this figure rather than extra, it can cost the finished picture
+        detail - turn Progressive off for the finest picture the budget buys, or
+        raise Quality instead.
       required: false
       default: 300
       selector:

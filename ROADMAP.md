@@ -8,7 +8,7 @@ gaps is in [Release process](docs/develop/release.md). What the project is for i
 in the [documentation home](docs/README.md#how-it-works), the invariants it holds
 in [Development](docs/develop/development.md#design-invariants).
 
-The last stable release is **v0.6.0** (2026-11-29); the **v0.6** cycle it opened
+The last stable release is **v0.6.1** (2026-11-30); the **v0.6** cycle it continues
 is in progress.
 
 ## Horizons

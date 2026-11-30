@@ -696,6 +696,8 @@ async def test_send_notification_passes_all_fields_to_controller(
         sound="alert",
         text_size="auto",
         timeout=None,
+        image="",
+        camera="",
     )
     mock_esphome_ctrl.esphome.publish.assert_not_called()
 
@@ -725,6 +727,8 @@ async def test_send_notification_text_size_passthrough(mock_hass, mock_nav, mock
         sound="notification",
         text_size=2,
         timeout=None,
+        image="",
+        camera="",
     )
 
 
@@ -753,6 +757,8 @@ async def test_send_notification_timeout_passthrough(mock_hass, mock_nav, mock_e
         sound="notification",
         text_size="auto",
         timeout=10,
+        image="",
+        camera="",
     )
 
 
@@ -810,6 +816,54 @@ def test_send_notification_schema_no_longer_takes_a_type():
         SERVICE_SEND_NOTIFICATION_SCHEMA({"title": "t", "type": "critical"})
 
 
+def _picture_rule():
+    from custom_components.nspanel_haui.services import _one_picture_source
+
+    return _one_picture_source
+
+
+def test_the_picture_rule_takes_one_picture_or_none():
+    one_picture = _picture_rule()
+
+    image_only = one_picture({"image": "/local/doorbell.jpg", "camera": ""})
+    assert image_only["image"] == "/local/doorbell.jpg"
+    camera_only = one_picture({"image": "", "camera": "camera.front_door"})
+    assert camera_only["camera"] == "camera.front_door"
+    # A script forwards either field unconditionally, so both empty is no picture.
+    assert one_picture({"image": "", "camera": ""}) == {"image": "", "camera": ""}
+
+
+def test_the_picture_rule_refuses_two_pictures():
+    with pytest.raises(vol.Invalid, match="one picture"):
+        _picture_rule()({"image": "/local/a.jpg", "camera": "camera.front_door"})
+
+
+def test_the_picture_rule_refuses_a_camera_that_is_not_one():
+    with pytest.raises(vol.Invalid, match="camera entity"):
+        _picture_rule()({"image": "", "camera": "sensor.front_door"})
+
+
+@pytest.mark.asyncio
+async def test_send_notification_passes_a_picture_to_the_controller(
+    mock_hass, mock_nav, mock_esphome_ctrl
+):
+    """The popup's picture comes from the one field the call names."""
+    app = _make_app(mock_nav, mock_esphome_ctrl)
+    notif_ctrl = MagicMock()
+    app.controller["notification"] = notif_ctrl
+    mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
+
+    from custom_components.nspanel_haui.services import _handle_send_notification
+
+    call = MagicMock()
+    call.data = {"title": "Doorbell", "message": "Someone is here", "camera": "camera.front_door"}
+
+    await _handle_send_notification(mock_hass, call)
+
+    assert notif_ctrl.add_notification.call_args.kwargs["camera"] == "camera.front_door"
+    assert notif_ctrl.add_notification.call_args.kwargs["image"] == ""
+
+
 def test_send_notification_service_metadata_and_schema_agree():
     """services.yaml and SERVICE_SEND_NOTIFICATION_SCHEMA must not drift.
 
@@ -828,7 +882,8 @@ def test_send_notification_service_metadata_and_schema_agree():
     )
     metadata = yaml.safe_load(services.read_text())["send_notification"]
     yaml_fields = set(metadata["fields"])
-    schema_fields = {marker.schema for marker in SERVICE_SEND_NOTIFICATION_SCHEMA.schema}
+    inner = SERVICE_SEND_NOTIFICATION_SCHEMA.validators[0]
+    schema_fields = {marker.schema for marker in inner.schema}
     assert yaml_fields == schema_fields
     assert set(metadata["fields"]["sound"]["selector"]["select"]["options"]) == {
         *SOUND_NAMES,

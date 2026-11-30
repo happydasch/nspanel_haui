@@ -104,6 +104,10 @@ _PREVIEW_KWARGS: dict[str, dict[str, Any]] = {
         "icon": "mdi:bell",
         "icon_color": "#f69d31",
         "btn_right": _("Confirm"),
+        # A sample camera: the example notification shows a picture the way a real
+        # one does, and its card plans the sample snapshot (``sample_snapshot``) -
+        # an instance with a camera of its own previews that one (``real_camera``).
+        "camera": "camera.front_door",
     },
     "select": {"items": ["Home", "Away", "Night", "Movie"], "selected": "Home"},
     "popup_unlock": {"unlock_panel": {"key": "locked_panel", "unlock_code": "1234"}},

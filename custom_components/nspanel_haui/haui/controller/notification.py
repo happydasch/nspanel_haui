@@ -36,6 +36,21 @@ def _normalize_sound(sound: str) -> str:
     return value
 
 
+def _normalize_picture(image: str, camera: str) -> tuple[str, str]:
+    """The notification's one picture: a still address or a camera, never both.
+
+    Raises:
+        ValueError: When both are given, or the camera is not a camera entity.
+    """
+    image = str(image or "").strip()
+    camera = str(camera or "").strip()
+    if image and camera:
+        raise ValueError("A notification has one picture: give image or camera, not both")
+    if camera and not camera.startswith("camera."):
+        raise ValueError(f"A notification's camera is a camera entity: {camera!r}")
+    return image, camera
+
+
 class Notification(NamedTuple):
     """A queued notification (a tuple, so index access and equality still work)."""
 
@@ -53,6 +68,10 @@ class Notification(NamedTuple):
     # Seconds after which the notification auto-dismisses.  None/0 = it stays
     # queued until dismissed (the default; notifications never auto-close).
     timeout: int | None = None
+    # The notification's one picture: a still picture's address, or a live camera
+    # entity drawn while its popup is open. At most one of the two is set.
+    image: str = ""
+    camera: str = ""
     # Unique id, set by the controller; CPython reuses tuple ids, so id() was unsafe.
     notif_id: str = ""
 
@@ -129,14 +148,22 @@ class HAUINotificationController(HAUIBase):
         sound: str = DEFAULT_NOTIFICATION_SOUND,
         text_size: str | int = "auto",
         timeout: int | None = None,
+        image: str = "",
+        camera: str = "",
     ) -> Notification:
         """Queue a notification.
 
         Every path (the HA service, the notify entities, the ESPHome action)
         ends up here.  A persistent notification always opens immediately.
+
+        A notification carries at most one picture: a still ``image`` or a live
+        ``camera``, which its popup shows while it is open. Which one it is does
+        not widen the replacement rule below: a repeat of the same title and
+        message replaces the queued copy, picture included.
         """
         icon_color = _normalize_icon_color(icon_color)
         sound = _normalize_sound(sound)
+        image, camera = _normalize_picture(image, camera)
         force_show = force_show or persistent
 
         # A repeat replaces the queued copy so it alerts again.
@@ -162,6 +189,8 @@ class HAUINotificationController(HAUIBase):
             sound=sound,
             text_size=text_size,
             timeout=timeout,
+            image=image,
+            camera=camera,
             notif_id=uuid.uuid4().hex,
         )
         self._notifications.append(notification)
@@ -339,6 +368,8 @@ class HAUINotificationController(HAUIBase):
             notification=notification.message,
             icon_color=notification.icon_color,
             text_size=notification.text_size,
+            image=notification.image,
+            camera=notification.camera,
             notif_id=notif_id,
             btn_right=btn_right,
             button_callback_fnc=lambda _left, _right: self.remove_notification(notification),
@@ -497,6 +528,8 @@ class HAUINotificationController(HAUIBase):
                 "persistent": notification.persistent,
                 "force_show": notification.force_show,
                 "timeout": notification.timeout,
+                "image": notification.image,
+                "camera": notification.camera,
             },
         )
 

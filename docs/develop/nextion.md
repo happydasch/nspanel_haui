@@ -121,7 +121,7 @@ camera stream camera.front_door: 1.4 fps, 312 fills, snapshot 180 ms, plan 6 ms,
 | `plan` | The executor's time per frame — pure CPU, never the ceiling. |
 | `ack` | Submit to fence per completed draw: the fills at the display's rate plus the hub's publish and the fence read trip. **The one number to look at first** — it is what a frame costs beyond the picture. |
 | `busy` / `dark` / `stale` | Frames the window lost to a display still painting, a dark display, or a repaint that landed during planning. A high `busy` at a low `fps` is a panel that cannot keep up with this density. |
-| `cell` | The cell the picture is *drawn* at. Above the quality's own cell, a busy moment coarsened it; a calm scene for `REFINE_AFTER_CALM_FRAMES` frames asks it back (`WHOLE_REFINE`). |
+| `cell` | The cell the picture is *drawn* at. Above the quality's own cell, a busy moment coarsened it; a calm scene for `REFINE_AFTER_CALM_FRAMES` frames asks for the detail back (`DeltaPlanner.refine`, a detail pass). |
 
 The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its means run over the whole stream where the line's cover one window — `fps` there is `frames / age`, the rate the stream has kept since it started. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
 
@@ -200,10 +200,19 @@ does before it shows a picture: it takes the grain and keeps the edge, because a
 neighbourhood rather than half of it.
 
 Two things keep a coarsened picture from staying that way: the band above, so a coarse cell's own noise
-never counts as a change, and **a calm scene asking its picture back** (`DeltaPlanner.refine` →
-`WHOLE_REFINE`) — after `REFINE_AFTER_CALM_FRAMES` frames with nothing to paint, at most once per
-`REFINE_INTERVAL`, the rectangle is painted whole at the page's own cell. On an idle scene that paint
+never counts as a change, and **a calm scene asking for its detail back** (`DeltaPlanner.refine`) —
+after `REFINE_AFTER_CALM_FRAMES` frames with nothing to paint, at most once per `REFINE_INTERVAL`, the
+cells the coarse picture got wrong are painted at the page's own cell. On an idle scene that pass
 replaces nothing, so it costs the area once and then nothing again.
+
+That pass is **detail, not a redraw** (`_plan_detail`): the picture at the finer cell is nearly the one
+already on the panel — four cells of it are one cell of a 2-pixel grid — so it merges exactly against
+what is shown and paints only the cells beyond the dead band. Over the camera page's four areas the
+backgrounds' photographs measure 3 849–10 805 runs of detail against 10 695–18 232 for a whole paint at
+1 px, a third to two thirds of it, and a grainy but smooth view costs 0: the median filter already left
+the same picture there. The pass is bounded by `first_runs` the way a whole paint is, steps its cell up
+until the detail fits (never above the picture's own cell) and is then spent, so a budget that cannot
+afford it does not replan it on every calm frame.
 
 The loop that fetches and plans frames is in `hub/camera_stream.py`; planning runs off the worker.
 
@@ -240,7 +249,7 @@ A stream's whole paint has **no clearing fill in front of the spans** (`_full_sp
 
 ### A whole paint says why
 
-A whole paint sends every cell of the picture again, so a viewer sees it redrawn. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME`, `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER`, `WHOLE_REFINE` when a calm scene asks its detail back — and `CameraStream._send_on_worker` logs it. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint only spends a pass.
+A whole paint sends every cell of the picture again, so a viewer sees it redrawn. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME`, `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER` — and `CameraStream._send_on_worker` logs it. A **detail pass** is not one: it covers part of the area, so it carries no reason and `DeltaPlanner.detail` marks it, which the same line reports. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint only spends a pass.
 
 ### A picture is not painted one row at a time
 

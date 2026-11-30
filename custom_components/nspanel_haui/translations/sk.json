@@ -119,7 +119,7 @@
     },
     "send_notification": {
       "name": "Odoslať oznámenie",
-      "description": "Zobraziť na paneli oznámenie s nadpisom, správou, ikonou, farbou ikony a zvukom.",
+      "description": "Zobraziť na paneli oznámenie s nadpisom, správou, ikonou, farbou ikony, zvukom a voliteľne obrázkom alebo kamerou naživo.",
       "fields": {
         "device": {
           "name": "Zariadenie",
@@ -160,6 +160,14 @@
         "text_size": {
           "name": "Veľkosť textu",
           "description": "Veľkosť textu vyskakovacieho panela: „auto“ (najväčšie písmo, pri ktorom sa celá správa zmestí na jednu stránku) alebo veľkosť písma 1-3."
+        },
+        "image": {
+          "name": "Obrázok",
+          "description": "Obrázok zobrazený vo vyskakovacom paneli oznámenia namiesto jeho textovej oblasti: adresa http(s), súbor poskytovaný Home Assistantom (/local/...) alebo nahraný obrázok. Zadajte toto alebo kameru, nie oboje."
+        },
+        "camera": {
+          "name": "Kamera",
+          "description": "Kamera zobrazená naživo vo vyskakovacom paneli oznámenia, kým je otvorené, v kvalite obrazu tohto panela. Zadajte toto alebo obrázok, nie oboje."
         }
       }
     },

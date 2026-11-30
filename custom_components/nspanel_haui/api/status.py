@@ -194,6 +194,8 @@ class NotificationsView(HomeAssistantView):
                     "force_show": notification.force_show,
                     "text_size": notification.text_size,
                     "timeout": notification.timeout,
+                    "image": notification.image,
+                    "camera": notification.camera,
                 }
                 for notification in controller.get_notifications()
             ]

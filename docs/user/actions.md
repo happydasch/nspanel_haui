@@ -201,7 +201,7 @@ changes. It takes only `device`, and without one it stops the stream on every pa
   fill in front of them, so the area is never wiped to one colour for a moment.
 - **A big change is one picture.** A light switching on or a night-mode change is drawn in one pass at
   the quality you chose, and only a scene that stays that busy is drawn coarser — a scene that calms
-  down for a few frames gets its detail back, in one paint of the area.
+  down for a few frames gets its detail back, added block by block over the picture it has.
 - **A frame is dropped, not queued.** The next snapshot is fetched while the panel paints this one,
   and a display that is still busy is looked at again a tenth of a second later instead of a whole
   frame later.
@@ -258,6 +258,8 @@ automation:
 | `force_show` | no | `false` | Opens the notification immediately; if another one is open, it waits until that one is dismissed |
 | `text_size` | no | `auto` | `auto` uses the largest font that fits the message on one page. `1`–`3` sets a font size; text that does not fit is split into pages. |
 | `timeout` | no | none | Removes the notification after this many seconds (1–3600), counted from the moment it is sent, even if nobody has seen it. Without a timeout, or with `0`, it stays until dismissed. |
+| `image` | no | `""` | A picture instead of the message: an `http(s)` URL, a file in Home Assistant's `www` folder (`/local/…`) or an uploaded picture. See [Pictures in a notification](#pictures-in-a-notification). |
+| `camera` | no | `""` | A camera shown live while the popup is open, for example `camera.front_door`. See [Pictures in a notification](#pictures-in-a-notification). |
 
 ```yaml
 action: nspanel_haui.send_notification
@@ -269,6 +271,38 @@ data:
   icon_color: "#f69d31"
   sound: alert
 ```
+
+#### Pictures in a notification
+
+A notification can carry **one** picture: a still `image` or a live `camera`. Give one or the other, not
+both; an empty field means none, so a script can pass either one unconditionally.
+
+```yaml
+action: nspanel_haui.send_notification
+data:
+  title: Doorbell
+  icon: mdi:doorbell
+  camera: camera.front_door
+  sound: alert
+  timeout: 30
+```
+
+- The picture takes the popup's body area: beside the icon when the notification sets one, over the
+  wider area when it does not. Title, buttons and **Dismiss** are untouched, and a picture has no
+  pages — a long message is not paged while the picture is shown.
+- The message is drawn until the picture is on the display, then replaced by it. A notification
+  without a message says *Waiting for the camera* or names the picture's file meanwhile.
+- A live camera streams while its popup is open and stops when the popup closes, expires or you
+  navigate away; a persistent notification re-opens every 60 seconds, so its picture starts fresh
+  each time.
+- How fine that picture is, and how often a camera frame arrives, is the notification popup's
+  **Picture quality** option in the editor ([notifications](editor/device.md)). It defaults to
+  **Medium**.
+- The picture is painted by the panel's own draw program, so the firmware must be new enough to draw
+  one. On an older firmware the message stays and the panel's log says why.
+- A card render of the popup draws a still: a still `image` shows its picture's name (a card has
+  nothing to fetch), and a `camera` popup a snapshot the hub plans for it. Live mode replays what the
+  panel itself painted, camera frames included.
 
 #### On the panel
 
@@ -304,7 +338,8 @@ it as a script in Home Assistant, for example with the alias **NSPanel Notify**,
 | `silent` | theme text colour | `none` | no | no |
 
 The script, ready to paste as a script in Home Assistant:
-[`nspanel_notify.yaml`](../assets/nspanel_notify.yaml).
+[`nspanel_notify.yaml`](../assets/nspanel_notify.yaml). It takes the same fields as the action, including
+`image` and `camera`.
 
 The two colours are the accent colors of the built-in dark theme. With a custom theme, call
 `nspanel_haui.send_notification` directly and pass your own `icon_color`.
@@ -346,7 +381,7 @@ target:
 ```
 
 These entities take only a title and a message; without a title, "Home Assistant" is used. For an
-icon, a colour, a sound, `force_show` or a timeout, use `nspanel_haui.send_notification`.
+icon, a colour, a sound, `force_show`, a timeout or a picture, use `nspanel_haui.send_notification`.
 
 ## Display Updates
 

@@ -119,7 +119,7 @@
     },
     "send_notification": {
       "name": "Melding verzenden",
-      "description": "Toon een melding op het paneel met een titel, bericht, icoon, icoonkleur en geluid.",
+      "description": "Toon een melding op het paneel met een titel, bericht, icoon, icoonkleur, geluid en optioneel een afbeelding of een live camera.",
       "fields": {
         "device": {
           "name": "Apparaat",
@@ -160,6 +160,14 @@
         "text_size": {
           "name": "Tekstgrootte",
           "description": "Tekstgrootte van de pop-up: 'auto' (het grootste lettertype waarbij het hele bericht op één pagina past) of een lettergrootte 1-3."
+        },
+        "image": {
+          "name": "Afbeelding",
+          "description": "Afbeelding die in de pop-up van de melding verschijnt in plaats van het tekstvlak: een http(s)-URL, een bestand dat Home Assistant serveert (/local/...) of een geüploade afbeelding. Geef dit of een camera, niet beide."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "Camera die live in de pop-up van de melding wordt getoond zolang die open is, op de beeldkwaliteit van de meldingspop-up. Geef dit of een afbeelding, niet beide."
         }
       }
     },

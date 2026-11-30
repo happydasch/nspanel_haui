@@ -171,6 +171,8 @@ class PanelFollow:
                 sound=notification.sound,
                 text_size=notification.text_size,
                 timeout=notification.timeout,
+                image=notification.image,
+                camera=notification.camera,
             )
             self._notification_ids[source_id] = local.notif_id
 

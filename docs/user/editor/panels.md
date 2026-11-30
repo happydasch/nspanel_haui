@@ -114,8 +114,10 @@ popup** and select the popup; saving stores your version for this device and lis
 
 - **Entity popups** offer everything their panel type offers. The entity still comes from the item
   that opens the popup.
-- **Notify**, **Select** and **Unlock** offer only **Title** and **Color theme**, because a PIN or an
-  auto-close would get in the way.
+- **Notify**, **Select** and **Unlock** keep their own few options and nothing that would get in the
+  way, such as a PIN field or an auto-close: **Title**, **Color theme**, and for the notify popup its
+  **Icon color** and **Picture quality**. That quality is the density and rate a notification sent with
+  a `camera` streams at (default **Medium**).
 
 A changed popup keeps the built-in value for everything you leave unset. Its key and **Show in
 navigation** cannot be changed; it stays a popup.

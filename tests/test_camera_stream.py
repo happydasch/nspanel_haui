@@ -1207,38 +1207,49 @@ async def test_no_frame_is_fetched_while_a_camera_is_failing():
     assert stream._prefetch is None
 
 
-def test_a_scene_that_calms_gets_its_picture_back_at_the_page_s_own_cell():
+def test_a_scene_that_calms_gets_its_detail_back_at_the_page_s_own_cell():
     """A busy moment coarsens the cell for good - until the scene calms down.
 
     ``DeltaPlanner.plan`` grows the cell when an update does not fit its budget
     and never comes back, so one panning second left a page set to High drawing
-    3-pixel cells for the rest of the stream's life.
+    coarser cells for the rest of the stream's life. The frame after the request is
+    the detail the coarse picture left out, at the cell the page asked for.
     """
     app = _app()
-    stream = _stream(app, cell=2, max_runs=1000)
-    stream.planner.cell = 3  # a busy moment coarsened it
+    stream = _stream(app, cell=3, max_runs=1000)
+    # The picture on the panel at the coarser cell a busy moment chose.
+    stream.planner = stream._plan(_detailed_frame(), stream.planner.clone())[2]
+    stream.cell = 2  # what the page asked for, which the stream keeps apart
     stream._calm = REFINE_AFTER_CALM_FRAMES
 
     assert stream._send_on_worker([], planner=stream.planner.clone()) == "ok"
 
-    assert stream.planner.cell == 2, "the picture is drawn at the cell the page asked for"
-    _runs, full, _planned = stream._plan(_frame(), stream.planner.clone())
-    assert full, "and the frame that shows it paints the rectangle whole"
+    assert stream.planner.cell == 3, "the request paints nothing by itself"
+    _runs, full, planned = stream._plan(_detailed_frame(), stream.planner.clone())
+    assert planned.detail, "the frame that follows is the detail, not a redraw"
+    assert planned.cell == 2, "at the cell the page asked for"
+    assert not full, "and the rectangle is not painted again"
 
 
-def test_a_calm_scene_is_not_drawn_again_over_and_over():
-    """The whole paint a refine costs is rate-limited, however calm the scene stays."""
+def test_a_detail_pass_is_not_asked_for_over_and_over():
+    """The pass a refine costs is rate-limited, however calm the scene stays."""
     app = _app()
-    stream = _stream(app, cell=2, max_runs=1000)
+    stream = _stream(app, cell=3, max_runs=1000)
+    stream.planner = stream._plan(_detailed_frame(), stream.planner.clone())[2]
+    stream.cell = 2
+    stream._calm = REFINE_AFTER_CALM_FRAMES
+    stream._send_on_worker([], planner=stream.planner.clone())
+    # The request is spent by the frame that followed it, and the cell is coarsened
+    # again straight after - which is exactly when a second pass would be tempting.
+    stream.planner = stream._plan(_detailed_frame(), stream.planner.clone())[2]
     stream.planner.cell = 3
-    stream._calm = REFINE_AFTER_CALM_FRAMES
-    stream._send_on_worker([], planner=stream.planner.clone())
-    stream.planner.cell = 3  # coarsened again straight after
+    stream.cell = 2
     stream._calm = REFINE_AFTER_CALM_FRAMES
 
     stream._send_on_worker([], planner=stream.planner.clone())
 
-    assert stream.planner.cell == 3, "the next refine waits for its interval"
+    _runs, _full, planned = stream._plan(_detailed_frame(), stream.planner.clone())
+    assert not planned.detail, "the next refine waits for its interval"
 
 
 # a card's picture: one whole paint, planned for the panel

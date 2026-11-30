@@ -115,9 +115,9 @@ STREAM_SUMMARY_INTERVAL: Final = 30.0
 LOST_OUTCOMES: Final = ("busy", "idle", "stale", "failed")
 
 #: Calm frames - nothing to paint, or next to nothing - before a stream that a busy
-#: scene coarsened asks for the picture back at the cell its page gave it.
+#: scene coarsened asks for its picture's detail at the cell its page gave it.
 REFINE_AFTER_CALM_FRAMES: Final = 10
-#: Seconds between two whole paints a refine may cost. A calm scene sends nothing,
+#: Seconds between two detail passes a refine may cost. A calm scene sends nothing,
 #: so this only bounds how often a picture that keeps calming is drawn again.
 REFINE_INTERVAL: Final = 15.0
 
@@ -359,7 +359,7 @@ class CameraStream:
         #: Consecutive calm frames - nothing to paint, or next to nothing - which is
         #: what a refine waits for (``_refine_if_calm``).
         self._calm = 0
-        #: When this stream last painted the picture at its page's own cell again.
+        #: When this stream last added the picture's detail at its page's own cell.
         self._refined_at = 0.0
 
     @property
@@ -954,6 +954,13 @@ class CameraStream:
                 f"camera stream from {self.entity_id}: whole paint "
                 f"({planner.full_reason}), {len(runs)} fills"
             )
+        elif planner is not None and planner.detail:
+            # The other pass a viewer notices: the rectangle is not repainted, the
+            # detail a coarser picture left out is drawn over it.
+            self.app.log(
+                f"camera stream from {self.entity_id}: detail pass at cell "
+                f"{planner.cell} px, {len(runs)} fills"
+            )
 
         if not self._picture_started and self._on_first_frame is not None:
             # A widget visibility command can repaint the area under it, so it
@@ -1021,16 +1028,19 @@ class CameraStream:
         self._repaint_pending = True
 
     def _refine_if_calm(self) -> None:
-        """Draw the picture at the page's own cell again - the scene has calmed.
+        """Add the picture's detail at the page's own cell again - the scene has calmed.
 
         ``DeltaPlanner.plan`` coarsens the cell when an update does not fit its
         budget and never comes back, which is right for a scene that keeps moving
         and wrong for one that moved once: a camera that panned for a second left a
-        page set to *High* drawing 3-pixel cells for the rest of its life.
+        page set to *High* drawing 2-pixel cells for the rest of its life.
 
         A calm scene sends nothing anyway, so the frame that would have been empty
-        is the free moment to redraw the rectangle - the paint replaces nothing -
-        and ``REFINE_INTERVAL`` keeps that from happening over and over.
+        is the free moment for the pass - it replaces nothing - and
+        ``REFINE_INTERVAL`` keeps that from happening over and over. The pass is the
+        detail the coarser picture left out, not a redraw of the rectangle: a 1-pixel
+        picture over a 2-pixel one paints the cells that are visibly wrong, which is
+        a fraction of a whole paint (``DeltaPlanner.refine``).
         """
         if self.planner.cell <= self.cell:
             return
@@ -1042,8 +1052,8 @@ class CameraStream:
         was = self.planner.cell
         self.planner.refine(self.cell)
         self.app.log(
-            f"camera stream from {self.entity_id}: the scene calmed down, painting it "
-            f"again at cell {self.cell} px (it was {was} px)"
+            f"camera stream from {self.entity_id}: the scene calmed down, adding the "
+            f"detail the {was}-pixel picture left out (cell {self.cell} px)"
         )
 
     def repaint_if(self, rect: Rect) -> bool:

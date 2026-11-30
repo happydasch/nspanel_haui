@@ -31,7 +31,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from functools import partial
 from typing import ClassVar
-from urllib.parse import unquote, urlsplit
 
 from ..abstract.component import Component, ComponentRegistry
 from ..abstract.haui_page import HAUIPage
@@ -41,7 +40,7 @@ from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_NEXT_PAGE
 from ..utils.icon import parse_text_icons
 from ..utils.image_program import Rect
-from ..utils.text import TextBox, fit_line, fit_text
+from ..utils.text import TextBox, fit_line, fit_text, picture_label
 from ..version import firmware_supports_draw_runs
 
 #: What marks a picture; everything else is text. The same two words are the ``type``
@@ -94,16 +93,6 @@ def picture_rect(portrait: bool) -> Rect:
 def text_box(portrait: bool) -> TextBox:
     """The text widget of a display of this orientation (``_TEXT_BOXES``)."""
     return _TEXT_BOXES["portrait" if portrait else "landscape"]
-
-
-def picture_label(url: str) -> str:
-    """The name of a picture while the picture is not on the display.
-
-    The last segment of its path, so a card and a waiting panel say *hallway.jpg*
-    rather than the whole address; a URL without a path keeps its address.
-    """
-    path = urlsplit(url).path.rstrip("/")
-    return unquote(path.rsplit("/", 1)[-1]) or url
 
 
 @dataclass(frozen=True)

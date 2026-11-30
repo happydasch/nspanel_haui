@@ -23,6 +23,7 @@ from custom_components.nspanel_haui.haui.utils.image_stream import (
     DEFAULT_FRAME_RUNS,
     FIRST_FRAME_RUNS,
     MAX_CELL_PX,
+    MAX_FIRST_FRAME_RUNS,
     MIN_CELL_PX,
     MIN_FRAME_RUNS,
     QUALITY,
@@ -299,6 +300,33 @@ def _coverage(runs: list[str], rect: Rect) -> Image.Image:
             [x - rect.x, y - rect.y, x - rect.x + width - 1, y - rect.y + height - 1], fill=1
         )
     return mask
+
+
+def _display_blocks(
+    frame: Image.Image, rect: Rect, cell: int, *, grain: bool = False
+) -> list[list[int]]:
+    """The colour the display shows at each ``cell``-pixel block of ``rect``.
+
+    The reduction the display does - ``BOX`` over the block, quantised to its colour
+    - computed without ``image_stream._grid``, so a test that asserts against it
+    cannot agree with whatever that grid had become. ``grain`` takes a snapshot's
+    noise off first, which is what a one-pixel cell does.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import _calm_frame
+
+    canvas = cover_image(frame, rect, resample=Image.Resampling.BOX)
+    if grain:
+        canvas = _calm_frame(canvas, cell)
+    cols = math.ceil(rect.w / cell)
+    rows = math.ceil(rect.h / cell)
+    raw = canvas.resize((cols, rows), Image.Resampling.BOX).tobytes()
+    return [
+        [
+            rgb_to_rgb565((raw[at], raw[at + 1], raw[at + 2]))
+            for at in range(row * cols * 3, (row + 1) * cols * 3, 3)
+        ]
+        for row in range(rows)
+    ]
 
 
 @pytest.mark.parametrize("rect", [Rect(0, 52, 480, 268), Rect(0, 52, 320, 428)])
@@ -976,48 +1004,118 @@ def test_a_gradient_that_drifts_inside_the_band_sends_nothing(quality):
     assert planner.plan(_gradient(plane, profile.band + 32)), "beyond it the cells are painted"
 
 
-def test_a_refine_draws_the_picture_whole_at_the_cell_it_names():
-    """The inverse of coarsening: one whole paint, then deltas again.
+def _textured(rect: Rect, seed: int = 7, block: int = 16, grain: int = 30) -> Image.Image:
+    """A frame with detail between its blocks: what a photograph has.
 
-    ``plan`` grows the cell when an update does not fit its budget and never comes
-    back, because a coarser picture is cheaper every frame after it. A scene that
-    has calmed down is the one case where that is the wrong trade, and the caller
-    says so - the paint itself is the picture at the cell the page asked for.
+    Value noise - neighbouring blocks near enough to merge - plus per-pixel grain,
+    which is what a one-pixel cell is made of. Its budget is a real picture's: too
+    dear to paint whole at the finest cell, a fraction of that as detail over the
+    coarser one.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
-        WHOLE_COARSER,
-        WHOLE_REFINE,
+    rnd = random.Random(seed)
+    cols = rect.w // block + 2
+    rows = rect.h // block + 2
+    small = Image.new("RGB", (cols, rows))
+    small.putdata(
+        [
+            (rnd.randrange(40, 210), rnd.randrange(40, 200), rnd.randrange(50, 190))
+            for _ in range(cols * rows)
+        ]
     )
+    frame = small.resize((rect.w, rect.h), Image.Resampling.BICUBIC)
+    pixels = frame.load()
+    for y in range(rect.h):
+        for x in range(rect.w):
+            red, green, blue = pixels[x, y]
+            shift = rnd.randint(-grain, grain)
+            pixels[x, y] = (
+                max(0, min(255, red + shift)),
+                max(0, min(255, green + shift)),
+                max(0, min(255, blue + shift)),
+            )
+    return frame
 
-    plane = Rect(0, 0, 80, 60)
-    planner = DeltaPlanner(plane, cell=2, max_runs=MIN_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS)
-    planner.plan(_scene())
-    # The light changed: every cell moved, and the update costs more than a frame
-    # may - so the picture is drawn coarser instead of arriving late.
-    planner.plan(_scene(flicker=0.2))
-    assert planner.cell > 2, "a scene that changed everywhere coarsened the picture"
-    assert planner.full_reason == WHOLE_COARSER
 
-    planner.refine(2)
-    runs = planner.plan(_scene(flicker=0.2))
+def test_a_refine_paints_the_detail_the_coarse_picture_left_out():
+    """The inverse of coarsening: the page's own cell, painted as detail.
 
-    assert planner.cell == 2
-    assert planner.full_reason == WHOLE_REFINE
-    assert _coverage(runs, plane).getextrema() == (1, 1), (
-        "the paint covers the area, so the coarser picture leaves no cell behind"
+    ``plan`` coarsens the cell when a picture does not fit its whole-paint budget
+    and never comes back, because a coarser picture is cheaper every frame after
+    it. A scene that has calmed down is the one case where that is the wrong trade
+    and the caller says so - but the picture at the finer cell is nearly the one
+    already on the panel, so the pass paints the cells the coarse one got wrong
+    instead of the rectangle again.
+    """
+    plane = Rect(0, 0, 320, 240)
+    profile = QUALITY["high"]
+    planner = DeltaPlanner(
+        plane,
+        cell=profile.cell,
+        band=profile.band,
+        max_runs=profile.max_runs,
+        first_runs=profile.first_runs,
+        cover=True,
     )
-
-
-def test_a_refine_the_budget_cannot_afford_is_not_retried_every_frame():
-    """One paint is the answer; a picture that does not fit keeps its coarser cell."""
-    plane = Rect(0, 0, 80, 60)
-    planner = DeltaPlanner(plane, cell=2, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS)
-    planner.plan(_scene())
-    planner.refine(2)
-    planner.plan(_scene())
-    assert planner.cell > 2, "the budget decides, not the request"
-
+    frame = _textured(plane)
+    coarse = planner.plan(frame)
+    assert planner.cell > profile.cell, "High's own pixels do not fit one whole paint"
+    assert _coverage(coarse, plane).getextrema() == (1, 1), "the picture on the panel"
     paints = planner.full_paints
-    planner.plan(_scene())
 
-    assert planner.full_paints == paints, "the request was spent on that one paint"
+    planner.refine(profile.cell)
+    detail = planner.plan(frame)
+
+    assert planner.cell == profile.cell, "the picture is at the cell the page asked for"
+    assert planner.detail, "the program is the detail, not a redraw of the picture"
+    assert planner.full_paints == paints, "and it paints no rectangle whole"
+    assert _coverage(detail, plane).getextrema() != (1, 1), (
+        "the coarse picture is not painted over again"
+    )
+    whole = DeltaPlanner(
+        plane,
+        cell=profile.cell,
+        band=profile.band,
+        max_runs=profile.max_runs,
+        first_runs=MAX_FIRST_FRAME_RUNS,
+        cover=True,
+    ).plan(frame)
+    assert len(detail) * 4 < len(whole), "the detail is a fraction of the whole picture"
+
+    # Every run carries the colour the frame itself has there: the pass is the
+    # picture at the finer cell, not a smear of the coarser one.
+    blocks = _display_blocks(frame, plane, planner.cell, grain=planner.cell < 2)
+    for run in detail:
+        x, y, _width, _height, colour = (int(part) for part in run[len("fill ") :].split(","))
+        assert colour == blocks[(y - plane.y) // planner.cell][(x - plane.x) // planner.cell], (
+            f"the detail at ({x}, {y}) is a colour the frame does not have there"
+        )
+
+    assert planner.plan(frame) == [], "and the scene is still, so nothing follows it"
+
+
+def test_a_detail_never_coarsens_the_picture_and_is_answered_once():
+    """A request steps the cell down, never up, and a spent one is not replanned.
+
+    The detail is bounded by the whole-paint budget the way the picture is, so a
+    stream that cannot afford the page's cell stops at one the budget does afford -
+    and asking again is the caller's business (``_refine_if_calm``), not something
+    the planner repeats on every calm frame by itself.
+    """
+    plane = Rect(0, 0, 320, 240)
+    planner = DeltaPlanner(
+        plane, cell=8, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS, cover=True
+    )
+    frame = _scene(flicker=0.2)
+    planner.plan(frame)
+    coarse = planner.cell
+    planner.refine(2)
+    planner.plan(frame)
+
+    assert planner.cell < coarse, "the pass spends what the budget affords"
+    reached = planner.cell
+    assert planner.detail
+    assert planner.full_paints == 1, "a request costs no whole paint either"
+
+    planner.plan(frame)
+
+    assert planner.cell == reached, "answered once, not replanned every frame"

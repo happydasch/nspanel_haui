@@ -119,7 +119,7 @@
     },
     "send_notification": {
       "name": "Send notification",
-      "description": "Show a notification on the panel with a title, message, icon, icon colour and sound.",
+      "description": "Show a notification on the panel with a title, message, icon, icon colour, sound and optionally a picture or a live camera.",
       "fields": {
         "device": {
           "name": "Device",
@@ -160,6 +160,14 @@
         "text_size": {
           "name": "Text size",
           "description": "Popup body text size: \"auto\" (the largest font that fits the whole message on one page) or a font size 1-3."
+        },
+        "image": {
+          "name": "Image",
+          "description": "Picture shown in the notification's popup instead of its text area: an http(s) URL, a file Home Assistant serves (/local/...) or an uploaded picture. Give this or a camera, not both."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "Camera shown live in the notification's popup while it is open, at the notification popup's picture quality. Give this or an image, not both."
         }
       }
     },

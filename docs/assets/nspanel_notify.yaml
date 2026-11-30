@@ -61,6 +61,20 @@ fields:
     selector:
       select:
         options: ["auto", "1", "2", "3"]
+  image:
+    name: Picture
+    description: Optional picture shown in the popup instead of the message (an http(s) URL, a /local/... file or an uploaded picture). Give this or a camera, not both.
+    default: ""
+    selector:
+      text:
+        type: text
+  camera:
+    name: Camera
+    description: Optional camera shown live in the popup while it is open, at the notification popup's picture quality. Give this or a picture, not both.
+    default: ""
+    selector:
+      entity:
+        domain: camera
 variables:
   presets:
     info:
@@ -103,4 +117,6 @@ sequence:
       force_show: "{{ preset.force_show }}"
       timeout: "{{ timeout | default(0) | int(0) }}"
       text_size: "{{ text_size | default('auto') }}"
+      image: "{{ image | default('') }}"
+      camera: "{{ camera | default('') }}"
 mode: single

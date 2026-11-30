@@ -219,7 +219,8 @@ export const dashboardComponentStyles = css`
   .haui-notification-content { flex: 1; min-width: 0; }
   .haui-notification-content strong { display: block; overflow-wrap: anywhere; }
   .haui-notification-content p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .haui-notification-meta { display: flex; gap: 12px; color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
+  .haui-notification-meta { display: flex; flex-wrap: wrap; gap: 12px; color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
+  .haui-notification-source { display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; --mdc-icon-size: 16px; }
   @media (prefers-reduced-motion: reduce) {
     .haui-button, .haui-row-action { transition: none; }
   }

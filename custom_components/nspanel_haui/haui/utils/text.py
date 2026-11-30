@@ -5,6 +5,7 @@ import os
 import re
 from collections.abc import Sequence
 from typing import Any, NamedTuple
+from urllib.parse import unquote, urlsplit
 
 from ..utils.icon import get_icon
 
@@ -101,6 +102,16 @@ def parse_notification_text(text: str) -> str:
     if text.startswith("mdi:"):
         return get_icon(text)
     return text
+
+
+def picture_label(url: str) -> str:
+    """The name of a picture while the picture is not on the display.
+
+    The last segment of its path, so a card and a waiting panel say *hallway.jpg*
+    rather than the whole address; a URL without a path keeps its address.
+    """
+    path = urlsplit(url).path.rstrip("/")
+    return unquote(path.rsplit("/", 1)[-1]) or url
 
 
 _MARKDOWN_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)

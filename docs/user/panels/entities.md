@@ -171,8 +171,9 @@ What to expect:
   frame, a repair after the display woke or something else drew over it, a coarser grid, or a scene
   calm enough to ask its detail back.
 - **A busy scene does not lose its detail for good.** A camera that pans or a light switching on makes
-  the panel draw coarser blocks to keep up; after a few calm frames the picture is drawn again at the
-  block size the quality asks for, in one paint.
+  the panel draw coarser blocks to keep up; after a few calm frames the blocks the coarse picture got
+  wrong are painted at the block size the quality asks for — the detail is added over the picture, so
+  the area is not redrawn and nothing flashes.
 - **A frame is dropped, not queued.** The next snapshot is fetched while the panel paints this one,
   and a frame that arrives while the display is still busy is skipped; the one after it follows as
   soon as the display is free.

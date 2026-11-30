@@ -119,7 +119,7 @@
     },
     "send_notification": {
       "name": "Wyślij powiadomienie",
-      "description": "Pokaż powiadomienie na panelu z tytułem, wiadomością, ikoną, kolorem ikony i dźwiękiem.",
+      "description": "Pokaż powiadomienie na panelu z tytułem, wiadomością, ikoną, kolorem ikony, dźwiękiem oraz opcjonalnie obrazem lub kamerą na żywo.",
       "fields": {
         "device": {
           "name": "Urządzenie",
@@ -160,6 +160,14 @@
         "text_size": {
           "name": "Rozmiar tekstu",
           "description": "Rozmiar tekstu w okienku: \"auto\" (największa czcionka, przy której cała wiadomość mieści się na jednej stronie) lub rozmiar czcionki 1-3."
+        },
+        "image": {
+          "name": "Obraz",
+          "description": "Obraz wyświetlany w okienku powiadomienia zamiast jego obszaru tekstowego: adres http(s), plik udostępniany przez Home Assistant (/local/...) lub przesłany obraz. Podaj to albo kamerę, nie oba."
+        },
+        "camera": {
+          "name": "Kamera",
+          "description": "Kamera wyświetlana na żywo w okienku powiadomienia, dopóki jest otwarte, w jakości obrazu okienka powiadomień. Podaj to albo obraz, nie oba."
         }
       }
     },

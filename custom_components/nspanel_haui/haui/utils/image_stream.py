@@ -18,7 +18,9 @@ Three consequences shape the design:
   dark), and, if a caller asks for it, every ``refresh_every`` frames.
 * A frame over the budget coarsens the cell, which is cheap for every frame after
   it - so the cell only comes back when the caller says the scene has calmed
-  (``refine``), never on its own.
+  (``refine``), never on its own. The finer picture is painted as detail over the
+  one on the panel rather than as a redraw: only the cells the coarser picture got
+  wrong are drawn.
 
 ``plan`` is pure and synchronous: the caller fetches and decodes frames.
 """
@@ -84,7 +86,6 @@ WHOLE_REPAIR: Final = "the rectangle may no longer show the picture"
 WHOLE_REFRESH: Final = "the periodic refresh"
 WHOLE_EVERYWHERE: Final = "the whole picture changed"
 WHOLE_COARSER: Final = "a coarser cell"
-WHOLE_REFINE: Final = "the scene calmed down and the picture is drawn finer"
 #: Startup layers as ``(cell, run budget)``, coarse to fine.
 _STARTUP_PASSES: Final = ((32, 160), (16, 400), (8, 1200))
 
@@ -171,6 +172,8 @@ class DeltaPlanner:
         full_paints: Times the rectangle was painted whole.
         full_reason: Why the last program was a whole paint, or ``None`` for a
             delta (one of the ``WHOLE_*`` constants).
+        detail: Whether the last program painted the detail a coarser picture
+            left out (``refine``); it is a delta, so it never covers the area.
     """
 
     def __init__(
@@ -228,13 +231,15 @@ class DeltaPlanner:
         #: Why the last program was a whole paint (one of the ``WHOLE_*``
         #: constants), ``None`` when it was a delta.
         self.full_reason: str | None = None
+        #: Whether the last program carried detail a coarser picture left out.
+        self.detail = False
         #: The colours the panel shows, one RGB565 per cell; ``None`` until the
         #: first frame, which is then a whole paint by definition.
         self._painted: list[list[int]] | None = None
         #: Set when the panel may no longer show the painted model (``repaint``).
         self._repaint = False
-        #: Set by ``refine``: the next paint is the whole rectangle at a finer cell.
-        self._refine = False
+        #: Set by ``refine``: the finer cell the next frame adds detail at, if any.
+        self._detail: int | None = None
         #: Frames left before a whole repaint; 0 means "the next one is whole".
         self._until_refresh = 0
 
@@ -278,14 +283,17 @@ class DeltaPlanner:
             self._startup_cell = None
 
     def refine(self, cell: int) -> None:
-        """Paint the whole rectangle again at ``cell``: the scene has calmed down.
+        """Add the detail the coarser picture left out, at ``cell``: the scene calmed.
 
         ``plan`` coarsens the cell when an update does not fit its budget and never
         comes back - right for a scene that keeps moving, wrong for one that moved
         once. The caller that sees the stream sending nothing asks for the picture
-        at the cell the page gave it: the next frame paints the rectangle whole,
-        and on an idle scene that paint replaces nothing, because nothing else was
-        going to be sent.
+        at the cell the page gave it. What the next frame sends is the detail, not
+        a redraw: the picture at a finer cell is nearly the picture already on the
+        panel, so only the cells the coarser one got wrong beyond the dead band are
+        painted - a fraction of a whole paint, and no flash of the area between two
+        passes. On an idle scene that program replaces nothing, because nothing
+        else was going to be sent.
 
         Args:
             cell: The cell to draw at, clamped to ``MIN_CELL_PX``-``MAX_CELL_PX``.
@@ -294,8 +302,7 @@ class DeltaPlanner:
         cell = min(MAX_CELL_PX, max(MIN_CELL_PX, cell))
         if cell >= self.cell:
             return
-        self.cell = cell
-        self._refine = True
+        self._detail = cell
 
     def plan(self, image: Image.Image) -> list[str]:
         """The program that shows ``image``, and the painted model updated to it.
@@ -317,6 +324,13 @@ class DeltaPlanner:
             canvas = cover_image(image, self.rect, resample=Image.Resampling.BOX)
         else:
             canvas, _colour = fit_image(image, self.rect)
+        self.detail = False
+        if self._detail is not None and not self._repaint and self._startup_cell is None:
+            # A whole paint is already owed, or the picture is still a coarse startup
+            # layer: the detail belongs on the picture, so it waits for the next frame.
+            detail = self._plan_detail(canvas)
+            if detail is not None:
+                return detail
         canvas = _calm_frame(canvas, self.cell)
         if (startup := self._plan_startup(canvas)) is not None:
             return startup
@@ -326,9 +340,7 @@ class DeltaPlanner:
         # whole repaint of the same picture. A whole paint gets the larger budget -
         # it is the picture and it happens rarely - while an update pays only for
         # what changed and must leave room for the next one.
-        if self._refine:
-            reason = WHOLE_REFINE
-        elif self._painted is None:
+        if self._painted is None:
             reason = WHOLE_FIRST_FRAME
         elif self._repaint:
             reason = WHOLE_REPAIR
@@ -361,9 +373,6 @@ class DeltaPlanner:
         if whole:
             self._startup_cell = None
             self._repaint = False
-            # One paint at the requested cell is all a refine asks for: a paint that
-            # did not fit coarsened the cell again and must not keep trying.
-            self._refine = False
             self.full_paints += 1
             self._until_refresh = self.refresh_every
         else:
@@ -406,6 +415,84 @@ class DeltaPlanner:
             if len(spans) <= self.first_runs:
                 return spans, True, reason
         return _full_spans(grid), True, reason
+
+    def _plan_detail(self, canvas: Image.Image) -> list[str] | None:
+        """Paint the detail the picture on the panel left out, at ``self._detail``.
+
+        ``refine`` is the caller saying the scene has calmed and the page wants its
+        own cell back. The picture at that finer cell is mostly the picture already
+        on the panel - four cells of it are one cell of the coarser grid - so only
+        the cells that differ from what is shown by more than the dead band are
+        painted, merged exactly: the detail is the picture's own cells, never an
+        average of them. That is the detail at a fraction of a whole paint, and it
+        never empties the rectangle on its way (``_full_spans`` deliberately paints
+        no canvas first).
+
+        The cell steps up when the detail does not fit the whole-paint budget, the
+        same way ``plan`` coarsens a picture that does not fit: the request is spent
+        either way, so a budget that cannot afford the detail does not replan it on
+        every frame after it.
+
+        Returns:
+            The program, with the planner moved to the finer cell, or ``None`` when
+            there is nothing to paint against yet or no budget affords the detail -
+            the frame is then planned as the picture/update it is.
+        """
+        target = self._detail
+        if target is None or self._painted is None:
+            # Nothing on the panel to add detail to yet: the picture still to come
+            # is planned at the requested cell anyway, and it gets this afterwards.
+            return None
+        cell = target
+        while cell < self.cell:
+            grid = _grid(_calm_frame(canvas, cell), self.rect, cell)
+            shown = self._resampled(cell)
+            if shown is None:
+                return None
+            spans = _merged(grid, shown, self.band)
+            if len(spans) <= self.first_runs:
+                self._detail = None
+                self.cell = cell
+                self.detail = True
+                self.full_reason = None
+                self._painted = _painted_after(grid, spans, shown)
+                self.frames += 1
+                self.runs = len(spans)
+                return [span.run(self.rect, cell) for span in spans]
+            cell += 1
+        # Nothing within the budget adds detail: the request is answered, not retried.
+        self._detail = None
+        return None
+
+    def _resampled(self, cell: int) -> list[list[int]] | None:
+        """The painted model as it looks at ``cell``, one colour per cell.
+
+        The model is a grid at the cell it was painted with, so a pass at another
+        cell compares against the colour that covers each of its cells: the cell of
+        the model its top-left corner falls in. That is what the display shows
+        there, which is what the next span is compared with.
+        """
+        if self._painted is None:
+            return None
+        rows = math.ceil(self.rect.h / cell)
+        cols = math.ceil(self.rect.w / cell)
+        painted_rows = len(self._painted)
+        painted_cols = len(self._painted[0]) if painted_rows else 0
+        if (painted_rows, painted_cols) == (rows, cols):
+            return [row[:] for row in self._painted]
+        if not painted_rows or not painted_cols:
+            return None
+        down = painted_rows / rows
+        across = painted_cols / cols
+        return [
+            [
+                self._painted[min(painted_rows - 1, int(y * down))][
+                    min(painted_cols - 1, int(x * across))
+                ]
+                for x in range(cols)
+            ]
+            for y in range(rows)
+        ]
 
     def _plan_startup(self, canvas: Image.Image) -> list[str] | None:
         """Paint one coarse layer, leaving the requested detail untouched."""

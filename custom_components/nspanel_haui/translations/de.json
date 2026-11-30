@@ -119,7 +119,7 @@
     },
     "send_notification": {
       "name": "Benachrichtigung senden",
-      "description": "Zeigt eine Benachrichtigung mit Titel, Nachricht, Symbol, Symbolfarbe und Ton auf dem Panel an.",
+      "description": "Zeigt eine Benachrichtigung mit Titel, Nachricht, Symbol, Symbolfarbe, Ton und optional einem Bild oder einer Live-Kamera auf dem Panel an.",
       "fields": {
         "device": {
           "name": "Gerät",
@@ -160,6 +160,14 @@
         "text_size": {
           "name": "Textgröße",
           "description": "Textgröße im Popup: \"auto\" (die größte Schrift, mit der die ganze Nachricht auf eine Seite passt) oder eine Schriftgröße von 1-3."
+        },
+        "image": {
+          "name": "Bild",
+          "description": "Bild, das im Popup der Benachrichtigung statt ihres Textbereichs erscheint: eine http(s)-URL, eine von Home Assistant bereitgestellte Datei (/local/...) oder ein hochgeladenes Bild. Entweder dieses oder eine Kamera angeben, nicht beides."
+        },
+        "camera": {
+          "name": "Kamera",
+          "description": "Kamera, die im Popup der Benachrichtigung live gezeigt wird, solange es offen ist, in der Bildqualität des Benachrichtigungs-Popups. Entweder diese oder ein Bild angeben, nicht beides."
         }
       }
     },

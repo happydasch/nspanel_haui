@@ -35,12 +35,14 @@ sent with `force_show` or `persistent`, or when you tap the notification indicat
 | **Title** | A title that is too long is cut and ends in `..` |
 | **Icon** | Shown only when the notification has one, beside the text (above it in portrait), in its `icon_color` or the theme's text colour |
 | **Message** | Without an icon it uses the whole area, so more text fits; `\n` starts a new line |
+| **Picture** | A notification sent with an `image` or a `camera` shows it in place of the message, beside the icon or over the whole area without one. A camera streams while the popup is open. See [pictures in a notification](../actions.md#pictures-in-a-notification). |
 | **Dismiss** | Removes the notification; closing the popup in another way keeps it waiting |
 
 The popup picks the largest of three font sizes at which the whole message fits on one page; set
 `text_size` (1–3) to choose the size yourself. A message that does not fit even in the small font is
 split into pages: the title then shows a counter such as `(1/3)` and a header button opens the next
-page. Pages never change on their own.
+page. Pages never change on their own. A notification with a picture has no pages: the picture takes
+the body area and the counter goes with the message.
 
 ### Select
 

@@ -23,6 +23,7 @@ import { updateProgress } from '../../custom_components/nspanel_haui/frontend/ui
 import { rolloutCard } from '../../custom_components/nspanel_haui/frontend/ui/rollout-card.js';
 import { panelSideCard } from '../../custom_components/nspanel_haui/frontend/ui/panel-info.js';
 import { panelRoleMarker } from '../../custom_components/nspanel_haui/frontend/ui/panel-role.js';
+import { notificationItem } from '../../custom_components/nspanel_haui/frontend/ui/notification-item.js';
 
 const noop = () => {};
 const DIAGNOSTICS_DEMO = {
@@ -266,6 +267,13 @@ class UiPrimitivesPreview extends LitElement {
             { name: 'kitchen', kind: 'firmware', state: 'failed', error: 'The panel did not reboot.' },
             { name: 'office', kind: 'tft', state: 'not_started', error: null },
           ] } })}
+        </section>
+        <section class="gallery-card"><h2>Notification items: camera picture, still picture, text only</h2>
+          <div class="haui-notification-list">
+            ${notificationItem({ id: '1', device: 'kitchen', title: 'Doorbell', message: 'Someone is at the front door', camera: 'camera.front_door', icon: 'mdi:doorbell' }, noop)}
+            ${notificationItem({ id: '2', device: 'kitchen', title: 'Parcel', image: '/local/parcel.jpg' }, noop)}
+            ${notificationItem({ id: '3', device: 'office', title: 'Washing machine', message: 'Finished', persistent: true }, noop)}
+          </div>
         </section>
         <section class="gallery-card"><h2>Persistent editor footer</h2>${renderFooter({})}</section>
       </div>

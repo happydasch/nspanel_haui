@@ -111,23 +111,62 @@ _ICON_COLOR_SCHEMA = vol.Any(
         vol.Length(min=3, max=3),
     ),
 )
-SERVICE_SEND_NOTIFICATION_SCHEMA = vol.Schema(
-    {
-        vol.Optional("device", default=None): vol.Any(str, None),
-        vol.Required("title"): cv.string,
-        vol.Optional("message", default=""): cv.string,
-        vol.Optional("icon", default=""): cv.string,
-        vol.Optional("persistent", default=False): cv.boolean,
-        vol.Optional("icon_color", default=""): _ICON_COLOR_SCHEMA,
-        vol.Optional("sound", default=DEFAULT_NOTIFICATION_SOUND): vol.In([*SOUND_NAMES, "none"]),
-        vol.Optional("force_show", default=False): cv.boolean,
-        vol.Optional("text_size", default="auto"): vol.Any(
-            "auto", vol.All(vol.Coerce(int), vol.Range(min=1, max=3))
-        ),
-        vol.Optional("timeout", default=None): vol.Any(
-            None, vol.All(vol.Coerce(int), vol.Range(min=0, max=3600))
-        ),
-    }
+
+
+def _one_picture_source(value: dict[str, Any]) -> dict[str, Any]:
+    """Refuse a notification that names two pictures, or a camera that is not one.
+
+    A notification shows one picture in its popup: a still ``image`` or a live
+    ``camera``. An empty string passes the field schema, so the fields are read
+    here too - both empty means no picture, which is what a script that forwards
+    either field unconditionally sends.
+
+    Args:
+        value: The validated service call data.
+
+    Returns:
+        The same data, for the next validator.
+
+    Raises:
+        vol.Invalid: When both fields name a picture, or ``camera`` names
+            something that is not a camera entity.
+    """
+    image = str(value.get("image", "")).strip()
+    camera = str(value.get("camera", "")).strip()
+    if image and camera:
+        raise vol.Invalid("give image or camera: a notification has one picture")
+    if camera and not camera.startswith("camera."):
+        raise vol.Invalid(f"camera is a camera entity, not {camera!r}")
+    return value
+
+
+SERVICE_SEND_NOTIFICATION_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional("device", default=None): vol.Any(str, None),
+            vol.Required("title"): cv.string,
+            vol.Optional("message", default=""): cv.string,
+            vol.Optional("icon", default=""): cv.string,
+            vol.Optional("persistent", default=False): cv.boolean,
+            vol.Optional("icon_color", default=""): _ICON_COLOR_SCHEMA,
+            vol.Optional("sound", default=DEFAULT_NOTIFICATION_SOUND): vol.In(
+                [*SOUND_NAMES, "none"]
+            ),
+            vol.Optional("force_show", default=False): cv.boolean,
+            vol.Optional("text_size", default="auto"): vol.Any(
+                "auto", vol.All(vol.Coerce(int), vol.Range(min=1, max=3))
+            ),
+            vol.Optional("timeout", default=None): vol.Any(
+                None, vol.All(vol.Coerce(int), vol.Range(min=0, max=3600))
+            ),
+            # The notification's one picture: a still picture's address, or a
+            # camera drawn live while its popup is open. Both empty means none,
+            # so a script can pass either field unconditionally.
+            vol.Optional("image", default=""): cv.string,
+            vol.Optional("camera", default=""): vol.Any("", cv.entity_id),
+        }
+    ),
+    _one_picture_source,
 )
 SERVICE_RESET_LAST_INTERACTION_SCHEMA = vol.Schema(
     {
@@ -473,6 +512,8 @@ async def _handle_send_notification(hass: HomeAssistant, call: ServiceCall) -> N
             sound=call.data.get("sound", DEFAULT_NOTIFICATION_SOUND),
             text_size=call.data.get("text_size", "auto"),
             timeout=call.data.get("timeout"),
+            image=call.data.get("image", ""),
+            camera=call.data.get("camera", ""),
         )
 
     await _device_action(hass, call, action=_notify_action)

@@ -1816,9 +1816,13 @@ def test_a_stream_frame_reaches_a_sandbox_panel_one_program_ahead(session, env):
 
 
 def test_a_popup_card_shows_its_descriptor_sample(session, env):
+    """The notify popup opens with the sample context its card defines."""
     result = _run(env, session.async_render({"type": "notify", "key": "popup_notify"}))
 
-    assert any("Example notification" in command for command in result["commands"])
+    commands = result["commands"]
+    assert any(command.startswith("tIcon.txt=") for command in commands)
+    assert 'bBtnRight.txt="Confirm"' in commands
+    assert any(command.startswith("fill 154,70,") for command in commands)
 
 
 def test_add_panel_previews_include_a_sample_entity(session, env):

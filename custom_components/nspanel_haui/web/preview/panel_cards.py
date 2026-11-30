@@ -14,7 +14,11 @@ import logging
 from typing import Any
 
 from ...haui.page.camera import CameraPage, picture_rect, quality_profile
-from ...haui.utils.image_stream import ImageStreamError
+from ...haui.page.notify import NotifyPage, body_widget
+from ...haui.page.notify import picture_rect as notify_picture_rect
+from ...haui.utils.icon import parse_icon
+from ...haui.utils.image_program import Rect
+from ...haui.utils.image_stream import ImageStreamError, PictureQuality
 from ...haui.utils.page import get_page_class_for_panel
 from ...hub.camera_stream import plan_still_frame
 from .panel_render import _PanelRender
@@ -77,7 +81,7 @@ async def _async_render_service_responses(
 async def _async_camera_frame(
     app: VirtualNSPanelHAUI, panel_source: Any | None, panel_config: dict[str, Any]
 ) -> list[str]:
-    """The picture a card of a camera page draws, planned by the hub.
+    """The picture a card of a camera page or of a notification popup draws.
 
     A camera page paints its picture instead of describing it in widget
     commands, so a render of that page has nothing to draw without a frame.
@@ -93,8 +97,25 @@ async def _async_camera_frame(
       plans its first frame (``plan_still_frame``): a card of a camera no
       device is showing still previews the picture, at the quality the panel
       is set to. A camera that does not answer keeps the page's placeholder.
+
+    A notification popup is only ever planned from a snapshot: its panel key is
+    shared by every notification that popup shows, so the device's frame is not
+    this card's picture - and every notification's picture is the one it names.
     """
-    if get_page_class_for_panel(str(panel_config.get("type", ""))) is not CameraPage:
+    page_class = get_page_class_for_panel(str(panel_config.get("type", "")))
+    quality = quality_profile(panel_config.get("quality"))
+    if page_class is NotifyPage:
+        entity_id = str(panel_config.get("camera", "") or "")
+        if not entity_id:
+            # A still picture's card shows its name: the device's own program is
+            # the only picture a render can replay (``_RenderApp.request_picture``).
+            return []
+        rect = notify_picture_rect(
+            app.device.is_portrait,
+            body_widget(parse_icon(str(panel_config.get("icon", "") or ""))),
+        )
+        return await _async_snapshot_frame(app, entity_id, rect, quality)
+    if page_class is not CameraPage:
         # Matched by page, not by type: the camera popup's key is a panel type
         # of its own (``popup_camera``), and its card is a camera picture too.
         return []
@@ -106,7 +127,8 @@ async def _async_camera_frame(
     if not entity_id:
         # Nothing configured: the page says so itself and fetches nothing.
         return []
-    return await _async_snapshot_frame(app, entity_id, panel_config)
+    rect = picture_rect(app.device.is_portrait, bool(panel_config.get("start_enlarged", False)))
+    return await _async_snapshot_frame(app, entity_id, rect, quality)
 
 
 async def _async_device_camera_frame(
@@ -135,7 +157,7 @@ async def _async_device_camera_frame(
 
 
 async def _async_snapshot_frame(
-    app: VirtualNSPanelHAUI, entity_id: str, panel_config: dict[str, Any]
+    app: VirtualNSPanelHAUI, entity_id: str, rect: Rect, quality: PictureQuality
 ) -> list[str]:
     """Plan one whole picture of a camera for a card, off the event loop.
 
@@ -146,9 +168,11 @@ async def _async_snapshot_frame(
     none. A camera that does not answer is not replaced by the drawing either:
     the page's placeholder is the honest answer, a picture of someone else's
     front door is not.
+
+    ``rect`` and ``quality`` are the page's own: a page that has not run yet has
+    no rectangle to hand over, so the caller names the one its layout compiled and
+    the profile its panel is set to.
     """
-    rect = picture_rect(app.device.is_portrait, bool(panel_config.get("start_enlarged", False)))
-    quality = quality_profile(panel_config.get("quality"))
     picture = sample_snapshot(entity_id)
     target = real_camera(app.hass) if picture is not None else entity_id
     if target:

@@ -200,6 +200,44 @@ def test_add_notification_defaults(dummy_app):
     assert notification.icon_color is None
     assert notification.sound == "notification"
     assert notification.text_size == "auto"
+    assert (notification.image, notification.camera) == ("", "")
+
+
+def test_a_notification_carries_one_picture(dummy_app):
+    controller = HAUINotificationController(dummy_app, {})
+
+    camera = controller.add_notification("Doorbell", camera=" camera.front_door ")
+    image = controller.add_notification("Parcel", image="/local/parcel.jpg")
+
+    assert camera.camera == "camera.front_door"
+    assert camera.image == ""
+    assert image.image == "/local/parcel.jpg"
+
+
+def test_a_notification_refuses_two_pictures(dummy_app):
+    controller = HAUINotificationController(dummy_app, {})
+
+    with pytest.raises(ValueError, match="one picture"):
+        controller.add_notification("Door", image="/local/a.jpg", camera="camera.front_door")
+
+
+def test_a_notification_refuses_a_camera_that_is_not_one(dummy_app):
+    controller = HAUINotificationController(dummy_app, {})
+
+    with pytest.raises(ValueError, match="camera entity"):
+        controller.add_notification("Door", camera="sensor.front_door")
+
+
+def test_a_repeated_notification_replaces_its_queued_copy_with_its_picture(dummy_app):
+    """The picture does not widen the replacement rule: same title and message."""
+    dummy_app.controller["navigation"] = MagicMock()
+    controller = HAUINotificationController(dummy_app, {})
+
+    controller.add_notification("Door", "open", camera="camera.front_door")
+    replacement = controller.add_notification("Door", "open", image="/local/door.jpg")
+
+    assert [n.notif_id for n in controller.get_notifications()] == [replacement.notif_id]
+    assert (replacement.image, replacement.camera) == ("/local/door.jpg", "")
 
 
 def test_notification_event_includes_timeout(dummy_app):
@@ -217,6 +255,16 @@ def test_notification_event_includes_timeout(dummy_app):
     assert payload["icon_color"] is None
     assert payload["sound"] == "notification"
     assert payload["force_show"] is False
+
+
+def test_notification_event_includes_the_picture(dummy_app):
+    """An automation forwarding an alert off-device learns what the popup shows."""
+    controller = HAUINotificationController(dummy_app, {})
+
+    controller.add_notification("Doorbell", "Someone is here", camera="camera.front_door")
+
+    payload = dummy_app.fire_event_calls[-1][1]
+    assert (payload["image"], payload["camera"]) == ("", "camera.front_door")
 
 
 def test_clearing_notifications_fires_a_removed_event_for_each(dummy_app):
@@ -242,6 +290,8 @@ def test_clearing_notifications_fires_a_removed_event_for_each(dummy_app):
                 "persistent": False,
                 "force_show": False,
                 "timeout": None,
+                "image": "",
+                "camera": "",
             },
         )
     ]
@@ -650,6 +700,18 @@ def test_single_notification_popup_passes_text_size(loop_ctrl):
     key, kwargs = _opened(app)
     assert key == PopupPanelKey.POPUP_NOTIFY
     assert kwargs["text_size"] == 2
+
+
+def test_single_notification_popup_passes_its_picture(loop_ctrl):
+    """The popup learns what to paint: a camera entity or a still address."""
+    app, ctrl = loop_ctrl
+    ctrl.add_notification("Doorbell", "Someone is here", camera="camera.front_door")
+
+    ctrl.open_notifications()
+
+    key, kwargs = _opened(app)
+    assert key == PopupPanelKey.POPUP_NOTIFY
+    assert (kwargs["image"], kwargs["camera"]) == ("", "camera.front_door")
 
 
 def test_esphome_payload_carries_text_size(loop_ctrl):

@@ -3,8 +3,14 @@
 import json
 from pathlib import Path
 
-from custom_components.nspanel_haui.haui.page.notify import _FNC_NEXT_PAGE, _TEXT_BOXES, NotifyPage
+from custom_components.nspanel_haui.haui.page.notify import (
+    _FNC_NEXT_PAGE,
+    _TEXT_BOXES,
+    PICTURE_RECT,
+    NotifyPage,
+)
 from custom_components.nspanel_haui.haui.utils.color import parse_color_value
+from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
 from custom_components.nspanel_haui.haui.utils.text import fit_text
 
 LAYOUTS = Path(__file__).resolve().parent.parent / "custom_components/nspanel_haui/frontend/virtual"
@@ -22,9 +28,14 @@ WIDE = (
 
 class _Device:
     is_portrait = False
+    #: What the firmware reports; empty means an older one that cannot draw pictures.
+    device_info: dict = {}
 
     def get(self, key, default=None):
         return {}.get(key, default)
+
+    def get_locale(self):
+        return "en_US"
 
     def get_slug(self):
         return "test_slug"
@@ -350,3 +361,272 @@ def test_portrait_full_height_box_fits_a_larger_font():
 
     assert "tText.font=2" in " ".join(beside_icon.cmds)
     assert "tTextFull.font=3" in " ".join(full_width.cmds)
+
+
+# a firmware that can stream a draw program (haui/version.py DRAW_RUNS_FIRMWARE_VERSION)
+DRAWABLE = "0.6.0"
+
+
+class _Draw:
+    """The ESPHome controller as a page paints with it: one ordered timeline."""
+
+    def __init__(self, timeline: list[str]):
+        self.timeline = timeline
+
+    def draw_stream_frame(self, runs, on_done=None):
+        self.timeline.extend(runs)
+        if on_done:
+            on_done(True)
+        return True
+
+
+class _PictureApp(_App):
+    """A popup app, recording what it handed to the hub and what came back."""
+
+    def __init__(self, yaml_version: str = DRAWABLE):
+        self.device = _Device()
+        self.device.device_info = {"yaml_version": yaml_version} if yaml_version else {}
+        self.controller: dict = {}
+        # what the camera stream was asked to do, in order
+        self.streams: list[dict] = []
+        self.stream_stops = 0
+        # the picture requests, the areas they own, and stream repaints
+        self.pictures: list[dict] = []
+        self.repaints = 0
+        self.painted: list = []
+        # the frame a render replays instead of streaming one
+        self.frame: list[str] = []
+        self.logs: list[str] = []
+
+    def log(self, msg, **kwargs):
+        self.logs.append(str(msg))
+
+    def start_camera_page_stream(self, **kwargs):
+        self.streams.append(kwargs)
+
+    def stop_camera_page_stream(self):
+        self.stream_stops += 1
+
+    def camera_page_frame(self):
+        return list(self.frame)
+
+    def repaint_camera_page_frame(self):
+        self.repaints += 1
+
+    def paint_rect(self, rect):
+        self.painted.append(rect)
+
+    def request_picture(self, url, rect, on_done):
+        self.pictures.append({"url": url, "rect": rect, "on_done": on_done})
+
+
+class _PicturePanel(_Panel):
+    """A notification popup that names its picture, with the options it sets."""
+
+    def __init__(self, **values):
+        self._values = {key: value for key, value in values.items() if value}
+
+    def get(self, key, default=None):
+        return self._values.get(key, default)
+
+    def get_title(self, default=""):
+        return self._values.get("title", default)
+
+
+def _picture_page(yaml_version: str = DRAWABLE, **values) -> tuple[NotifyPage, _PicturePanel]:
+    """A started popup page and the panel it was started with.
+
+    The page's commands and the draw program it hands over go to one timeline,
+    the way the display receives them.
+    """
+    values.setdefault("icon", "mdi:bell")
+    page = NotifyPage(_PictureApp(yaml_version), {"page_id": 4})
+    page.cmds = []
+    page.send_cmd = page.cmds.append
+    page.get_color = lambda key: 0
+    page.app.controller["esphome"] = _Draw(page.cmds)
+    panel = _PicturePanel(**values)
+    page.start_panel(panel)
+    return page, panel
+
+
+def test_picture_rects_match_the_hmi_layouts():
+    """The rectangle the hub draws into follows the HMIs, like the text boxes."""
+    for orientation, rects in PICTURE_RECT.items():
+        layout = json.loads((LAYOUTS / f"layout_{orientation}.json").read_text(encoding="utf-8"))
+        widgets = {c["name"]: c["attrs"] for c in layout["pages"]["4"]["components"]}
+        for name, rect in rects.items():
+            attrs = widgets[name]
+            assert (rect.x, rect.y, rect.w, rect.h) == (
+                attrs["x"],
+                attrs["y"],
+                attrs["w"],
+                attrs["h"],
+            ), name
+
+
+def test_camera_content_streams_into_the_body_area():
+    page, panel = _picture_page(camera="camera.front_door", notification="Someone is here")
+
+    page.render_panel(panel)
+
+    # the message is drawn first: the first fill has to land after it
+    assert 'tText.txt="Someone' in " ".join(page.cmds)
+    (stream,) = page.app.streams
+    assert stream["entity_id"] == "camera.front_door"
+    assert (stream["rect"].x, stream["rect"].w) == (154, 284)
+    assert stream["quality"].cell == QUALITY[DEFAULT_QUALITY].cell
+    assert page._picture_shown is False
+
+
+def test_the_first_camera_frame_takes_the_message_away():
+    page, panel = _picture_page(camera="camera.front_door", notification=MEDIUM)
+    page.render_panel(panel)
+    page.cmds.clear()
+
+    page.app.streams[0]["on_first_frame"]()
+
+    command = " ".join(page.cmds)
+    assert "vis tText,0" in command
+    assert "tText.txt=" not in command
+    assert page._picture_shown is True
+    # a picture has no pages: its counter and next-page button go with the text
+    assert page._total_pages == 0
+    assert "vis bFncRSec,1" not in command
+
+
+def test_a_shown_camera_picture_is_repainted_not_written_over():
+    page, panel = _picture_page(camera="camera.front_door", notification=MEDIUM)
+    page.render_panel(panel)
+    page.app.streams[0]["on_first_frame"]()
+    page.cmds.clear()
+    page.app.repaints = 0
+
+    page.render_panel(panel)
+
+    assert "tText.txt=" not in " ".join(page.cmds)
+    assert page.app.repaints == 1
+
+
+def test_a_card_render_replays_the_frame_it_was_given():
+    """A render has no stream: the frame it carries is the picture the card shows."""
+    page, panel = _picture_page(camera="camera.front_door", notification=MEDIUM)
+    page.app.frame = ["fill 154,70,2,2,65535"]
+
+    page.render_panel(panel)
+
+    assert page.app.repaints == 1
+    assert page._picture_shown is True
+    assert "tText.txt=" not in " ".join(page.cmds)
+
+
+def test_a_popup_set_again_has_its_picture_painted_whole_again():
+    """The message of a fresh panel cannot outlive the picture under it."""
+    page, panel = _picture_page(camera="camera.front_door", notification=MEDIUM)
+    page.render_panel(panel)
+    page.app.streams[0]["on_first_frame"]()
+    # the same popup page, set again: the running stream is kept
+    page.start_panel(panel)
+    page.app.repaints = 0
+
+    page.render_panel(panel)
+
+    assert page.app.repaints == 1, "only a whole paint repairs the body area"
+
+
+def test_image_content_requests_the_picture_and_paints_it_after_the_text():
+    page, panel = _picture_page(image="/local/doorbell.jpg", notification="Someone is here")
+    page.render_panel(panel)
+    page.cmds.clear()
+
+    page.app.pictures[0]["on_done"](["fill 154,70,2,2,65535"], None)
+
+    assert (page.app.pictures[0]["url"], page.app.pictures[0]["rect"].x) == (
+        "/local/doorbell.jpg",
+        154,
+    )
+    assert page.cmds[-1] == "fill 154,70,2,2,65535"
+    assert "vis tText,0" in page.cmds[: page.cmds.index(page.cmds[-1])]
+
+
+def test_an_image_is_requested_once_per_address():
+    page, panel = _picture_page(image="/local/doorbell.jpg", notification=MEDIUM)
+
+    page.render_panel(panel)
+    page.render_panel(panel)
+
+    assert len(page.app.pictures) == 1
+
+
+def test_a_picture_answer_for_another_panel_is_dropped():
+    page, panel = _picture_page(image="/local/doorbell.jpg", notification=MEDIUM)
+    page.render_panel(panel)
+    answer = page.app.pictures[0]["on_done"]
+    page.start_panel(_PicturePanel(image="/local/other.jpg", notification=MEDIUM))
+    page.cmds.clear()
+
+    answer(["fill 154,70,2,2,65535"], None)
+
+    assert "fill 154,70,2,2,65535" not in page.cmds
+    assert page._picture_shown is False
+
+
+def test_a_picture_that_could_not_be_drawn_keeps_the_message():
+    page, panel = _picture_page(image="/local/missing.jpg", notification="Someone is here")
+    page.render_panel(panel)
+
+    page.app.pictures[0]["on_done"](None, ValueError("404"))
+
+    assert page._picture_shown is False
+    assert any("was not drawn" in message for message in page.app.logs)
+
+
+def test_an_older_firmware_keeps_the_message_instead_of_a_picture():
+    page, panel = _picture_page(yaml_version="", camera="camera.front_door", notification=MEDIUM)
+
+    page.render_panel(panel)
+
+    assert page.app.streams == []
+    assert 'tText.txt="' in " ".join(page.cmds)
+    assert any("cannot draw a picture" in message for message in page.app.logs)
+
+
+def test_a_picture_only_notification_says_what_it_waits_for():
+    """A notification without a message never leaves its area blank."""
+    camera, camera_panel = _picture_page(camera="camera.front_door")
+    camera.render_panel(camera_panel)
+    image, image_panel = _picture_page(image="/local/doorbell.jpg")
+    image.render_panel(image_panel)
+
+    assert "Waiting for the" in " ".join(camera.cmds)
+    assert "doorbell.jpg" in " ".join(image.cmds)
+
+
+def test_closing_the_popup_gives_the_camera_stream_back():
+    page, panel = _picture_page(camera="camera.front_door", notification=MEDIUM)
+    page.render_panel(panel)
+
+    page._stop_panel(panel)
+
+    assert page.app.stream_stops == 1
+
+
+def test_a_picture_answer_after_the_popup_closed_is_dropped():
+    page, panel = _picture_page(image="/local/doorbell.jpg", notification=MEDIUM)
+    page.render_panel(panel)
+    answer = page.app.pictures[0]["on_done"]
+    page._stop_panel(panel)
+    page.cmds.clear()
+
+    answer(["fill 154,70,2,2,65535"], None)
+
+    assert "fill 154,70,2,2,65535" not in page.cmds
+
+
+def test_an_unknown_picture_quality_falls_back_with_a_warning():
+    page, panel = _picture_page(camera="camera.front_door", notification=MEDIUM, quality="ultra")
+
+    page.render_panel(panel)
+
+    assert page.app.streams[0]["quality"].cell == QUALITY[DEFAULT_QUALITY].cell
+    assert any("unknown picture quality" in message for message in page.app.logs)

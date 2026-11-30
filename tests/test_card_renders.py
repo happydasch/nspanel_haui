@@ -157,6 +157,16 @@ def test_demo_qr_and_notify_cards_carry_sample_content(hub_loop):
     assert "vis bBtnRight,1" in notify
 
 
+def test_the_notify_card_shows_the_sample_camera_picture(hub_loop):
+    """The example notification draws its sample camera instead of a message."""
+    notify = sample_world.render_every_card(hub_loop, "eu")["popup_notify"]["commands"]
+
+    # the picture covers the body beside the icon, and takes its message away
+    assert [cmd for cmd in notify if cmd.startswith("fill 154,70,")]
+    assert "vis tText,0" in notify
+    assert 'tText.txt="' not in " ".join(notify)
+
+
 def test_demo_clock_and_weather_cards_show_the_sample_forecast(hub_loop):
     """The clock shows the sample weather and the weather page its daily forecast."""
     renders = sample_world.render_every_card(hub_loop, "eu")

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import partial
+
 from ..abstract.component import Component, ComponentRegistry
 from ..abstract.haui_event import HAUIEvent
 from ..abstract.haui_page import HAUIPage
@@ -8,7 +10,11 @@ from ..mapping.const import PopupPanelKey
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_NEXT_PAGE
 from ..utils.icon import parse_icon
-from ..utils.text import TextBox, fit_text, parse_notification_text
+from ..utils.image_program import Rect
+from ..utils.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
+from ..utils.text import TextBox, fit_text, parse_notification_text, picture_label
+from ..version import firmware_supports_draw_runs
+from .camera import QUALITY_CHOICES, quality_profile
 
 # Custom function name for the manual next-page header button.
 _FNC_NEXT_PAGE = "notif_next_page"
@@ -25,8 +31,46 @@ _TEXT_BOXES: dict[str, dict[str, TextBox]] = {
         "tTextFull": TextBox(296, 335, 2, 200),
     },
 }
+# Where a notification's picture goes: the body widget the icon rule chose, in
+# the display pixels of each HMI. The page hands this rectangle to the hub - a
+# Nextion reads back a widget's ``.txt`` and ``.val``, never its position or size
+# - so the values are the ones its layout was compiled from, and
+# ``tests/test_page_notify.py`` checks them against both generated layouts.
+PICTURE_RECT: dict[str, dict[str, Rect]] = {
+    "landscape": {
+        "tText": Rect(154, 70, 284, 170),
+        "tTextFull": Rect(12, 70, 426, 170),
+    },
+    "portrait": {
+        "tText": Rect(12, 150, 296, 240),
+        "tTextFull": Rect(12, 55, 296, 335),
+    },
+}
 # Fonts the automatic text size picks from, largest first: 48, 32 and 24 px.
 _AUTO_FONTS = (3, 2, 1)
+
+
+def body_widget(icon: str) -> str:
+    """The body widget a notification draws into.
+
+    Args:
+        icon: The notification's icon as the display draws it (``parse_icon``),
+            empty when the notification sets none.
+
+    Returns:
+        ``tText`` beside the icon, ``tTextFull`` over its slot.
+    """
+    return "tText" if icon else "tTextFull"
+
+
+def picture_rect(portrait: bool, widget: str) -> Rect:
+    """The body area a display of this orientation hands to a picture.
+
+    Args:
+        portrait: Whether the display is the portrait model.
+        widget: The body widget ``body_widget`` chose.
+    """
+    return PICTURE_RECT["portrait" if portrait else "landscape"][widget]
 
 
 class CommonNotifyPage(HAUIPage):
@@ -67,6 +111,16 @@ class NotifyPage(CommonNotifyPage):
                 label=_("Icon color"),
                 description=_("Leave empty to use the theme color."),
             ),
+            PageOption(
+                key="quality",
+                kind="select",
+                default=DEFAULT_QUALITY,
+                label=_("Picture quality"),
+                description=_(
+                    "How fine a notification's picture is, and how often a camera frame arrives."
+                ),
+                choices=QUALITY_CHOICES,
+            ),
         ],
     )
 
@@ -85,6 +139,15 @@ class NotifyPage(CommonNotifyPage):
         self._btn_right = ""
         self._button_callback_fnc = None
         self._close_callback_fnc = None
+        # The notification's one picture: a live camera or a still image, what
+        # the display was asked for, whether it holds one, and a token that drops
+        # an answer meant for content that is no longer shown.
+        self._image = ""
+        self._camera = ""
+        self._picture_requested = ""
+        self._picture_shown = False
+        self._picture_token = 0
+        self._picture_supported = False
 
     def suspends_auto_page(self) -> bool:
         """Keep a notification visible instead of switching to the idle page."""
@@ -99,6 +162,22 @@ class NotifyPage(CommonNotifyPage):
         self._text_size = panel.get("text_size", "auto")
         self._button_callback_fnc = panel.get("button_callback_fnc", None)
         self._close_callback_fnc = panel.get("close_callback_fnc", None)
+        self._image = str(panel.get("image", "") or "").strip()
+        self._camera = str(panel.get("camera", "") or "").strip()
+        # A picture still on its way belongs to content that is no longer shown;
+        # the token this panel takes with it drops that answer.
+        self._picture_requested = ""
+        self._picture_shown = False
+        self._picture_token += 1
+        self._picture_supported = firmware_supports_draw_runs(
+            (self.app.device.device_info or {}).get("yaml_version")
+        )
+        if (self._image or self._camera) and not self._picture_supported:
+            self.log(
+                "notification popup: this panel's firmware cannot draw a picture, so "
+                "the message stays instead. Update the firmware to show it.",
+                level="WARNING",
+            )
 
         # set button callbacks
         self.on_release(
@@ -128,6 +207,12 @@ class NotifyPage(CommonNotifyPage):
         )
 
     def _stop_panel(self, panel: HAUIPanel) -> None:
+        # A picture still on its way belongs to a panel that is gone, and a
+        # camera stream is the display's to give up before the close callback
+        # opens the next popup, which hands over its own area.
+        self._picture_token += 1
+        if self._camera:
+            self.app.stop_camera_page_stream()
         # run the close callback
         if self._close_callback_fnc:
             self._close_callback_fnc()
@@ -137,6 +222,12 @@ class NotifyPage(CommonNotifyPage):
         self._title = self.get("title", panel.get_title())
         self.set_title(self._title)
 
+        # The icon decides which body widget the text and the picture take.
+        self._text_box = (
+            self.COMPONENTS.t_text
+            if body_widget(self._icon) == "tText"
+            else self.COMPONENTS.t_text_full
+        )
         if self._icon:
             icon_color = self.option(panel, "icon_color")
             if icon_color is None or icon_color == "":
@@ -144,16 +235,11 @@ class NotifyPage(CommonNotifyPage):
             self.set_component_text_color(self.COMPONENTS.t_icon, icon_color)
             self.set_component_text(self.COMPONENTS.t_icon, self._icon)
             self.show_component(self.COMPONENTS.t_icon)
-            self._text_box = self.COMPONENTS.t_text
             self.hide_component(self.COMPONENTS.t_text_full)
         else:
             # No icon: hide its slot and give the text the full width.
             self.hide_component(self.COMPONENTS.t_icon)
-            self._text_box = self.COMPONENTS.t_text_full
             self.hide_component(self.COMPONENTS.t_text)
-
-        font_size, self._chunks = self._fit_text()
-        self.send_cmd(f"{self._text_box.name}.font={font_size}")
 
         if self._btn_left:
             btn_left_color = panel.get("btn_left_color", self.get_color("component_text"))
@@ -171,7 +257,33 @@ class NotifyPage(CommonNotifyPage):
             self.set_component_text(self.COMPONENTS.btn_right, self._btn_right)
             self.show_component(self.COMPONENTS.btn_right)
 
-        # Show page 1; paging updates the title counter and next-page button.
+        # A picture takes the body area over; without one the message has it, and
+        # paging shows page 1 with its counter and next-page button.
+        if self._picture_set():
+            self._render_picture(panel)
+            return
+        self._render_text()
+
+    # text
+
+    def _body_text(self) -> str:
+        """What the body says: the message, or what the picture will be.
+
+        A picture is asked for in the same render that draws this, so the area is
+        never blank: a notification without a message says what it is waiting for.
+        """
+        if self._notification.strip():
+            return self._notification
+        if self._camera:
+            return self.translate("Waiting for the camera")
+        if self._image:
+            return picture_label(self._image)
+        return self._notification
+
+    def _render_text(self) -> None:
+        """Draw the message into the body widget, paged when it does not fit."""
+        font_size, self._chunks = self._fit_text()
+        self.send_cmd(f"{self._text_box.name}.font={font_size}")
         self._start_paging()
 
     def _fit_text(self) -> tuple[int, list[str]]:
@@ -181,14 +293,130 @@ class NotifyPage(CommonNotifyPage):
         """
         portrait = hasattr(self.app, "device") and getattr(self.app.device, "is_portrait", False)
         box = _TEXT_BOXES["portrait" if portrait else "landscape"][self._text_box.name]
+        text = self._body_text()
         if self._text_size != "auto":
             font = int(self._text_size)
-            return font, fit_text(self._notification, font, box)
+            return font, fit_text(text, font, box)
         for font in _AUTO_FONTS:
-            pages = fit_text(self._notification, font, box)
+            pages = fit_text(text, font, box)
             if len(pages) <= 1:
                 break
         return font, pages
+
+    # picture
+
+    def _picture_set(self) -> bool:
+        """Whether this notification asks for a picture this display can draw."""
+        return self._picture_supported and bool(self._camera or self._image)
+
+    @property
+    def picture_rect(self) -> Rect:
+        """The rectangle of the body area on this device's display."""
+        return picture_rect(self.app.device.is_portrait, self._text_box.name)
+
+    def _render_picture(self, panel: HAUIPanel) -> None:
+        """Give the body area to the picture, or repaint the one it already holds.
+
+        The message is drawn first and the picture handed over second: a widget
+        write repaints its rectangle, so the first fill has to land after the text.
+        """
+        if self._camera:
+            self._start_stream(panel)
+            if self._picture_shown or self.app.camera_page_frame():
+                # The picture is on the display: nothing writes into the body any
+                # more (a card render has no stream and replays its frame in the
+                # repaint below).
+                self._picture_shown = True
+                self._drop_text()
+            else:
+                self._render_text()
+            # The stream is the only thing that paints here, so it paints the
+            # rectangle whole again: a page that is set again draws its own widgets
+            # where the picture was, and only a whole paint knows what to repair.
+            self.app.repaint_camera_page_frame()
+            return
+        if self._picture_shown:
+            # A still picture stays as it is: a refresh repaints widgets, not the
+            # page, and nothing here writes into its area.
+            return
+        self._render_text()
+        self._request_image()
+        if self._picture_shown:
+            # A still picture stays as it is: a refresh repaints widgets, not the
+            # page, and nothing here writes into its area.
+            return
+        self._render_text()
+        self._request_image()
+
+    def _start_stream(self, panel: HAUIPanel) -> None:
+        """Hand the body area to the camera stream (a no-op while one runs)."""
+        self.app.start_camera_page_stream(
+            entity_id=self._camera,
+            rect=self.picture_rect,
+            quality=self.quality(panel),
+            on_first_frame=partial(self._stream_started, self._picture_token),
+        )
+
+    def _request_image(self) -> None:
+        """Ask the hub for a still picture's program, once per address."""
+        if self._image == self._picture_requested:
+            return
+        self._picture_requested = self._image
+        self.app.request_picture(
+            self._image,
+            self.picture_rect,
+            partial(self._picture_ready, self._picture_token),
+        )
+
+    def _stream_started(self, token: int) -> None:
+        """The camera's first frame is on the display: take the message away."""
+        if token != self._picture_token:
+            return
+        self._picture_shown = True
+        self._drop_text()
+
+    def _picture_ready(
+        self, token: int, runs: list[str] | None, error: BaseException | None
+    ) -> None:
+        """Paint the picture the hub prepared, once it is still this panel's."""
+        if token != self._picture_token:
+            # other content, another panel or a closed page took its place
+            return
+        if error is not None or not runs:
+            self.log(
+                f"notification popup: {self._image} was not drawn"
+                f" ({error or 'no picture in it'}); its name stays",
+                level="WARNING",
+            )
+            return
+        self._picture_shown = True
+        # Hiding the body repaints its rectangle, so it goes before the fills.
+        self._drop_text()
+        self.draw_runs(runs, rect=self.picture_rect)
+
+    def _drop_text(self) -> None:
+        """Take the message away: the picture has the area now, and has no pages."""
+        self._total_pages = 0
+        self._current_page = 0
+        with self.rec_cmd:
+            self.hide_component(self._text_box)
+            self.set_title(self._title)
+            self._update_next_page_button()
+
+    def quality(self, panel: HAUIPanel) -> PictureQuality:
+        """The picture quality this panel is set to, with its density and budgets.
+
+        A value the editor does not offer can only come from a hand-edited
+        config; the popup still has to draw something, so it says so and falls
+        back to the default the lookup knows (``quality_profile``).
+        """
+        value = str(self.option(panel, "quality"))
+        if value not in QUALITY:
+            self.log(
+                f"notification popup: unknown picture quality {value!r}, using {DEFAULT_QUALITY}",
+                level="WARNING",
+            )
+        return quality_profile(value)
 
     # paging
 
@@ -203,7 +431,7 @@ class NotifyPage(CommonNotifyPage):
         else:
             self.set_component_text(
                 self._text_box,
-                self._chunks[0] if self._chunks else self._notification,
+                self._chunks[0] if self._chunks else self._body_text(),
             )
         self.show_component(self._text_box)
         self._update_next_page_button()

@@ -31,7 +31,11 @@ Everything below the entry points runs inside one `HAUINotificationController` p
 | `sound` | `str` | `"notification"` | Name of an ESPHome `play_sound` sound; `""` is silent (`"none"` is normalised to `""`) |
 | `text_size` | `str \| int` | `"auto"` | `"auto"` or a font size 1–3 |
 | `timeout` | `int \| None` | `None` | Seconds from queueing until auto-dismiss; `None`/`0` never expires |
+| `image` | `str` | `""` | A still picture the popup draws in its body: an `http(s)` URL, a `/local/…` file or an uploaded `/api/nspanel_haui/image/…` address |
+| `camera` | `str` | `""` | A camera entity drawn live while the popup is open |
 | `notif_id` | `str` | controller-generated | `uuid4().hex`; identifies the entry in events, the REST API and the list |
+
+A notification has **at most one** picture: `image` or `camera`, never both (`add_notification()` raises `ValueError`, and `camera` must be a `camera.` entity id). A picture does not widen the replacement rule — a repeat is still matched on `title` and `message`.
 
 `notif_id` is assigned when the notification is queued, never by the caller; do not substitute `id(notification)`, since CPython reuses the identity of a freed tuple and the queue replaces entries. The hub has no severity presets — `info`/`warning`/`alert`/`critical`/`silent` live in a Home Assistant script that fills in these fields ([Actions → Preset notification script](../user/actions.md#preset-notification-script)).
 
@@ -39,11 +43,13 @@ Everything below the entry points runs inside one `HAUINotificationController` p
 
 All three entry points converge on `HAUINotificationController.add_notification()`; only the HA action carries the full option set. The action schema validates `icon_color` as `#rrggbb`, an RGB565 number, `[r, g, b]` or an integer string, `sound` against `SOUND_NAMES` plus `none`, `text_size` as `auto` or `1..3`, and `timeout` as `0..3600`; a call without a matching device raises `ServiceValidationError` instead of doing nothing, and a sound name outside `SOUND_NAMES` raises `ValueError` in the controller.
 
+The action is a `vol.All(schema, _one_picture_source)`: `image` and `camera` default to `""` (no picture), so a script forwards either field unconditionally, and the wrapper refuses a call that names both or a `camera` that is not a camera entity — the service must not be the one call shape that lets an impossible combination through.
+
 | Path | Options | Notes |
 |------|---------|-------|
-| `nspanel_haui.send_notification` action | `title`, `message`, `icon`, `persistent`, `force_show`, `icon_color`, `sound`, `text_size`, `timeout` | Recommended; targets one device or every panel (omit `device`). The controller applies `force_show = force_show or persistent` |
-| `notify.<device>` / `notify.<device>_persistent_notification` | `title`, `message` only | The persistent entity sets only `persistent`; the controller's persistent rule supplies `force_show`, the loop and the icon/sound defaults |
-| ESPHome `send_notification` action | `title`, `message`, `icon`, `persistent`, `text_size`, `icon_color`, `sound` (all required by the action) | The HA action and notify entities expose the same fields as optional. Sends an `esphome.send_notification` JSON event; no force-show and no timeout |
+| `nspanel_haui.send_notification` action | `title`, `message`, `icon`, `persistent`, `force_show`, `icon_color`, `sound`, `text_size`, `timeout`, `image`, `camera` | Recommended; targets one device or every panel (omit `device`). The controller applies `force_show = force_show or persistent` |
+| `notify.<device>` / `notify.<device>_persistent_notification` | `title`, `message` only | The persistent entity sets only `persistent`; the controller's persistent rule supplies `force_show`, the loop and the icon/sound defaults. HA's `NotifyEntity` has no attachment path, so a picture is the action's |
+| ESPHome `send_notification` action | `title`, `message`, `icon`, `persistent`, `text_size`, `icon_color`, `sound` (all required by the action) | The HA action and notify entities expose the same fields as optional. Sends an `esphome.send_notification` JSON event; no force-show, no timeout and no picture (ESPHome script parameters take no defaults, so the firmware path stays text-only) |
 
 ## Queue lifecycle
 
@@ -59,7 +65,7 @@ Each accepted entry fires `NotifEvent.NOTIF_ADD`, the HA `added` event and a lis
 
 ### Queue player
 
-`open_notifications()` is the tap handler for the notification indicator: it marks the queue read and opens either the single entry (`open_notification()`, the `popup_notify` page with icon, colour, title, message and text size) or the list (`open_notification_list()`, `popup_select` in `full` mode).
+`open_notifications()` is the tap handler for the notification indicator: it marks the queue read and opens either the single entry (`open_notification()`, the `popup_notify` page with icon, colour, title, message, text size and picture) or the list (`open_notification_list()`, `popup_select` in `full` mode).
 
 - List items are `{"value": notif_id, "name": label}` with `label` set to `title: message` (or just the title without a message); selecting one opens its detail popup without closing the list, and the **Dismiss** button calls `remove_notification()`, with `close_on_button=True` closing the popup.
 - The popup carries a `notif_id` marker; `_is_notification_view()` matches that marker, and for the list the identity of the controller's selection callback, so other users of the same pages are never treated as notification views.
@@ -85,6 +91,13 @@ Expiry follows the normal removal path: timers cancelled, list refreshed, `NOTIF
 - **Icon.** `icon_color` colours it (any `parse_color_value` format); `None` or `""` uses the theme's `component_text` colour. Without an icon the icon widget is hidden and the text uses the full text area (`tTextFull`).
 - **Text.** `"auto"` picks the largest font that fits the message on one page (`_AUTO_FONTS` is 3, 2, 1 = 48, 32, 24 px); otherwise the fonts are tried largest to smallest and the smallest is paged, and a fixed `text_size` pages at that size. Fitting uses the display fonts' real glyph widths (`fit_text`, `font_metrics.json`), so the display never re-wraps and text is never truncated.
 - **Text boxes.** `_TEXT_BOXES` in `haui/page/notify.py` holds the `tText` and `tTextFull` geometry per orientation (width, height, border, `txt_maxl`) and must match the HMIs; `tests/test_page_notify.py` checks it against the exported layouts.
+- **Picture.** A notification with `image` or `camera` puts the picture where its text would go: `PICTURE_RECT` holds the same two widgets' rectangles per orientation, chosen by `body_widget()` — the one rule the page and a card both read, so they cannot drift. The picture is not part of the render's widget commands (a Nextion has no image buffer): the page hands the rectangle to the hub, which draws a program of `fill` rectangles into it, exactly as the camera page, the media sleeve and the info page do.
+  - No picture on the display yet: the message (or, without one, *Waiting for the camera* / the picture's file name) is written first, then the render hands the rectangle over — `app.start_camera_page_stream()` for a camera, `app.request_picture()` for a still. The order matters: a widget write repaints its rectangle, so the first fill has to land after the text.
+  - Picture up: nothing writes into the body any more. A re-render calls `app.repaint_camera_page_frame()`, and the stream paints the rectangle whole again; a still is asked for again only when its address changed.
+  - `app.camera_page_frame()` non-empty means a card render supplied a frame: the page replays it instead of starting a stream (`_RenderApp.start_camera_page_stream` is a no-op, and `repaint_camera_page_frame` draws the frame the render was given).
+  - On the first frame (`on_first_frame`) or a still's `on_done`, the body widget is hidden **before** the fills are drawn, and the counter and next-page button go with it: a picture has no pages.
+  - Firmware that cannot draw (`firmware_supports_draw_runs`, from the device state's `yaml_version`) logs one warning and keeps the message, the way the info page and the media sleeve do.
+  - The stream is the app's one stream, owned by the page instance (`CameraStream._page`), so a popup replaces a running camera page's stream and `_stop_panel()` gives the rectangle back **before** the close callback opens the next popup. The popup's quality is its `quality` option (default `mid`).
 - **Paging and buttons.** Long messages are split into static pages; the title shows a `(page/total)` counter and the inner-right header button advances manually, disappearing on the last page. `btn_left`/`btn_right` are shown only when set, with optional colours; the outer-right header slot keeps the normal close action, the only dismissal for buttonless popups.
 - **Lifetime.** The queue and its timers own a queued popup's lifetime. `NotifyPage.suspends_auto_page()` returns `True`, so the automatic page switch waits while a notification is on screen. The popup page also serves non-queued notices (entity unavailable, update notices, timer finished): they bypass the queue, may use `close_timeout`, and have no `notif_id`, so the controller does not treat them as notification views.
 
@@ -113,8 +126,8 @@ self.app.controller["notification"].clear_blinker_callback()                   #
 ## Events and surfaces
 
 - **Internal bus.** `NotifEvent.NOTIF_ADD`, `NOTIF_REMOVE` and `NOTIF_CLEAR` go through `app.callback_event()`; controllers, the device and the blinker react to them.
-- **HA event.** `nspanel_haui.notification` with `device`, `id`, `state` (`added`/`removed`), `title`, `message`, `icon`, `icon_color`, `sound`, `persistent`, `force_show` and `timeout`. Fired for queueing, dismissal, expiry, replacement, clearing (one `removed` per entry) and when a full queue drops the oldest.
-- **REST API** (`NotificationsView`, admin only): `GET /api/nspanel_haui/notifications/{entry_id}` returns the queue of one device or of the whole entry; `DELETE ...?device=<name>&id=<notif_id>` dismisses one entry. Both go through the app's worker.
+- **HA event.** `nspanel_haui.notification` with `device`, `id`, `state` (`added`/`removed`), `title`, `message`, `icon`, `icon_color`, `sound`, `persistent`, `force_show`, `timeout`, `image` and `camera`. Fired for queueing, dismissal, expiry, replacement, clearing (one `removed` per entry) and when a full queue drops the oldest.
+- **REST API** (`NotificationsView`, admin only): `GET /api/nspanel_haui/notifications/{entry_id}` returns the queue of one device or of the whole entry (with `image`/`camera`, so the inbox can name the picture); `DELETE ...?device=<name>&id=<notif_id>` dismisses one entry. Both go through the app's worker.
 - **Editor inbox.** `frontend/store/store.js` subscribes to the HA event for live updates, loads the initial queue over REST and dismisses through the same endpoint; the titlebar's notification centre renders that queue.
 - **Preview.** `callback_event()` publishes a `notifications` preview state, so the sandbox preview mirrors the queue.
 
@@ -143,5 +156,5 @@ Queued popups go through the notification controller, and only the controller se
 
 ## Tests
 
-`tests/test_notification.py` (queue, replacement, force-show, queue player, timers, persistent alerts, sound and waking, muted schedule entries, events), `tests/test_notification_blinker.py` (blink lifecycle), `tests/test_notify_entity.py` (notify entities) and `tests/test_page_notify.py` (text fitting, paging and popup rendering).
+`tests/test_notification.py` (queue, replacement, force-show, queue player, timers, persistent alerts, sound and waking, muted schedule entries, events), `tests/test_notification_blinker.py` (blink lifecycle), `tests/test_notify_entity.py` (notify entities) and `tests/test_page_notify.py` (text fitting, paging, popup rendering and the picture the popup hands to the hub).
 

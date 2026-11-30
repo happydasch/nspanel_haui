@@ -34,9 +34,9 @@ They live in `esphome/nspanel_haui/display.yaml`:
 | `wake_up_page` | `0` | page shown after *hardware* sleep. The display state machine never hardware-sleeps (System page 0 stays visible, the backlight dims), so it matters only if hardware sleep is requested explicitly |
 | `tft_url` | `$tft_update_url` | compile-time default TFT URL, overridable per device YAML; the hub always passes the URL of the TFT it installs. Validation also requires it next to `tft_upload_http_buffer_size_tx` |
 | `tft_upload_http_buffer_size_tx` | `2048` | HTTP TX buffer for the TFT download: GitHub redirects release TFTs to a signed URL of about 870 characters, and the ESP-IDF default of 512 fails with `HTTP_CLIENT: Out of buffer` |
-| `max_queue_size` | `800` | caps the command queue so a Nextion buffer overflow cannot strand entries and fragment the heap; 800 absorbs a full panel render plus concurrent state updates |
+| `max_queue_size` | `800` | caps the command queue so a Nextion buffer overflow cannot strand entries and fragment the heap; 800 absorbs a full panel render plus concurrent state updates, and the depth costs nothing per pass (the pending walk starts at the commands still waiting) |
 | `max_commands_per_loop` | `24` | bounds commands *sent* and replies *parsed* per loop; with `command_spacing` set the pacer leaves one command per component phase, so on the transmit path it is inert and only bounds reply parsing (and an unpaced phase, which it caps at the `draw_window` a draw keeps in flight) |
-| `command_spacing` | `2ms` | enables the pacer globally. The ESP32 loop timestamp is constant within a component phase, so at most one queued command leaves per phase; with `loop_interval` that is one command every 2 ms, keeping bursts out of the Nextion's 1 KB RX buffer |
+| `command_spacing` | `2ms` | enables the pacer globally. The ESP32 loop timestamp is constant within a component phase, so at most one queued command leaves per phase; with `loop_interval` that is one command every 2 ms, keeping bursts out of the Nextion's 1 KB RX buffer. It is not wall-clock: a phase woken by the display's reply also runs a command ([below](#every-acknowledgement-runs-a-component-phase)) |
 | `on_setup`, `on_page`, `on_touch` | — | triggers after the firmware connects to the display, on a page change, and on a touch |
 | `on_buffer_overflow` | — | logs the warning and publishes a `buffer_overflow` event, which starts [buffer overflow recovery](#buffer-overflow-recovery) |
 
@@ -68,6 +68,20 @@ The pacer compares the spacing against `App.get_loop_component_start_time()`, a 
 
 Those counts are flat in the number of panel items (only the visible tiles render), so pacing alone sets the cost. An average command is ~14 characters plus three `0xFF` terminators: 2 ms per command is ~8.6 KB/s, well under the 921600 UART's ~92 KB/s, and the 1 KB RX buffer covers ~60 commands (120 ms) while the display draws a page. `4ms` is the safer fallback if a slow display overflows: ~4.3 KB/s, still 4× the old behaviour.
 
+### Every acknowledgement runs a component phase
+
+Two facts about ESPHome 2026.11 make a phase a resource the display consumes:
+
+- **A reply wakes a whole phase.** `USE_UART_WAKE_LOOP_ON_RX` is on by default on an ESP32 with networking: the UART's RX interrupt calls `Application::wake_loop_isrsafe()`, and any wake runs the **complete** component phase (`do_component_phase = wake_request_take() || …`), not just the display's turn in it. The firmware sets `bkcmd=3`, so the panel acknowledges *every* command it executes.
+- **The loop interval is not the phase rate.** `loop_interval: 2ms` is the floor (`esphome: loop_interval` gates a phase on a timer); during a draw the ceiling is set by the display instead. At the measured 657 fills/s the firmware runs ~650 full phases a second — every component, the scheduler tail and the API included — for as long as a draw or a camera stream lasts. **Lowering `loop_interval` therefore does nothing for a draw**, and raising it does not make one cheaper: what a draw costs is the phase *count* times the cost *per phase*.
+
+That cost per phase is what the firmware had to pay back, and it is two things:
+
+- **The UART write.** With `tx_buffer_size` unset, ESP-IDF's `uart_write_bytes()` blocks until the 128-byte hardware FIFO has taken the whole write. One unpaced phase (`max_commands_per_loop` = 24 fills ≈ 670 bytes) was ~6 ms spent inside the display component's phase, with everything else waiting behind it — nothing showed up anywhere, because ESPHome only warns above 50 ms. `hardware.yaml` now gives the UART a 1024-byte transmit ring (the display's own instruction buffer), so a write copies and returns, and the vendored component **waits for room in that ring** rather than writing into a full one: a command and its terminator leave in one piece, and a queue entry keeps a deferred command for the next phase. A ring smaller than one phase would only turn blocking into deferring, which is what `tests/test_esphome_yaml.py` guards.
+- **The queue pass.** `process_pending_in_queue_()` used to walk `nextion_queue_` from the front on every phase — up to `max_queue_size` (800) entries, hundreds of times a second. Everything still waiting is a run at the back (the queue is kept in transmit order), so the pass now starts there and costs the pending commands, which a draw keeps at `draw_window`.
+
+The draw's own enqueue pass is not phase work at all — it runs on a `script` timer — so `draw_queue_poll` is 8 ms rather than one phase per look: the window is refilled at a 3 000-fills/s ceiling against a link that carries ~2 300 forty-byte runs a second and a panel that acknowledges ~657, so nothing idles behind the poll and the longest lambda in the firmware runs 125 times a second instead of 500.
+
 ### A draw paces itself instead
 
 A page render is a burst the display has to survive while it re-lays-out widgets, so the pacer keeps it slow; a draw is thousands of `fill` instructions the display does not have to think about, and a fixed 2 ms per fill cost `runs × 2 ms` — 24 s at the top of the `quality` range. `draw_runs` switches the pacer off for a program (`draw_spacing: '0'`, `image.yaml`) and flow-controls the stream by the display's own acknowledgements:
@@ -77,8 +91,8 @@ A page render is a burst the display has to survive while it re-lays-out widgets
 - A finished program is forgotten: `haui_draw_report` clears `haui_draw_program`, `ok` and `awaiting` before it publishes, so a later overflow cannot re-send a band of an image that is long done; `haui_draw_retry` takes a `retry` parameter so a re-send starts with the one-shot guard already set.
 - A page change ends a draw: the hub cancels its slice queue on `goto_page`, and the firmware's `goto_page` stops `haui_draw_runs` and `haui_draw_enqueue_batch`, clears the program state and restores the pacer before queueing the page, so the band already sent finishes on the old page. `_handle_page_event` cancels again for a page the display switched to on its own, and a report for the cancelled pass finds no draw in flight.
 - A camera stream's rectangle can change without a page change: the magnifier clears the area it gives up and hands the stream another one, and the hub drops the rest of the pass in flight in that same worker turn (`cancel_stream_draw`), because a full-screen frame is seconds of bands, the abandoned pass would paint a layout that is gone, and the stream owning the new rectangle cannot send while the display is busy (`CameraStream._frame_status`). The slice on the wire finishes and the new stream's first frame follows; only a stream's own pass is cut, a service image or a page's own draw is left to the pass that replaces it.
-- The enqueue pass keeps `draw_window` fills in flight (unsent or unacknowledged, exactly what `queue_size()` counts) and looks again every `draw_queue_poll` (one component phase); a run only goes out when an acknowledgement freed a place, so **the display's own rate is the rate of the draw** — a slow display is never overrun (24 × a 40-byte fill is the display's whole 1 KB instruction buffer at its worst, and about 600 bytes for the ~25-byte fills a picture is made of) and a quick one is streamed until the UART is the limit (921600 baud carries a 25-byte `fill` every 0.27 ms, about 3 700 a second against the pacer's 500).
-- With the pacer off, one phase transmits everything queued up to `max_commands_per_loop` (24, matching the window), so no phase dumps more than ~600 bytes at the display; and a display that stops acknowledging is caught by the draw: after `draw_stall_polls` passes with neither a freed place nor a queued run it fails the program and reports.
+- The enqueue pass keeps `draw_window` fills in flight (unsent or unacknowledged, exactly what `queue_size()` counts) and looks again every `draw_queue_poll` (8 ms); a run only goes out when an acknowledgement freed a place, so **the display's own rate is the rate of the draw** — a slow display is never overrun (24 × a 40-byte fill is the display's whole 1 KB instruction buffer at its worst, and about 600 bytes for the ~25-byte fills a picture is made of) and a quick one is streamed until the UART is the limit (921600 baud carries a 25-byte `fill` every 0.27 ms, about 3 700 a second against the pacer's 500).
+- With the pacer off, one phase transmits everything queued up to `max_commands_per_loop` (24, matching the window), so no phase dumps more than ~600 bytes at the display — and the UART's transmit ring holds that much, so the phase copies its writes instead of blocking on the wire ([above](#every-acknowledgement-runs-a-component-phase)); a display that stops acknowledging is caught by the draw: after `draw_stall_polls` passes with neither a freed place nor a queued run it fails the program and reports.
 
 The hub plans its run budget at the pacer's pace anyway (`draw_wire.COMMAND_SPACING_MS`), a number it can trust, and `res_draw`'s `elapsed_ms` reports what the panel really took for one **slice**, logged as `runs/s` ([how to read those lines](#measuring-a-panels-real-draw-rate)). The fence timeout uses `draw_wire.RUN_MS_CEILING` (8 ms per run) instead, because a slow panel legitimately takes longer than the planned pace and a slice cut short restarts the firmware's program (`mode: restart`).
 
@@ -206,9 +220,24 @@ millisecond and a half whatever its area, so a program's time is its run count (
 650, measured on the reference panel). A whole paint may spend `HIGH_PAINT_RUNS`/`MID_PAINT_RUNS`/
 `LOW_PAINT_RUNS` — six, four and three seconds at that rate — and an update `max_runs`. The ceiling is
 what a coarser picture and the detail pass buy back; without it a 1-pixel photograph's 10 000-18 000
-runs were fifteen seconds of a panel painting that one picture. Over the 12 backgrounds at
-the camera page's landscape area, High's picture lands on the display's own pixels in nine of twelve
-at 378-3 843 runs and one cell coarser for the three textured ones.
+runs were fifteen seconds of a panel painting that one picture.
+
+**Every pass builds on the one before it.** Only the first pass of a stream covers the rectangle,
+because nothing of the picture is on the panel yet; from then on the planner plans each pass against
+the model of what is *shown* (`DeltaPlanner._shown`, the painted grid resampled at the pass's own cell)
+and sends only the cells that differ from it by more than the dead band. That holds for the startup
+ladder (`_STARTUP_PASSES`: 32, 16, 8 px) and for the picture itself, which is the pass at the page's
+own cell. Coarsening a pass that does not fit its budget keeps the model too: the coarser pass paints
+what the panel is missing instead of repainting the picture the frame before it already put there, and
+the cell comes back through `refine`. Over the 12 backgrounds at the camera page's landscape area,
+High is 211-4 348 runs for the whole build (median 991, i.e. 1.5 s) and lands on the display's own
+pixels in nine of twelve; the three textured illustrations end on 2 px and 3 px, which their detail
+pass then sharpens. Medium and Low stay on their own cell for all twelve at 1-2 514 runs.
+
+A pass over a coarse layer may also merge neighbours within `PAINT_TOLERANCE` (`building` in
+`DeltaPlanner.plan`): the panel shows a coarse version of the picture, so a cell absorbed into a
+neighbour's span is a colour it did not have anyway. An *update* stays exact — the picture is up, and
+absorbing a cell would repaint one that is already right.
 
 Two things keep a coarsened picture from staying that way: the band above, so a coarse cell's own noise
 never counts as a change, and **a calm scene asking for its detail back** (`DeltaPlanner.refine`) —
@@ -217,14 +246,15 @@ cells the coarse picture got wrong are painted at the page's own cell. On an idl
 replaces nothing, so it costs the area once and then nothing again.
 
 That pass is **detail, not a redraw** (`_plan_detail`): the picture at the finer cell is nearly the one
-already on the panel — four cells of it are one cell of a 2-pixel grid — so it merges exactly against
-what is shown and paints only the cells beyond the dead band. On the same 12 backgrounds at the
-camera page's landscape area a picture that fits High's ceiling costs nothing here (the panel already
-shows the page's cell) and a textured one costs 2 818-3 199 runs for the detail against 6 100-10 982
-for a whole paint at 1 px. It is bounded by `first_runs` the way a whole paint is, steps its cell up
-until the detail fits (never above the picture's own cell) and is then spent, so a budget that cannot
-afford it does not replan it on every calm frame. `REFINE_AFTER_CALM_FRAMES` (3) and `REFINE_INTERVAL`
-(4 s) are what a viewer waits for it on a scene that has just calmed.
+already on the panel — four cells of it are one cell of a 2-pixel grid — so it merges within
+`PAINT_TOLERANCE` against what is shown, like every pass that builds a picture up over a coarser one,
+and paints only the cells beyond the dead band. It is bounded by `first_runs` the way a whole paint is,
+steps its cell up until the detail fits (never above the picture's own cell) and is then spent, so a
+budget that cannot afford it does not replan it on every calm frame. What that budget cannot buy is
+the step itself: the three heaviest sample backgrounds build at 2-3 px under High and their detail at
+1 px costs 4 859-10 242 runs — 7.5-16 seconds — which is not a pass any stream should spend on a calm
+frame. `REFINE_AFTER_CALM_FRAMES` (3) and `REFINE_INTERVAL` (4 s) are what a viewer waits for it on a
+scene that has just calmed.
 
 The loop that fetches and plans frames is in `hub/camera_stream.py`; planning runs off the worker.
 
@@ -250,7 +280,7 @@ Its timing is why a frame costs its paint rather than the fetch plus the paint. 
 
 ### A whole paint merges within the dead band
 
-An update's merge is exact (`_merged` in `haui/utils/image_stream.py`): joining a changed cell with a neighbour that is already right repaints that neighbour for nothing. A **whole paint** covers every cell anyway, so it merges neighbours within `PAINT_TOLERANCE` (12 a channel) and a photograph collapses into spans instead of one `fill` per cell. Two rules keep it honest:
+An update's merge is exact (`_merged` in `haui/utils/image_stream.py`): joining a changed cell with a neighbour that is already right repaints that neighbour for nothing, and absorbing a cell into a span would record a colour the panel does not show for it. A pass that **builds a picture up over a coarser one** — a whole paint, a startup layer, the picture over the ladder, a detail pass — covers cells the coarser picture got wrong anyway, so it merges neighbours within `PAINT_TOLERANCE` (12 a channel) and a photograph collapses into spans instead of one `fill` per cell. Two rules keep it honest:
 
 - **`PAINT_TOLERANCE` stays inside the band:** the model records the span's colour, so the next update sees a difference the band already hides, and a wider merge would repaint the cells it saved.
 - **A span is compared with its own colour, never with its neighbour:** cell against cell would walk the error across the row, so a ten-cell span could be ten tolerances away from where it started.
@@ -261,13 +291,13 @@ A stream's whole paint has **no clearing fill in front of the spans** (`_full_sp
 
 ### A whole paint says why
 
-A whole paint sends every cell of the picture again, so a viewer sees it redrawn. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME`, `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER` — and `CameraStream._send_on_worker` logs it. A **detail pass** is not one: it covers part of the area, so it carries no reason and `DeltaPlanner.detail` marks it, which the same line reports. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint only spends a pass.
+A whole paint sends every cell of the picture again, so a viewer sees it redrawn. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME` (the first pass of a stream, which is also the ladder's first layer and the only pass a replay can describe the area from), `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER` when even a whole paint is too dear at the page's cell — and `CameraStream._send_on_worker` logs it. A **detail pass** is not one: it adds to the picture already on the panel, so it covers part of the area, carries no reason and `DeltaPlanner.detail` marks it, which the same line reports. Every ladder layer after the first and the picture built over it add to what is shown rather than repaint it; the picture reports itself as a detail pass, the finer layers stay quiet because the first one already named the startup in the log. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint only spends a pass.
 
 ### A picture is not painted one row at a time
 
 Cells become `fill` rectangles in **one place**, `image_program.cover_rectangles()`, used by a still picture (`image_program._spans`) and a camera frame (`image_stream._merged`): a rectangle grows **right from an uncovered cell, then down over that whole width**, always compared with its own origin colour, with `same` (how two colours count as one) and `wanted` (which cells have to be painted — the stream's dead band, or a still pass's painted grid) passed in. Row batching instead — merging within a row, joining two rows only when their columns match — left a photograph one fill per row per colour change: on a grainy 170 px picture at tolerance 16, 61 % of the painted area came out in line-like runs at 2-pixel cells against 1.7 % now, and the cover needs no more fills (1 872 → 1 736 at cell 2, 4 733 → 3 729 at cell 1).
 
-The stream puts `_denoised` in front of it: each cell averaged with its neighbours within `PAINT_TOLERANCE`, which removes sensor noise and leaves an edge and a one-cell subject where a median would eat them. It is a **fallback, not a step** — a whole paint is drawn from the frame's own cells, and only when they do not fit `first_runs` is the smoothed grid tried, at the same cell, before the picture is made a pixel coarser; smoothing every frame measured 40 % fewer fills on a 1/f photograph at High but lost its high-frequency structure (0.026 against 0.066 correlation with the frame's own detail). A frame finer than the rectangle never needs it: the cell's `BOX` average is already nine source pixels (`SNAPSHOT_SCALE`). The startup layers (`_STARTUP_PASSES`) do smooth unconditionally — their budgets are a few hundred runs and they are not the picture.
+The stream puts `_denoised` in front of it: each cell averaged with its neighbours within `PAINT_TOLERANCE`, which removes sensor noise and leaves an edge and a one-cell subject where a median would eat them. It is a **fallback, not a step** — a whole paint is drawn from the frame's own cells, and only when they do not fit `first_runs` is the smoothed grid tried, at the same cell, before the picture is made a pixel coarser; smoothing every frame measured 40 % fewer fills on a 1/f photograph at High but lost its high-frequency structure (0.026 against 0.066 correlation with the frame's own detail). A frame finer than the rectangle never needs it: the cell's `BOX` average is already nine source pixels (`SNAPSHOT_SCALE`). The startup layers (`_STARTUP_PASSES`) are built on each other like every other pass — each one is a delta over the layer below, so smoothing them bought 2 265 → 2 210 fills across the 12 backgrounds and is gone with the rest of the pre-filtering.
 
 ### What a draw program is
 
@@ -308,6 +338,8 @@ The acknowledged draw removes the overflow by construction (24 fills in flight, 
 max_queue_size × command_spacing  ≤  max_queue_age
         800 × 2 ms = 1.6 s        <  8 s
 ```
+
+It is a bound, not a measurement: `command_spacing` is a wall-clock minimum between commands, and one phase carries one, so the slowest drain is `loop_interval` per command (equal to the spacing here) while a display that keeps answering wakes extra phases and drains faster than the interval — never faster than the spacing. The age limit has to cover the slow side, which is the one this config sets.
 
 At 16 ms it read `800 × 16 ms = 12.8 s > 8 s`: once ~500 commands were queued the tail expired **unsent**, and a heavy page silently kept stale widgets instead of merely drawing slowly. Raise `command_spacing` past ~10 ms and that returns — raise `max_queue_age` with it. `tests/test_esphome_yaml.py` checks the inequality against the component's own default.
 

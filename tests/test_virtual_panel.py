@@ -1281,6 +1281,21 @@ def _replay(env, app) -> list[str]:
     return list(_run(env, app.async_run_on_worker(app.controller["esphome"].page_commands)))
 
 
+def _picture(env, app, rect) -> list[str]:
+    """The confirmed picture of ``rect``, as a viewer attaching late is seeded with it.
+
+    A replay describes the area only after a pass that covers it has completed
+    (``picture_commands``); before that the fills are a stream's business, not the
+    page's.
+    """
+    esp = app.controller["esphome"]
+
+    def _confirmed() -> list[str]:
+        return esp.picture_commands(rect.x, rect.y, rect.w, rect.h)
+
+    return list(_run(env, app.async_run_on_worker(_confirmed)))
+
+
 def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
     """The camera page, planner, packed transport and browser feed are all real."""
     panel = {"type": "camera", "key": "front", "item": {"item": "camera.front"}}
@@ -1303,6 +1318,11 @@ def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
         assert commands[first].endswith(",63488")
         assert "vis tView,0" in commands[:first], "the placeholder is hidden before the paint"
         late: list[dict] = []
+        # A viewer is seeded from the page's replay and from the picture the panel
+        # confirmed (``picture_commands``), which describes the area only once a pass
+        # that covers it has completed.
+        rect = picture_rect(False)
+        _wait(lambda: _picture(env, host.app, rect))
         env.loop.call_soon_threadsafe(lambda: host.attach("camera-late", late.append))
         _wait(lambda: commands[first] in _commands(late))
     finally:
@@ -1567,7 +1587,9 @@ def test_a_card_fetches_the_snapshot_of_a_camera_no_device_shows(env, monkeypatc
 
     rect = picture_rect(False)
     width, height = camera_stream.snapshot_size(rect)
-    assert calls == [("camera.driveway", width, height)], "one snapshot, finer than the picture area"
+    assert calls == [("camera.driveway", width, height)], (
+        "one snapshot, finer than the picture area"
+    )
     assert runs == camera_stream.plan_still_frame(
         picture.getvalue(), rect, QUALITY[DEFAULT_QUALITY]
     )

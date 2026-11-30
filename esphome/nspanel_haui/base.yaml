@@ -24,9 +24,9 @@ esp32:
 
 # ESPHome Configuration
 esphome:
-  # 2026.11.0 is the API baseline; the vendored nextion patch adds only the TFT
-  # upload retry fix. See esphome/nextion_patch/README.md for the removal
-  # condition; bump this and requirements-esphome.txt together.
+  # 2026.11.0 is the API baseline; the vendored nextion patch adds the TFT upload
+  # retry fix and a bounded write/pending walk. See esphome/nextion_patch/README.md
+  # for the removal condition; bump this and requirements-esphome.txt together.
   min_version: 2026.11.0
   # Component phase every 2 ms (ESPHome's default is 16 ms). The Nextion pacer
   # leaves at most one command per component phase, so the loop interval *is*
@@ -34,6 +34,14 @@ esphome:
   # took 1.8-2.5 s and a paging step 0.4-0.5 s. Keep this at or below
   # ``command_spacing`` in display.yaml — a faster loop alone does not raise the
   # command rate, a slower one silently lowers it.
+  #
+  # It is a whole-firmware knob, not only the display's clock: ESPHome wakes the
+  # loop on every byte the display sends, and a wake runs a *complete* component
+  # phase. With ``bkcmd=3`` the panel acknowledges every command, so while a draw
+  # streams this interval does not set the phase rate at all — the display does,
+  # and every component runs at that rate. What a phase costs is therefore what a
+  # draw pays for (a bounded UART write, a bounded queue pass); see
+  # docs/develop/nextion.md, "Every acknowledgement runs a component phase".
   loop_interval: 2ms
   name: $name
   friendly_name: $friendly_name

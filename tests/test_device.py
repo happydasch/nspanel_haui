@@ -273,16 +273,9 @@ class _RelayApp(DummyApp):
     def get_item(self, entity_id):
         return self.relays[entity_id]
 
-    def find_entity_id(self, domain, original_name):
-        relay_side = {"Relay Left": "left", "Relay Right": "right"}.get(original_name)
-        if domain == "switch" and relay_side:
-            candidate = f"switch.living_room_panel_relay_{relay_side}"
-            return candidate if candidate in self.relays else None
-        return None
 
-
-def test_toggle_button_uses_registry_resolved_default_relay_entity() -> None:
-    """Unconfigured button actions resolve the matching relay on this device."""
+def test_button_without_entity_and_relay_off_does_nothing() -> None:
+    """An unassigned button with its relay off leaves the relay alone (#129)."""
     left, right = _RelayItem(), _RelayItem()
     app = _RelayApp(
         {
@@ -303,35 +296,33 @@ def test_toggle_button_uses_registry_resolved_default_relay_entity() -> None:
     )
     device._register_callbacks()
 
-    device.toggle_left_button_state()
-    device.toggle_right_button_state()
+    device.process_event(HAUIEvent(ESPEvent.BUTTON_LEFT, "1"))
+    device.process_event(HAUIEvent(ESPEvent.BUTTON_LEFT, "0"))
+    device.process_event(HAUIEvent(ESPEvent.BUTTON_RIGHT, "1"))
+    device.process_event(HAUIEvent(ESPEvent.BUTTON_RIGHT, "0"))
 
-    assert left.calls == ["toggle"]
-    assert right.calls == ["toggle"]
+    assert left.calls == []
+    assert right.calls == []
 
 
-def test_default_relay_is_resolved_when_registry_becomes_available_later() -> None:
-    relay = _RelayItem()
-    app = _RelayApp({"switch.living_room_panel_relay_left": relay}, "nspanel_living")
-    app.registry_ready = False
-    original_resolve = app.find_entity_id
-    app.find_entity_id = lambda domain, name: (
-        original_resolve(domain, name) if app.registry_ready else None
-    )
+def test_button_entity_is_used_when_it_appears_after_registration() -> None:
+    """A configured entity that is not in the state machine yet is re-checked on press."""
+    custom = _RelayItem()
+    app = _RelayApp({}, "nspanel_living")
     device = HAUIDevice(
         app,
         {
             "name": "NSPanel-Living",
-            "button_left_entity": "",
+            "button_left_entity": "light.hall",
             "use_relay_left": False,
         },
     )
 
     device._register_callbacks()
-    app.registry_ready = True
+    app.relays["light.hall"] = custom
     device.toggle_left_button_state()
 
-    assert relay.calls == ["toggle"]
+    assert custom.calls == ["toggle"]
 
 
 def test_toggle_button_prefers_configured_entity_and_skips_hardware_relay() -> None:
@@ -998,6 +989,19 @@ def test_connect_pushes_the_device_settings_to_the_firmware() -> None:
     device.on_connection_changed(True)
 
     assert relay.state == "on"
+
+
+def test_connect_turns_the_firmware_relay_button_off_when_the_hub_disables_it() -> None:
+    """The firmware's own relay toggle follows the hub's Use Relay Left setting (#129)."""
+    relay = _Switch("on")
+    app = _SwitchApp({"switch.nspanel_haui_use_relay_left": relay})
+    device = HAUIDevice(
+        app, {"name": "nspanel_haui", "use_relay_left": False, "sound_on_startup": False}
+    )
+
+    device.on_connection_changed(True)
+
+    assert relay.state == "off"
 
 
 def test_connect_restarts_the_hub_inactivity_clock() -> None:

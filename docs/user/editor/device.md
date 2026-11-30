@@ -90,7 +90,7 @@ default action:
   light, switch, cover, fan, input boolean or automation toggles, a scene or script runs, a button or
   input button is pressed, a lock locks or unlocks, a vacuum starts or returns to its base, an input
   select steps to the next option. Any other domain keeps the plain toggle. The action runs when you
-  release the button.
+  release the button. With no entity assigned, the button does nothing.
 
 The relays keep their state across a restart, a firmware update and a power loss, so connected loads
 do not switch off during an update. **Interact on button press** (on by default) makes a button press

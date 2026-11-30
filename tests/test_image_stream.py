@@ -29,6 +29,7 @@ from custom_components.nspanel_haui.haui.utils.image_stream import (
     QUALITY,
     DeltaPlanner,
     ImageStreamError,
+    _within,
 )
 from custom_components.nspanel_haui.hub.camera_stream import snapshot_size
 
@@ -324,35 +325,52 @@ def _display_blocks(frame: Image.Image, rect: Rect, cell: int) -> list[list[int]
 
 
 @pytest.mark.parametrize("rect", [Rect(0, 52, 480, 268), Rect(0, 52, 320, 428)])
-def test_progressive_start_covers_the_panel_and_keeps_the_requested_detail(rect):
-    image = _scene()
+def test_progressive_start_builds_each_layer_on_the_one_before_it(rect):
+    """Each pass paints only what the one before it got wrong, never the area again.
+
+    ``plan`` coarsens instead of repainting, so the ladder's first layer is what puts
+    something on an empty panel and every pass after it - the picture itself included
+    - is planned against what is already there (``DeltaPlanner._shown``). Punched one
+    after another they show the picture: no cell ends up further from the frame's own
+    colour than the dead band, which is the promise a skipped cell makes.
+    """
     settings = dict(cell=4, refresh_every=0, cover=True)
+    # The page's own frame, so the grid the planner sees and the one asserted against
+    # are the same reduction of the same pixels.
+    image = cover_image(_scene(), rect, resample=Image.Resampling.BOX)
     planner = DeltaPlanner(rect, **settings, progressive=True)
-    normal = DeltaPlanner(rect, **settings)
 
     first = planner.plan(image)
-    assert _coverage(first, rect).getextrema() == (1, 1), "the coarse layer covers the panel"
-    short_passes = [first]
+    assert _coverage(first, rect).getextrema() == (1, 1), "the first layer is the whole area"
+    passes = [first]
     while planner.starting_up:
-        short_passes.append(planner.plan(image))
+        passes.append(planner.plan(image))
 
-    assert len(short_passes) == 4
-    counts = [len(runs) for runs in short_passes]
-    assert counts == sorted(set(counts)), "each layer adds detail"
-    assert counts[0] < counts[-1] / 10
-    for runs in short_passes[1:]:
-        assert _coverage(runs, rect).getextrema() == (1, 1), "refine over the existing image"
+    assert len(passes) == 4
+    for runs in passes[1:]:
+        assert _coverage(runs, rect).getextrema() != (1, 1), (
+            "a pass over the picture already on the panel repaints only what is wrong"
+        )
 
-    def painted(runs):
-        pixels = Image.new("I", (rect.w, rect.h))
-        draw = ImageDraw.Draw(pixels)
+    layered = Image.new("RGB", (rect.w, rect.h))
+    for runs in passes:
+        draw = ImageDraw.Draw(layered)
         for run in runs:
-            x, y, w, h, colour = map(int, run.removeprefix("fill ").split(","))
-            draw.rectangle((x - rect.x, y - rect.y, x - rect.x + w - 1, y - rect.y + h - 1), colour)
-        return pixels.tobytes()
+            x, y, width, height, colour = map(int, run.removeprefix("fill ").split(","))
+            draw.rectangle(
+                (x - rect.x, y - rect.y, x - rect.x + width - 1, y - rect.y + height - 1),
+                rgb565_to_rgb(colour),
+            )
 
-    assert painted(short_passes[-1]) == painted(normal.plan(image))
-    assert planner.plan(image) == []
+    cells = _display_blocks(image, rect, planner.cell)
+    for row, colours in enumerate(cells):
+        for col, colour in enumerate(colours):
+            shown = rgb_to_rgb565(layered.getpixel((col * planner.cell, row * planner.cell)))
+            assert _within(shown, colour, DEAD_BAND), (
+                f"cell ({col}, {row}) is further from the frame than the dead band allows"
+            )
+
+    assert planner.plan(image) == [], "and the panel shows the picture, so nothing follows"
 
 
 def test_a_full_paint_leaves_no_pixel_of_the_rectangle_unpainted():

@@ -56,19 +56,22 @@ substitutions:
   # the ceiling the buffer leaves; a render's own commands queue behind the draw,
   # so every byte over that is a band of the picture the display drops.
   draw_window: '24'
-  # How often a full window is looked at again: one component phase
-  # (``loop_interval`` in base.yaml), so a freed place is taken at once and the
-  # stream never idles behind a poll.
-  draw_queue_poll: '2ms'
+  # How often a full window is looked at again. The poll is not the draw's pace -
+  # an acknowledged run frees the place that lets the next one out, and the
+  # display acknowledges one fill every 1.5 ms at its measured 657 fills/s - so
+  # this only has to be short next to that: 8 ms tops the window up at 3 000
+  # fills/s, and the pass itself (base-36 decode and an snprintf per run, the
+  # longest lambda here) runs 125 times a second instead of 500.
+  draw_queue_poll: '8ms'
   # The pacer's spacing while a program streams; 0 sends everything the window
   # holds in the next phase. ``command_spacing_ms`` (base.yaml) is restored when
   # the last program reports, so only a draw runs unpaced.
   draw_spacing: '0'
   # Passes in a row without progress - no run queued and the queue no shorter -
-  # before the program is failed instead of polling forever. At 2 ms a pass this
+  # before the program is failed instead of polling forever. At 8 ms a pass this
   # is one second; the queue's own ``max_queue_age`` would only clear it after
   # eight, with the pacer still off.
-  draw_stall_polls: '500'
+  draw_stall_polls: '125'
   # Longest slice accepted (packed characters). The hub slices a pass at 8 000
   # (``draw_wire.DRAW_SLICE_CHARS``); this is the device's backstop, above it so
   # the two never disagree, and far below the 32 KB API message limit.

@@ -170,8 +170,10 @@ What to expect:
 
 - **A still scene is free.** Nothing is sent, and the picture is never redrawn on a timer — a slow
   drift is corrected block by block. The area is painted whole only when it has to be: the first
-  frame, a repair after the display woke or something else drew over it, a coarser grid, or a scene
-  calm enough to ask its detail back.
+  frame, or a repair after the display woke or something else drew over it.
+- **Each pass adds to the one before it.** A stream starts with a coarse layer and sharpens from
+  there, and every pass after the first sends only the blocks whose colour the panel does not already
+  have — so nothing is painted twice, and the picture is never redrawn to become finer.
 - **A busy scene does not lose its detail for good.** A camera that pans or a light switching on makes
   the panel draw coarser blocks to keep up; after a few calm frames the blocks the coarse picture got
   wrong are painted at the block size the quality asks for — the detail is added over the picture, so

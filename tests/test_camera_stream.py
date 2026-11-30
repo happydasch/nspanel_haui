@@ -59,6 +59,23 @@ def _frame(colour: tuple[int, int, int] = (30, 60, 90)) -> bytes:
     return buffer.getvalue()
 
 
+def _detailed_frame() -> bytes:
+    """A snapshot with something to add in every layer, unlike a flat colour.
+
+    A flat frame is complete after the first coarse layer - the ladder's finer layers
+    and the picture have nothing left to paint - so a test that counts programs needs
+    a picture whose detail arrives in steps.
+    """
+    picture = Image.new("RGB", (128, 96))
+    pixels = picture.load()
+    for y in range(96):
+        for x in range(128):
+            pixels[x, y] = (x * 2 % 256, y * 3 % 256, (x * 7 + y * 5) % 256)
+    buffer = io.BytesIO()
+    picture.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 @pytest.fixture(autouse=True)
 def _no_streams_left_behind():
     """Every test starts and ends with no stream registered for any panel."""
@@ -719,7 +736,7 @@ def test_leaving_a_page_with_no_stream_schedules_nothing():
 async def test_startup_waits_for_each_ack_and_reuses_one_snapshot():
     app = _app()
     stream = _stream(app, fps=1, progressive=True)
-    stream._snapshot = AsyncMock(return_value=_frame())
+    stream._snapshot = AsyncMock(return_value=_detailed_frame())
     draws: asyncio.Queue = asyncio.Queue()
     esp = app.controller["esphome"]
     esp.draw_stream_frame.side_effect = lambda runs, *, on_done, **kwargs: draws.put_nowait(
@@ -739,6 +756,38 @@ async def test_startup_waits_for_each_ack_and_reuses_one_snapshot():
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+@pytest.mark.asyncio
+async def test_a_flat_picture_ends_its_startup_without_a_wait_for_a_draw_nobody_made():
+    """A layer with nothing to add is skipped, not sent empty.
+
+    Every pass after the first only paints what the panel is missing, so a flat
+    colour leaves the finer layers and the picture with nothing at all. The loop
+    waits for each startup pass to be acknowledged, and an empty program is never
+    drawn - a layer planned as one would leave the stream waiting for an ack that
+    cannot come.
+    """
+    app = _app()
+    stream = _stream(app, fps=50, progressive=True)
+    stream._snapshot = AsyncMock(return_value=_frame())
+    esp = app.controller["esphome"]
+
+    task = asyncio.create_task(stream._run())
+    try:
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if esp.draw_stream_frame.call_count:
+                break
+        assert esp.draw_stream_frame.call_count == 1, "one layer is all a flat picture needs"
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if not stream.planner.starting_up:
+                break
+        assert not stream.planner.starting_up, "the startup never finished: it waits for an ack"
+    finally:
+        stream._stopped.set()
+        await task
 
 
 @pytest.mark.asyncio

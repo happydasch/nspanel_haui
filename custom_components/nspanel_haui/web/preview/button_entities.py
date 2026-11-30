@@ -78,10 +78,10 @@ def buttons_message(
     """The browser's view of the hardware buttons: their entities and their lights.
 
     A press runs the button's entity with its domain's default action when one
-    is set without relay mode (``HAUIDevice._toggle_button_state``), otherwise
-    its relay. ``entity`` is that entity, None in relay mode; ``state`` is what
-    the light shows, and ``relay_state`` the relay's own state (the dot beside
-    the light).
+    is set without relay mode (``HAUIDevice._toggle_button_state``); with no
+    entity it does nothing, while relay mode switches the relay in the firmware.
+    ``entity`` is that entity, None in relay mode; ``state`` is what the light
+    shows, and ``relay_state`` the relay's own state (the dot beside the light).
     """
     message: dict[str, Any] = {"type": "buttons"}
     for side in BUTTON_SIDES:

@@ -345,12 +345,12 @@ class DeltaPlanner:
         if (startup := self._plan_startup(canvas)) is not None:
             return startup
 
-        # The cell is decided before the program is sent: a frame over the budget
-        # is replanned coarser here instead of arriving late and being followed by a
-        # whole repaint of the same picture. A whole paint gets the larger budget -
-        # it is the picture and it happens rarely - while an update pays only for
-        # what changed and must leave room for the next one.
-        if self._painted is None:
+        # What the panel shows at the cell this frame is planned at: the coarse layer
+        # while the picture is being built up over one, and the picture itself after
+        # that. ``None`` means nothing of this picture is on the panel and the
+        # rectangle is due whole.
+        shown = self._shown(self.cell)
+        if shown is None:
             reason = WHOLE_FIRST_FRAME
         elif self._repaint:
             reason = WHOLE_REPAIR
@@ -359,10 +359,17 @@ class DeltaPlanner:
         else:
             reason = None
         whole = reason is not None
+        # A pass over a coarse startup layer is the picture being built, not an
+        # update: the panel shows a coarse version of it, so a cell may be absorbed
+        # into a neighbour's span within the paint tolerance - a colour it did not
+        # have anyway - and the viewer sees the detail arriving.
+        building = shown is not None and not whole and self._startup_cell is not None
+        self.detail = building
         while True:
             grid = _grid(canvas, self.rect, self.cell)
-            spans, whole, reason = self._spans_for(grid, whole, reason)
-            budget = self.first_runs if whole else self.max_runs
+            tolerance = PAINT_TOLERANCE if building else 0
+            spans, whole, reason = self._spans_for(grid, whole, reason, shown, tolerance)
+            budget = self.first_runs if whole or building else self.max_runs
             if whole and len(spans) > budget and self.cell < MAX_CELL_PX:
                 # A grainy picture over its budget is drawn from its denoised grid
                 # at the same cell before it is drawn a pixel coarser: the cell is
@@ -371,31 +378,50 @@ class DeltaPlanner:
                 # updates that follow still compare true cells against it.
                 calm = _denoised(grid)
                 if calm is not grid:
-                    calm_spans, calm_whole, calm_reason = self._spans_for(calm, whole, reason)
+                    calm_spans, calm_whole, calm_reason = self._spans_for(
+                        calm, whole, reason, shown, tolerance
+                    )
                     if len(calm_spans) <= self.first_runs:
                         grid, spans, whole, reason = calm, calm_spans, calm_whole, calm_reason
             if len(spans) <= budget or self.cell >= MAX_CELL_PX:
                 break
             self.cell += 1
-            self._painted = None
-            self._until_refresh = 0
-            whole, reason = True, WHOLE_COARSER
+            if whole:
+                # A whole paint is owed - the panel may not show the picture at all -
+                # so a coarser one has to paint the area again: no model is valid.
+                self._painted = None
+                shown = None
+                self._until_refresh = 0
+                reason = WHOLE_COARSER
+            else:
+                # The model is still what the panel shows, so the coarser pass paints
+                # what is missing from it instead of the picture the frame before it
+                # already put there.
+                shown = self._shown(self.cell)
         if whole:
-            self._startup_cell = None
             self._repaint = False
             self.full_paints += 1
             self._until_refresh = self.refresh_every
         else:
             self._until_refresh -= 1
+        # The picture is on the panel now, at this cell: the layers it was built on
+        # are behind it, so the next frame plans an update and not another layer.
+        self._startup_cell = None
+        self.detail = building and not whole
         self.full_reason = reason
-        self._painted = _painted_after(grid, spans, self._painted)
+        self._painted = _painted_after(grid, spans, shown)
         self.frames += 1
         runs = [span.run(self.rect, self.cell) for span in spans]
         self.runs = len(runs)
         return runs
 
     def _spans_for(
-        self, grid: list[list[int]], whole: bool, reason: str | None
+        self,
+        grid: list[list[int]],
+        whole: bool,
+        reason: str | None,
+        shown: list[list[int]] | None,
+        tolerance: int = 0,
     ) -> tuple[list[_Span], bool, str | None]:
         """The runs that show ``grid`` at the current cell, and whether it is whole.
 
@@ -407,23 +433,22 @@ class DeltaPlanner:
             grid: The cell colours to paint.
             whole: Whether this paint covers the rectangle.
             reason: Why it is whole, or ``None`` for an update.
+            shown: The colours the panel shows at this cell, ``None`` when there is
+                nothing to compare against.
+            tolerance: Per-channel distance two neighbouring cells may differ by and
+                still share one span. Only a pass that builds the picture up over a
+                coarser one may use it; an update stays exact.
 
         Returns:
             The runs, whether they paint the rectangle whole, and that reason.
         """
         if not whole:
-            spans = _merged(grid, self._painted, self.band)
+            spans = _merged(grid, shown, self.band, tolerance=tolerance)
             if len(spans) > self.max_runs:
                 everywhere = _full_spans(grid)
                 if len(everywhere) <= self.max_runs:
                     return everywhere, True, WHOLE_EVERYWHERE
             return spans, False, reason
-        if self._startup_cell is not None:
-            # Refine the coarse layer instead of clearing it: the picture must not
-            # flash back to its canvas colour between passes.
-            spans = _merged(grid, tolerance=PAINT_TOLERANCE)
-            if len(spans) <= self.first_runs:
-                return spans, True, reason
         return _full_spans(grid), True, reason
 
     def _plan_detail(self, canvas: Image.Image) -> list[str] | None:
@@ -433,10 +458,10 @@ class DeltaPlanner:
         own cell back. The picture at that finer cell is mostly the picture already
         on the panel - four cells of it are one cell of the coarser grid - so only
         the cells that differ from what is shown by more than the dead band are
-        painted, merged exactly: the detail is the picture's own cells, never an
-        average of them. That is the detail at a fraction of a whole paint, and it
-        never empties the rectangle on its way (``_full_spans`` deliberately paints
-        no canvas first).
+        painted, merged within the paint tolerance the way every pass that builds a
+        picture up over a coarser one is. That is the detail at a fraction of a whole
+        paint, and it never empties the rectangle on its way (``_full_spans``
+        deliberately paints no canvas first).
 
         The cell steps up when the detail does not fit the whole-paint budget, the
         same way ``plan`` coarsens a picture that does not fit: the request is spent
@@ -456,10 +481,10 @@ class DeltaPlanner:
         cell = target
         while cell < self.cell:
             grid = _grid(canvas, self.rect, cell)
-            shown = self._resampled(cell)
+            shown = self._shown(cell)
             if shown is None:
                 return None
-            spans = _merged(grid, shown, self.band)
+            spans = _merged(grid, shown, self.band, tolerance=PAINT_TOLERANCE)
             if len(spans) <= self.first_runs:
                 self._detail = None
                 self.cell = cell
@@ -474,7 +499,7 @@ class DeltaPlanner:
         self._detail = None
         return None
 
-    def _resampled(self, cell: int) -> list[list[int]] | None:
+    def _shown(self, cell: int) -> list[list[int]] | None:
         """The painted model as it looks at ``cell``, one colour per cell.
 
         The model is a grid at the cell it was painted with, so a pass at another
@@ -505,7 +530,18 @@ class DeltaPlanner:
         ]
 
     def _plan_startup(self, canvas: Image.Image) -> list[str] | None:
-        """Paint one coarse layer, leaving the requested detail untouched."""
+        """Paint the next coarse layer of the picture, on top of the one before it.
+
+        The first layer covers the rectangle - nothing of this picture is on the
+        panel - and every layer after it is the same kind of pass the picture itself
+        is planned as: only the cells that differ from the layer below by more than
+        the dead band, merged within ``PAINT_TOLERANCE``. A layer is therefore a
+        fraction of its own whole paint, and what it leaves on the panel is recorded
+        in the model, so the picture built on top of it starts from what is right.
+
+        Returns:
+            The program, or ``None`` when the ladder has no layer left to paint.
+        """
         while self._startup_pass < len(_STARTUP_PASSES):
             target, budget = _STARTUP_PASSES[self._startup_pass]
             self._startup_pass += 1
@@ -513,21 +549,35 @@ class DeltaPlanner:
             if cell <= self.cell:
                 break
             while self._startup_cell is None or cell < self._startup_cell:
-                # The coarse layers are the one place the grain costs detail it
-                # does not buy: their budgets are small (a whole layer is a few
-                # hundred runs), so the noise is averaged out to reach the step.
-                grid = _denoised(_grid(canvas, self.rect, cell))
+                grid = _grid(canvas, self.rect, cell)
+                shown = None if self._repaint else self._shown(cell)
                 spans = (
                     _full_spans(grid)
-                    if self._startup_cell is None
-                    else _merged(grid, tolerance=PAINT_TOLERANCE)
+                    if shown is None
+                    else _merged(grid, shown, self.band, tolerance=PAINT_TOLERANCE)
                 )
+                if not spans:
+                    # The layer below already shows this one - a flat picture skips
+                    # every step of the ladder. Nothing is sent, so the pass is not
+                    # spent: the next layer is planned against the same model (an
+                    # empty program would leave the stream waiting for an ack of a
+                    # draw nobody made).
+                    break
                 if len(spans) <= budget:
                     self._startup_cell = cell
                     self.frames += 1
-                    self.full_paints += 1
+                    if shown is None:
+                        # The one paint that covers the rectangle: a replay can only
+                        # describe the area from a pass that did.
+                        self.full_paints += 1
+                        self.full_reason = WHOLE_FIRST_FRAME
+                        self._repaint = False
+                    else:
+                        # A layer is a delta, so it is no whole paint and says
+                        # nothing; the first layer already named the startup.
+                        self.full_reason = None
+                    self._painted = _painted_after(grid, spans, shown)
                     self.runs = len(spans)
-                    self.full_reason = WHOLE_FIRST_FRAME
                     return [span.run(self.rect, cell) for span in spans]
                 cell += 1
         return None

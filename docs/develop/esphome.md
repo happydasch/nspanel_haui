@@ -45,7 +45,7 @@ Once the device is in Home Assistant, install the TFT with **Install** on its **
 | `ap_password` | `!secret` | Fallback access point, SSID `$name` |
 | `tft_update_url` | release TFT URL | Compile-time fallback; the hub sends the URL of the TFT it installs |
 
-`esphome: loop_interval` is set to `2ms` instead of ESPHome's 16 ms default: the nextion pacer leaves at most one command per component phase, so the loop interval is the display's command spacing ([Nextion component](nextion.md#command-pacing-costs-one-component-phase-per-command)).
+`esphome: loop_interval` is set to `2ms` instead of ESPHome's 16 ms default: the nextion pacer leaves at most one command per component phase, so during a page render the loop interval is the display's command spacing ([Nextion component](nextion.md#command-pacing-costs-one-component-phase-per-command)). It is a whole-firmware knob rather than a display setting — every looping component runs at that rate, idle or not — and it is not a ceiling either: the display's own replies wake the loop, and a wake runs a complete component phase, so a draw runs the firmware at the panel's acknowledgement rate whatever the interval says ([Nextion component](nextion.md#every-acknowledgement-runs-a-component-phase)).
 
 ### Display baud
 

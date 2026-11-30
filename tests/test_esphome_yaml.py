@@ -38,6 +38,11 @@ def _component_default_ms(key: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _nextion_source() -> str:
+    """The vendored component's C++, which the firmware's draw path relies on."""
+    return (ROOT.parent / "nextion_patch" / "nextion" / "nextion.cpp").read_text()
+
+
 def _load_tagged(path: Path) -> dict:
     """Parse ESPHome YAML, keeping custom tags (``!remove`` …) as ``"!<tag>"``."""
 
@@ -856,6 +861,74 @@ def test_one_unpaced_phase_sends_no_more_than_the_draw_window():
     assert window <= per_phase
 
 
+def test_a_phase_of_writes_never_has_to_block_the_loop():
+    """The display UART needs a transmit ring as big as one unpaced phase.
+
+    ESP-IDF's ``tx_buffer_size`` defaults to 0, and that means
+    ``uart_write_bytes()`` waits until the 128-byte hardware FIFO has taken the
+    whole write. One unpaced phase - ``max_commands_per_loop`` fills of up to 40
+    bytes - was therefore ~6 ms of the component loop, with every other
+    component and the next phase behind it. The vendored component defers a
+    command the ring has no room for instead of writing into a full one, so the
+    ring has to hold a whole phase: a smaller one would only turn blocking into
+    deferring.
+    """
+    ring = _count(_read("hardware.yaml"), "tx_buffer_size")
+    window = int(_substitution(_read("image.yaml"), "draw_window"))
+    per_phase = _count(_read("display.yaml"), "max_commands_per_loop")
+    assert ring is not None, "the display UART has no transmit ring; every write blocks"
+    assert per_phase is not None
+    assert ring >= window * 40 and ring >= per_phase * 40
+
+
+def test_the_component_waits_for_room_in_the_uart_ring():
+    """A command and its terminator go out in one piece, so wait for the room.
+
+    A partial write would leave the display parsing half an instruction, so the
+    component defers the whole command and the queue entry keeps it for the next
+    phase. The setup and handshake commands are exempt: nothing retries them, and
+    they run on a link that was just reset.
+    """
+    source = _nextion_source()
+    send = source.split("bool Nextion::send_command_", 1)[1].split("\n}", 1)[0]
+    assert "this->parent_->available_for_write()" in send
+    assert "command.size() + DELIMITER_SIZE" in send
+    assert "if (!this->connection_state_.ignore_is_setup_) {" in send
+
+
+def test_a_pending_pass_costs_the_pending_commands_not_the_queue_depth():
+    """The pass runs once per component phase - and a draw ACKs one per fill.
+
+    Walking the queue from the front made that pass cost the queue depth (up to
+    ``max_queue_size``) hundreds of times a second. The commands still waiting
+    are a run at the back, which is where the walk starts now.
+    """
+    pending = _nextion_source().split("void Nextion::process_pending_in_queue_()", 1)[1]
+    pending = pending.split("\n}\n", 1)[0]
+    assert "this->nextion_queue_.rbegin()" in pending
+    assert "for (auto *item : this->nextion_queue_)" not in pending
+    # Still transmitted in order, bounded by the component's own per-phase cap.
+    assert "max_commands_per_loop_" in pending
+
+
+def test_the_draw_poll_leaves_the_uart_as_the_slower_one():
+    """A freed place is taken by the next poll, so the poll must not set the rate.
+
+    An acknowledgement frees the place that lets the next run out; the poll only
+    tops the window back up. If it were slower than the link, the stream would
+    idle behind it - and halving its frequency is what pays the firmware back.
+    """
+    image = _read("image.yaml")
+    window = int(_substitution(image, "draw_window"))
+    poll = _ms(image, "draw_queue_poll")
+    baud = _count(_read("hardware.yaml"), "baud_rate")
+    assert poll is not None and baud is not None
+    # 10 bits on the line per byte, and a run is at most the component's 40-byte
+    # fill buffer.
+    carried = baud // 10 // 40
+    assert window * 1000 // poll >= carried
+
+
 def test_a_draw_streams_unpaced_and_every_way_it_ends_restores_the_pacer():
     """Only a draw leaves the pacer, and its report is the only way back.
 
@@ -969,7 +1042,7 @@ def test_a_draw_that_stalls_is_reported_instead_of_polling_forever():
 
     The queue's own ``max_queue_age`` would clear a stuck window after eight
     seconds; the draw fails itself after ``draw_stall_polls`` passes instead, a
-    second at one pass per component phase.
+    second of ``draw_queue_poll`` (8 ms) polls.
     """
     image = _read("image.yaml")
     polls = int(_substitution(image, "draw_stall_polls"))

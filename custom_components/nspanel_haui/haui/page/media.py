@@ -164,14 +164,18 @@ class MediaPage(HAUIPage):
         self._source_touch: bool | None = None
         self._handle_scrolling: str | None = None
         self._handle_progress: str | None = None
-        # cover art: where it goes, the picture the page is showing in the icon's
-        # place, whether that picture is on the display right now, and a token that
-        # drops an answer which arrives after a newer picture took its place
+        # cover art: the picture the page wants in the icon's place, whether that
+        # picture (or the pass still carrying it) owns the sleeve's widget right now,
+        # a token that drops an answer which arrives after a newer picture took its
+        # place, the token of the pass in flight, and what the sleeve's widget was
+        # last written with - writing it repaints its whole rectangle, so a player
+        # update that changes nothing else must not write it again
         self._cover_url = ""
         self._cover_shown = False
         self._cover_token = object()
         self._cover_draw: object | None = None
         self._cover_supported = False
+        self._sleeve_state: tuple[int, str | None, int | None] | None = None
 
     def start_panel(self, panel: HAUIPanel) -> None:
         self.bind_slider(self.COMPONENTS.h_volume, self.process_volume)
@@ -219,9 +223,15 @@ class MediaPage(HAUIPage):
         self.update_media_item()
 
     def _stop_panel(self, panel: HAUIPanel) -> None:
-        # a cover still on its way belongs to a page that is gone
+        # a cover still on its way belongs to a page that is gone: its slices are
+        # seconds of bands that would paint the old track over whatever comes next,
+        # so the pass is cut here, and the sleeve's widget is the page's again
         self._cover_token = object()
-        self._cover_draw = None
+        if self._cover_draw is not None:
+            self._cover_draw = None
+            self.cancel_draw()
+        self._cover_shown = False
+        self.release_widget(self.COMPONENTS.t_icon)
         self._cancel_timers()
 
     # misc
@@ -267,12 +277,17 @@ class MediaPage(HAUIPage):
         """The rectangle of the icon widget on this device's display."""
         return ICON_RECT["portrait" if self.app.device.is_portrait else "landscape"]
 
+    def _cover_wanted(self) -> bool:
+        """Whether the page wants a picture in the sleeve rather than the icon."""
+        return bool(self._cover_url) and self._cover_supported
+
     def _apply_cover(self, url: str) -> None:
         """Show the player's cover art in the icon's place, or keep the icon.
 
         The picture that is already up stays while the next one is on its way, so
         a track change does not flash the icon in between; a player that publishes
-        nothing drops it and gets its icon back.
+        nothing gets its icon back, which the render this runs in writes
+        (``_paint_icon``) as soon as no picture owns the sleeve.
         """
         if url == self._cover_url:
             # the same picture: a re-render or another attribute changed, and the
@@ -280,10 +295,9 @@ class MediaPage(HAUIPage):
             return
         self._cover_url = url
         self._cover_token = object()
-        if not url or not self._cover_supported:
-            # the icon stands in - the render this runs in puts it back, and the
-            # firmware's own log line was said once when the panel started
-            self._cover_shown = False
+        if not self._cover_wanted():
+            # the icon stands in - the firmware's own log line was said once when
+            # the panel started
             return
         self.app.request_picture(url, self.icon_rect, partial(self._cover_ready, self._cover_token))
 
@@ -304,58 +318,100 @@ class MediaPage(HAUIPage):
             # previous track's, so it is replaced rather than left looking current
             self._paint_icon(replace_cover=True)
             return
+        # From here the sleeve's widget belongs to the picture: a write would repaint
+        # its whole rectangle and erase what the pass has painted so far
+        # (``hold_widget``), so the page writes it again only when the pass is over
+        # and no picture belongs there (``_cover_drawn``).
         self._cover_shown = True
+        self._sleeve_state = None
         self._cover_draw = token
-        self.draw_runs(runs, rect=self.icon_rect, on_done=partial(self._cover_drawn, token, runs))
+        self.hold_widget(self.COMPONENTS.t_icon)
+        # the picture the pass is for, not whatever the player publishes by the time
+        # it ends: a card may only replay a program under the URL it was painted for
+        self.draw_runs(
+            runs,
+            rect=self.icon_rect,
+            on_done=partial(self._cover_drawn, token, self._cover_url, runs),
+        )
 
-    def _cover_drawn(self, token: object, runs: list[str], ok: bool) -> None:
+    def _cover_drawn(self, token: object, url: str, runs: list[str], ok: bool) -> None:
+        """Settle the sleeve once the pass that painted it is over."""
         if token is not self._cover_draw:
+            # another track, another panel or a closed page owns the sleeve now
             return
         self._cover_draw = None
-        # A fallback painted during a multi-slice draw may have been overwritten
-        # by its tail. Repaint after the last fill so Live also ends on the icon.
         if not ok:
-            # A new page can cancel a draw before its acknowledgement: do not send
-            # a widget command to a display that may already have switched pages.
-            self._cover_shown = False
-        else:
+            self.log(
+                f"media cover: {url or 'the picture'} did not land whole; the icon stays",
+                level="WARNING",
+            )
+        elif url:
             # the pass is on the display whole: a card of this picture replays it
-            # instead of fetching it again
-            self.app.remember_cover(self._cover_url, self.icon_rect, runs)
-            if not self._cover_shown:
-                self.send_cmd(f"ref {self.COMPONENTS.t_icon.name}")
+            self.app.remember_cover(url, self.icon_rect, runs)
+            if url == self._cover_url:
+                # the picture this page wants is up: the widget stays the picture's
+                return
+        # The sleeve holds a picture this page does not want - the player publishes
+        # none, another track's is on its way, or the pass did not arrive - so the
+        # page's own state goes back in, and the widget with it (``_paint_icon``).
+        self._cover_shown = False
+        self.update_media_item()
 
-    def _paint_sleeve(self) -> None:
-        """Give the sleeve the theme's card colour, whether or not a cover is drawn in it.
+    def _sleeve_content(self) -> tuple[str | None, int | None]:
+        """What the sleeve shows when it shows no picture: the player's icon, or nothing."""
+        item = self._media_item
+        if item is not None and self.item_is_available(item):
+            return item.get_icon(), item.get_color()
+        return "", None
 
-        The HMI compiles ``tIcon`` in a fixed card colour, so the sleeve is a rectangle
-        before the page is rendered; painting its background in the theme's own card
-        colour is what makes it follow a light or coloured theme the way the rest of the
-        page does. A widget write repaints that whole rectangle, so this only runs where
-        no cover is on the display (see ``_paint_icon``).
+    def _write_sleeve(self, text: str | None, color: int | None) -> None:
+        """Write the sleeve: the theme's card colour, and the player's icon in it.
+
+        The HMI compiles ``tIcon`` in a fixed card colour, so the sleeve is a
+        rectangle before the page is rendered; painting its background in the
+        theme's own card colour is what makes it follow a light or coloured theme
+        the way the rest of the page does.
+
+        Every write here repaints the widget's whole rectangle, and this runs on
+        every player update, so only a state the display does not hold is written:
+        the title, the artist or the volume ticking must not repaint the sleeve.
+
+        Args:
+            text: The player's icon, ``""`` for an empty sleeve, or ``None`` to keep
+                whatever text the widget has.
+            color: The icon's colour, when it has one of its own.
         """
-        if self._cover_shown:
+        back = self.get_color("component_background")
+        state = (back, text, color)
+        if self._sleeve_state == state:
             return
-        self.set_component_back_color(
-            self.COMPONENTS.t_icon, self.get_color("component_background")
-        )
+        self._sleeve_state = state
+        self.set_component_back_color(self.COMPONENTS.t_icon, back)
+        if text is None:
+            return
+        self.set_component_text(self.COMPONENTS.t_icon, text)
+        if color is not None:
+            self.set_component_text_color(self.COMPONENTS.t_icon, color)
 
     def _paint_icon(self, *, replace_cover: bool = False) -> None:
         """Put the player's icon back where a cover is not shown.
 
         A widget write repaints the widget's whole rectangle, so writing ``tIcon``
         erases a cover that is drawn in it. The icon therefore only goes in where
-        there is no picture - or where ``replace_cover`` says the picture that is
-        up is not the one this page wants any more.
+        there is no picture, or where ``replace_cover`` says the picture that is up
+        is not the one this page wants any more - and never while a pass is still
+        painting the sleeve, because that pass owns the widget until it is over.
         """
-        if self._cover_shown and not replace_cover:
+        if self._cover_draw is not None:
+            # a pass is painting the sleeve right now: it ends in ``_cover_drawn``,
+            # which writes what the page wants there
+            return
+        if self._cover_shown and not replace_cover and self._cover_wanted():
             return
         self._cover_shown = False
+        self.release_widget(self.COMPONENTS.t_icon)
         with self.rec_cmd:
-            self._paint_sleeve()
-            if self._media_item is not None:
-                self.set_component_text(self.COMPONENTS.t_icon, self._media_item.get_icon())
-                self.set_component_text_color(self.COMPONENTS.t_icon, self._media_item.get_color())
+            self._write_sleeve(*self._sleeve_content())
 
     def set_media_item(self, item: HAUIItem | None) -> None:
         self._media_item = item
@@ -494,10 +550,10 @@ class MediaPage(HAUIPage):
             if not self._cover_shown:
                 # nothing is drawn in the sleeve: the icon is what stands there,
                 # and an empty one says the player has nothing to show - over the
-                # sleeve's own rectangle
+                # sleeve's own rectangle. A pass that is still painting keeps the
+                # widget until it ends, and the player's state goes in afterwards.
                 self._cover_url = ""
-                self._paint_sleeve()
-                self.set_component_text(self.COMPONENTS.t_icon, "")
+                self._paint_icon()
             self._scrolling.clear()
             self._metadata.clear()
             self._cancel_timers()

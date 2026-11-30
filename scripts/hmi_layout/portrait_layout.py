@@ -179,6 +179,22 @@ def _cover() -> dict[str, Rect]:
     return layout
 
 
+def _fan() -> dict[str, Rect]:
+    # Same controls as the cover page: two steppers around the middle button, the
+    # vertical slider beside them, the reading line below.
+    layout = _header()
+    layout.update(
+        {
+            "bUp": (68, 96, 60, 60),
+            "bStop": (68, 202, 60, 60),
+            "bDown": (68, 308, 60, 60),
+            "hVertPos": (146, 74, 90, 304),
+            "tInfo": (12, 390, 296, 36),
+        }
+    )
+    return layout
+
+
 def _grid() -> dict[str, Rect]:
     layout = _header()
     tile_w, tile_h = 147, 130
@@ -410,6 +426,7 @@ PORTRAIT_LAYOUT: dict[str, dict[str, Rect]] = {
     "clock": _clock(),
     "clocktwo": _clocktwo(),
     "cover": _cover(),
+    "fan": _fan(),
     "grid": _grid(),
     "info": _info(),
     "light": _light(),
@@ -443,6 +460,7 @@ PORTRAIT_ATTRS: dict[str, dict[str, dict[str, int]]] = {
     "settings": {"tBrghtTitle": {"font": 0}, "hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
     "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
     "cover": {"hVertPos": _V_SLIDER},
+    "fan": {"hVertPos": _V_SLIDER},
     "media": {
         "hVolume": _H_SLIDER,
         "tMTitle": {"xcen": 0, "font": 1},

@@ -295,7 +295,7 @@ export class NextionDisplay {
       if (value) this._startTimer(target);
       else this._stopTimer(target);
     }
-    if (!ref.page || ref.page === this.page?.name) this._clipFillsUnder(target);
+    if (!ref.page || ref.page === this.page?.name) this._clipDrawingsUnder(target);
     this._changed();
   }
 
@@ -340,6 +340,23 @@ export class NextionDisplay {
     this.fillsRevision += 1;
   }
 
+  /**
+   * Paint a widget's rectangle over whatever was drawn before it.
+   *
+   * A repaint covers the whole rectangle, so the fills under it are split around
+   * it and a shape whose origin is inside it goes. A shape it only partly covers
+   * is left as it is: this model has no clipped shape to keep of it.
+   */
+  _clipDrawingsUnder(comp) {
+    this._clipFillsUnder(comp);
+    if (!this._draws(comp)) return;
+    const { x, y, w, h } = comp.attrs;
+    if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return;
+    this._discardDrawings(
+      d => d.kind !== 'fill' && d.x >= x && d.x < x + w && d.y >= y && d.y < y + h,
+    );
+  }
+
   command(name, args) {
     switch (name) {
       case 'vis': {
@@ -347,12 +364,12 @@ export class NextionDisplay {
         if (args[0] === '255') {
           for (const comp of this.components.values()) {
             comp.hidden = !visible;
-            this._clipFillsUnder(comp);
+            this._clipDrawingsUnder(comp);
           }
         } else {
           const comp = this._commandTarget(args[0]);
           comp.hidden = !visible;
-          this._clipFillsUnder(comp);
+          this._clipDrawingsUnder(comp);
         }
         this._changed();
         return;
@@ -414,13 +431,7 @@ export class NextionDisplay {
         // that overlaps it is split around it (the picture outside stays); a
         // shape drawn inside the widget goes completely.
         const comp = this._commandTarget(args[0]);
-        this._clipFillsUnder(comp);
-        if (this._draws(comp)) {
-          const { x, y, w, h } = comp.attrs;
-          this._discardDrawings(
-            d => d.kind !== 'fill' && d.x >= x && d.x < x + w && d.y >= y && d.y < y + h,
-          );
-        }
+        this._clipDrawingsUnder(comp);
         this._changed();
         return;
       }
@@ -481,7 +492,7 @@ export class NextionDisplay {
   /** Press (`down`) or release (`up`) a widget: its pressed look and its Touch Press/Release code. */
   touchEvent(comp, edge) {
     comp.pressed = edge === 'down';
-    if (this._pressRepaints(comp)) this._clipFillsUnder(comp);
+    if (this._pressRepaints(comp)) this._clipDrawingsUnder(comp);
     this._runEvent(comp, edge);
     this._changed();
   }

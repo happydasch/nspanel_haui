@@ -3,6 +3,9 @@
 import json
 from pathlib import Path
 
+from custom_components.nspanel_haui.haui.page.fan import _INFO_BOXES as FAN_INFO_BOXES
+from custom_components.nspanel_haui.haui.page.fan import _INFO_FONT as FAN_INFO_FONT
+from custom_components.nspanel_haui.haui.page.fan import FanPage
 from custom_components.nspanel_haui.haui.page.grid import _NAME_BOXES as GRID_NAME_BOXES
 from custom_components.nspanel_haui.haui.page.grid import GridPage
 from custom_components.nspanel_haui.haui.page.row import (
@@ -34,11 +37,13 @@ def test_text_fitting_boxes_match_the_hmi_layouts():
             "r1BtnText": lambda orientation: _VALUE_BOXES[orientation],
             "r1SliderTxt": lambda orientation: _SLIDER_TEXT_BOXES[orientation],
         },
+        str(FanPage.DESCRIPTOR.page_id): {"tInfo": lambda orientation: FAN_INFO_BOXES[orientation]},
     }
     fonts = {
         str(SelectPage.DESCRIPTOR.page_id): {"bSel1": 1, "bSelFull1": 1},
         str(GridPage.DESCRIPTOR.page_id): {"g1Name": 0},
         str(RowPage.DESCRIPTOR.page_id): {"r1Name": 1, "r1BtnText": 1, "r1SliderTxt": 0},
+        str(FanPage.DESCRIPTOR.page_id): {"tInfo": FAN_INFO_FONT},
     }
     for orientation in ("landscape", "portrait"):
         layout = json.loads((_LAYOUTS / f"layout_{orientation}.json").read_text(encoding="utf-8"))

@@ -101,6 +101,7 @@ PANELS: list[dict[str, Any]] = [
         "sonos_favorites_in_source": False,
     },
     {"type": "cover", "key": "cover_0", "title": "Blind", "item": {"item": "cover.blind"}},
+    {"type": "fan", "key": "fan_0", "title": "Ceiling Fan", "item": {"item": "fan.ceiling"}},
     {
         "type": "vacuum",
         "key": "vacuum_0",

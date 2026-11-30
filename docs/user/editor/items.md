@@ -98,6 +98,7 @@ Tapping an item opens the popup for its entity type:
 | `media_player` | `popup_media_player` |
 | `vacuum` | `popup_vacuum` |
 | `cover` | `popup_cover` |
+| `fan` | `popup_fan` |
 | `climate` | `popup_climate` |
 | `alarm_control_panel` | `popup_alarm` |
 | `camera` | `popup_camera` |

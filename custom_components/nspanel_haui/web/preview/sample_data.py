@@ -21,6 +21,20 @@ SAMPLE_ENTITIES: dict[str, tuple[str, dict[str, Any]]] = {
         },
     ),
     "switch.fan": ("on", {"friendly_name": "Fan", "device_class": "switch"}),
+    "fan.ceiling": (
+        "on",
+        {
+            "friendly_name": "Ceiling Fan",
+            "percentage": 66,
+            "percentage_step": 1,
+            "preset_modes": ["low", "medium", "high", "auto"],
+            "preset_mode": "medium",
+            "oscillating": True,
+            "direction": "forward",
+            # set speed, oscillate, direction, preset mode, turn on, turn off
+            "supported_features": 63,
+        },
+    ),
     "switch.radio": ("off", {"friendly_name": "Radio", "device_class": "switch"}),
     "scene.movie": ("unknown", {"friendly_name": "Movie"}),
     "cover.blind": (

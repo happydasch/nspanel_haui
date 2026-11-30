@@ -11,7 +11,7 @@ from .controller.notification import Notification
 from .device_config import DEVICE_CONFIG, is_portrait_model
 from .mapping.const import AUTO_SWITCHES, ESPAction, ESPEvent, NotifEvent
 from .mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING, SYS_PANEL_MAPPING
-from .schedule import ScheduleEntry, active_entry, next_boundary
+from .schedule import ScheduleEntry, active_entry, next_boundary, snapshot
 from .utils.item import default_service
 from .utils.value import number_state
 
@@ -154,6 +154,16 @@ class HAUIDevice(HAUIBase):
         if not entries:
             return None
         return active_entry(entries, self.app.now(), self._sun_time)
+
+    def schedule_status(self) -> dict[str, Any]:
+        """Return the schedule resolved onto today's clock, for the editor's rail.
+
+        Returns:
+            dict[str, Any]: ``now`` and every window in minutes of the local day,
+            which one applies, and the next boundary
+            (see :func:`haui.schedule.snapshot`).
+        """
+        return snapshot(self._schedule_entries(), self.app.now(), self._sun_time)
 
     def _sync_number(self, value: float | int | None, entity_name: str, reason: str = "") -> None:
         """Write a value to one of the device's ESPHome numbers when it differs."""

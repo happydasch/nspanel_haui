@@ -37,6 +37,8 @@ class HAUIBase(HAUIConfigAccess):
         self._recording: bool = False
         self._rec_cmd_depth: int = 0
         self._rec_cmd: list[str] = []
+        # widgets a picture owns: nothing may write them while it is there
+        self._held_widgets: set[str] = set()
 
     def find_esphome_entity_id(self, domain: str, original_name: str) -> str | None:
         """Resolve a linked ESPHome entity through the HA adapter registry."""
@@ -230,6 +232,58 @@ class HAUIBase(HAUIConfigAccess):
 
         return " ".join(parts)
 
+    # widgets a picture owns
+
+    def hold_widget(self, *components: Component) -> None:
+        """Keep every write to these widgets away until ``release_widget``.
+
+        A Nextion repaints a widget's whole rectangle whenever it is written, so a
+        widget that a draw program paints into may not be written while that picture
+        is there: the write leaves the rectangle blank, and the program's remaining
+        fills only repaint the blocks it planned as changed - the rest of the
+        picture never comes back. A page that draws a picture into one of its
+        widgets holds it for as long as the picture, or the pass still carrying it,
+        is on the display (``MediaPage``).
+
+        A widget's *touch* state is not a write: ``tsw`` paints nothing, so a
+        picture keeps the touch target of the widget under it.
+
+        Args:
+            components: The widgets to hold.
+        """
+        self._held_widgets.update(component.name for component in components if component)
+
+    def release_widget(self, *components: Component) -> None:
+        """Give widgets taken by ``hold_widget`` back to the page."""
+        self._held_widgets.difference_update(
+            component.name for component in components if component
+        )
+
+    def _writes_held_widget(self, cmd: str) -> bool:
+        """Whether ``cmd`` writes a widget a picture owns right now."""
+        if not self._held_widgets or cmd.startswith("tsw "):
+            return False
+        # only what names the target: an assignment's left side, or the whole of an
+        # instruction form (``vis tIcon,1``). A text that merely spells a widget's
+        # name is not a write to it.
+        target, _sep, _value = cmd.partition("=")
+        for name in self._held_widgets:
+            if re.search(rf"(?<![\w.]){re.escape(name)}(?=[.,\s]|$)", target):
+                return True
+        return False
+
+    def cancel_draw(self) -> None:
+        """Cut this page's draw pass short: the page that asked for it is gone.
+
+        The slice already on the panel finishes (the firmware stops after the band
+        it queued); the rest of the pass never lands, so it cannot paint the picture
+        over the panel that comes next. Whoever holds widgets for that pass gets
+        them back through its own terminal callback.
+        """
+        controller = self.app.controller.get("esphome")
+        if controller is not None:
+            controller.cancel_draw()
+
     def send_cmd(self, cmd: str) -> None:
         """Sends a command to the display via the ESPHome transport.
 
@@ -238,6 +292,12 @@ class HAUIBase(HAUIConfigAccess):
         """
         if not isinstance(cmd, str):
             self.log(f"send_cmd: expected str, got {type(cmd).__name__}", level="ERROR")
+            return
+        if self._writes_held_widget(cmd):
+            # The widget holds a picture (``hold_widget``): a write repaints its
+            # whole rectangle and would erase part of it. It is written again, with
+            # the picture gone, once the page has the widget back.
+            self.log(f"Held back a write to a painted widget: {cmd}", level="DEBUG")
             return
         if self._recording:
             self._rec_cmd.append(cmd)

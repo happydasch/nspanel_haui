@@ -81,8 +81,8 @@ A panel with **Show in navigation** off opens *on top of* the current panel; clo
 where you came from. Any panel type can be used this way, which suits detail views and sub-pages.
 
 The built-in popups open the same way: the entity popups (`popup_light`, `popup_media_player`,
-`popup_vacuum`, `popup_climate`, `popup_cover`, `popup_timer`, `popup_alarm`, `popup_camera`),
-`popup_notify`, `popup_select` and `popup_unlock`, plus Settings and About.
+`popup_vacuum`, `popup_climate`, `popup_cover`, `popup_fan`, `popup_timer`, `popup_alarm`,
+`popup_camera`), `popup_notify`, `popup_select` and `popup_unlock`, plus Settings and About.
 
 ### Header buttons
 

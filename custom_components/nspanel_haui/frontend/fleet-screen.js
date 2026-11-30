@@ -150,6 +150,18 @@ export function toggleDeviceMenu(host, name, anchorKey) {
   host._toggleAnchoredPopover('device-menu', anchorKey, name);
 }
 
+/**
+ * Open one device's schedule: Fleet's per-row edit control selects the device
+ * and opens its settings on the Screen group, where the entries live.
+ * @param {any} host
+ * @param {string} name
+ */
+export function editSchedule(host, name) {
+  if (!host._store.getState().devices.byName[name]) return;
+  host._selectDevice(name);
+  host._openSettings(['screen']);
+}
+
 /* ── screen ──────────────────────────────────────────────────────────────── */
 
 /** Fleet's screen: the carousel, its summary, the inventory and latest events. @param {any} host */
@@ -224,6 +236,7 @@ export function renderFleetScreen(host) {
       rollout: state.hub.rollout,
       onCancelRollout: (device) => host._store.actions.cancelRollout(device),
       onDismissRollout: () => host._store.actions.dismissRollout(),
+      onEditSchedule: (name) => host._editSchedule(name),
     })}
     ${host._renderNotificationsView()}
     <nspanel-dialog-confirm

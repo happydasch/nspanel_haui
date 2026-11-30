@@ -6,10 +6,10 @@ description: Light, Media, Vacuum, Cover, Climate and Camera — one entity in f
 # Entity Panels
 
 Panels that control a single entity in full. Each of them is also the popup for its entity type:
-tapping a light, media player, vacuum, cover, climate, alarm or camera on another panel — a grid tile,
+tapping a light, media player, vacuum, cover, fan, climate, alarm or camera on another panel — a grid tile,
 a row button — opens the same controls on top of it, under the key `popup_light`,
-`popup_media_player`, `popup_vacuum`, `popup_cover`, `popup_climate` or `popup_camera`. The popup's
-title is the name you set on the item that opened it.
+`popup_media_player`, `popup_vacuum`, `popup_cover`, `popup_fan`, `popup_climate` or `popup_camera`. The
+popup's title is the name you set on the item that opened it.
 
 Every one of these panels shows only the controls its entity supports, shows **Unavailable** and hides
 the controls when the entity is, and takes the entity's name as its title.
@@ -62,7 +62,9 @@ the track information comes first, then the sleeve, then the buttons above the v
 - **Cover art** — the album cover or station logo the player publishes, fitted into the sleeve and
   drawn in passes that halve (16-pixel blocks, then 8, then 4, then the sharp picture), so the artwork
   reads as a picture from the first moment instead of as bands. Track information and controls do not
-  wait for it. Without a picture, the player icon takes its place.
+  wait for it, and nothing is written over the sleeve while a picture is being painted into it, so a
+  title, a volume change or a refresh never rubs a half-drawn cover out. Without a picture, the player
+  icon takes its place; a pass the display did not take whole leaves the icon instead of half an image.
 - **Favorites:** a Sonos favorite is one of the player's sources, so it is picked as a source; a media
   favorite is started with the player's `play_media`, which many players only accept while they are on
   the right input.
@@ -110,6 +112,30 @@ an empty outline at the bottom of the scale, the full battery at 100 %.
 
 The position is shown as a percentage, for example `42%`; a cover that reports no position shows its
 state instead, for example `Open`.
+
+## Fan
+
+<img src="../../assets/screens/landscape/fan.png" alt="fan panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/fan.png" alt="fan panel, portrait" width="142" height="213">
+
+| Option | Description |
+|--------|-------------|
+| **Item** | The fan to control. Required. |
+
+| Control | Shown when |
+|---------|------------|
+| **Power** — switches the fan on and off | Always |
+| **Up / down** — one speed up or down, through the fan's own speed steps | The fan has a speed or preset modes |
+| **Speed slider** — sets the speed from 0 to 100 % | The fan has more than three speeds |
+| **Status line** — the current percentage, for example `66%` | Always |
+| **Settings** (list icon in the title bar) — the fan's preset modes, oscillation and direction | The fan offers one of them |
+
+A fan with preset modes instead of a percentage is stepped through its presets with the up and down
+buttons, and the last preset is shown instead of a percentage. A fan with three speeds or fewer steps
+with those buttons too — Home Assistant's own dialog shows its speed buttons there instead of a slider,
+and the up and down buttons move through the fan's speeds the way those do. The settings button opens a
+list with the preset modes, then the two switches — each row acts at once: `Oscillate: On` turns
+oscillation off and `Direction: Forward` turns the fan around. Whichever preset is active is highlighted
+in that list.
 
 ## Climate
 

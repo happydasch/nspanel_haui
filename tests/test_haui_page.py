@@ -380,6 +380,59 @@ def test_set_component_text_escapes_quotes_and_backslashes():
     assert cmds == ['tText.txt="a' + r + r + r + '"b"']
 
 
+# --- widgets a picture owns ---------------------------------------------------
+
+
+class _RecordingController:
+    """Takes what a page sends to the panel, as the ESPHome controller does."""
+
+    def __init__(self):
+        self.cmds: list[str] = []
+
+    def send_cmd(self, command, value, force=False):
+        self.cmds.extend(value if isinstance(value, list) else [value])
+
+
+def _recording_page(page_id=1):
+    """A page whose display commands are recorded by a real transport."""
+    page = _bare_page(page_id)
+    page.app.controller["esphome"] = controller = _RecordingController()
+    return page, controller
+
+
+def test_a_widget_a_picture_owns_takes_no_write_until_it_is_released():
+    """A write repaints the widget's whole rectangle, so it would erase the picture."""
+    page, controller = _recording_page()
+    icon = Component(8, "tIcon")
+    title = Component(9, "tMTitle")
+    page.hold_widget(icon)
+
+    page.set_component_text(icon, "music")
+    page.set_component_text_color(icon, 1)
+    page.set_component_touch(icon, True)
+    page.set_component_text(title, "Morning Coffee")
+
+    # only the widget the picture is drawn into is held, and its touch state paints
+    # nothing, so that one still goes through
+    assert controller.cmds == ["tsw tIcon,1", 'tMTitle.txt="Morning Coffee"']
+
+    page.release_widget(icon)
+    page.set_component_text(icon, "music")
+
+    assert controller.cmds[-1] == 'tIcon.txt="music"'
+
+
+def test_a_held_widget_is_recognized_by_its_own_name_only():
+    """A text that spells a widget's name is not a write to it."""
+    page, controller = _recording_page()
+    page.hold_widget(Component(8, "tIcon"))
+
+    page.set_component_text(Component(9, "tMTitle"), "tIcon.")
+    page.set_component_text(Component(10, "tIcon2"), "music")
+
+    assert len(controller.cmds) == 2
+
+
 def test_popup_item_keeps_the_opening_items_overrides():
     """A popup opened from an item shows that item's name (and other overrides)."""
     from custom_components.nspanel_haui.haui.abstract.haui_page import HAUIPage

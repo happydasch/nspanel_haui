@@ -99,6 +99,7 @@ _FIXED_STATE_ICONS: dict[str, str] = {
 # Entity type -> (state that picks the first icon, first icon, icon for any other state).
 _TWO_STATE_ICONS: dict[str, tuple[str, str, str]] = {
     "light": ("on", "lightbulb", "lightbulb-off"),
+    "fan": ("on", "fan", "fan-off"),
     "input_boolean": ("on", "check-circle-outline", "close-circle-outline"),
     "lock": ("unlocked", "lock-open", "lock"),
     "sun": ("above_horizon", "weather-sunset-up", "weather-sunset-down"),

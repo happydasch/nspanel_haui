@@ -267,6 +267,17 @@ test('ref clears shapes drawn over a widget', () => {
   assert.equal(display.drawings.length, 0);
 });
 
+test('showing or updating a widget clears shapes drawn over it', () => {
+  const { display } = makeDisplay();
+  display.gotoPage('grid');
+  const title = display.component('tHeader');
+  const marker = `cirs ${title.attrs.x + 10},${title.attrs.y + 10},6,65535`;
+  display.exec(['vis tHeader,0', marker, 'vis tHeader,1']);
+  assert.equal(display.drawings.length, 0, 'showing the widget paints its rectangle');
+  display.exec([marker, 'tHeader.txt="x"']);
+  assert.equal(display.drawings.length, 0, 'a text update paints it too');
+});
+
 test('a hidden widget, a hotspot and a timer do not cut the image', () => {
   const { display } = makeDisplay();
   display.gotoPage('grid');

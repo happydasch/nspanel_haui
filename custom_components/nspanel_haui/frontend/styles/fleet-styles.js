@@ -51,7 +51,7 @@ export const fleetStyles = css`
     font-weight: 500;
     line-height: var(--haui-line-height-tight);
   }
-  .haui-device-card, .haui-discovered, .haui-device-inventory, .haui-event-list {
+  .haui-device-card, .haui-discovered, .haui-device-inventory, .haui-event-list, .haui-schedule-card {
     box-sizing: border-box;
     border: var(--haui-card-border);
     border-radius: var(--haui-card-radius);
@@ -67,6 +67,8 @@ export const fleetStyles = css`
   .haui-inventory-footer,
   .haui-event-list > header,
   .haui-event-list > footer,
+  .haui-schedule-head,
+  .haui-schedule-footer,
   .haui-discovered > header { background: var(--haui-surface-band); }
   .haui-fleet-carousel {
     display: grid; grid-auto-flow: column; grid-auto-columns: minmax(280px, 320px);
@@ -205,6 +207,81 @@ export const fleetStyles = css`
     gap: 16px;
     margin-top: 8px;
   }
+  /* Fleet's schedule, under the inventory and the log card: the fleet's day as one rail per device,
+     so a panel that never goes dark or starts an hour late stands out against its neighbours. The
+     rail is decorative; each row carries the same windows as text for a screen reader. */
+  .haui-schedule-card { margin-top: 16px; overflow: hidden; --schedule-action: 30px; }
+  .haui-schedule-head { display: flex; align-items: baseline; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--divider-color); }
+  .haui-schedule-heading { min-width: 0; flex: 1 1 auto; }
+  .haui-schedule-rows { display: grid; margin: 0; padding: 8px 0; list-style: none; }
+  /* The hours above the rails, on the same columns — the row's closing control included, so the
+     scale ends where the rails do — so a window's place in the day is readable. */
+  .haui-schedule-ticks { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) var(--schedule-action); gap: 12px; padding: 8px 16px 0; }
+  .haui-schedule-scale { display: flex; justify-content: space-between; color: var(--secondary-text-color); font-size: var(--haui-text-badge); }
+  .haui-schedule-row { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr) var(--schedule-action); align-items: center; gap: 12px; padding: 4px 16px; }
+  /* The row's edit control: the settings the entries live in, one step in from the rail's end. */
+  .haui-schedule-edit { width: 30px; height: 30px; color: var(--secondary-text-color); --mdc-icon-size: 17px; }
+  .haui-schedule-who { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .haui-schedule-name { overflow: hidden; font-size: var(--haui-text-label); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  .haui-schedule-row.is-unknown .haui-schedule-name { color: var(--secondary-text-color); font-weight: 400; }
+  /* The day: a dashed ground is "the device settings", so a panel that is never dark reads as one. */
+  .haui-schedule-track {
+    position: relative;
+    height: 22px;
+    overflow: hidden;
+    border-radius: var(--haui-radius-control);
+    background: repeating-linear-gradient(135deg, transparent 0 5px, var(--haui-surface-soft) 5px 10px);
+    box-shadow: inset 0 0 0 1px var(--divider-color);
+  }
+  .haui-schedule-block {
+    position: absolute;
+    inset: 0 auto 0 var(--from);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    width: var(--to);
+    overflow: hidden;
+    padding: 0 8px;
+    border-radius: var(--haui-radius-control);
+  }
+  .haui-schedule-block.is-off { color: var(--haui-schedule-off-ink); background: var(--haui-schedule-off); }
+  .haui-schedule-block.is-dim { color: var(--haui-warn-text); background: var(--haui-schedule-dim); }
+  .haui-schedule-block.is-lit { color: var(--haui-good-text); background: var(--haui-schedule-lit); }
+  .haui-schedule-block.is-silent { color: var(--secondary-text-color); outline: 1px dashed var(--haui-border-strong); outline-offset: -2px; }
+  /* A window whose stored entry is not in hand: outlined, never tinted, since what it does is unknown. */
+  .haui-schedule-block.is-unknown { color: var(--secondary-text-color); outline: 1px dashed var(--divider-color); outline-offset: -2px; }
+  .haui-schedule-block-label { overflow: hidden; font-size: var(--haui-text-badge); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+  .haui-schedule-sun { position: absolute; top: 2px; left: var(--at); display: inline-flex; margin-left: -4px; color: var(--haui-warn-text); --mdc-icon-size: 12px; }
+  .haui-schedule-now { position: absolute; inset: 0 auto 0 var(--at); width: 2px; background: var(--primary-color); }
+  .haui-schedule-now::before { content: ''; position: absolute; top: 0; left: -3px; width: 8px; height: 8px; border-radius: var(--haui-radius-round); background: var(--primary-color); }
+  .haui-schedule-now.is-idle { background: var(--disabled-text-color); }
+  .haui-schedule-now.is-idle::before { background: var(--disabled-text-color); }
+  .haui-schedule-note { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 8px; color: var(--secondary-text-color); font-size: var(--haui-text-badge); }
+  .haui-schedule-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 16px; border-top: 1px solid var(--divider-color); }
+  .haui-schedule-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
+  .haui-schedule-legend li { display: inline-flex; align-items: center; gap: 8px; }
+  .haui-schedule-legend ha-icon { --mdc-icon-size: 14px; }
+  .haui-schedule-swatch { width: 10px; height: 10px; border-radius: var(--haui-radius-round); box-shadow: inset 0 0 0 1px var(--haui-surface-strong); }
+  .haui-schedule-swatch.is-off { background: var(--haui-schedule-off); }
+  .haui-schedule-swatch.is-dim { background: var(--haui-schedule-dim); }
+  .haui-schedule-swatch.is-lit { background: var(--haui-schedule-lit); }
+  .haui-schedule-swatch.is-silent { outline: 1px dashed var(--haui-border-strong); outline-offset: -1px; }
+  .haui-schedule-swatch.is-none { background: var(--haui-surface-soft); box-shadow: inset 0 0 0 1px var(--divider-color); }
+  /* The next boundary reads under the legend on a narrow card and at its end on a wide one. */
+  .haui-schedule-next { min-width: 0; margin: 0; color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
+  @container haui-editor (min-width: 981px) { .haui-schedule-next { margin-inline-start: auto; text-align: end; } }
+  @container haui-editor (max-width: 720px) {
+    .haui-schedule-row { grid-template-columns: minmax(0, 1fr) var(--schedule-action); gap: 4px; padding: 8px 12px; }
+    /* Stacked, the rail takes the row's full width under the name and its edit control. */
+    .haui-schedule-track { grid-column: 1 / -1; }
+    .haui-schedule-edit { grid-area: 1 / 2; align-self: center; }
+    .haui-schedule-head, .haui-schedule-footer { padding: 8px 12px; }
+    /* Stacked, the scale spans the whole card instead of the rail's column. */
+    .haui-schedule-ticks { grid-template-columns: minmax(0, 1fr); padding: 8px 12px 0; }
+    .haui-schedule-ticks > span { display: none; }
+  }
+
   /* The summary strip is the inventory's header, and it is as tall as the Latest events header
      beside it — that one carries the title line, the scope line under it and its padding, plus the
      hairline over the timeline — so the first row under either card starts level. The 36px are the

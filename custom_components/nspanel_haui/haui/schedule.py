@@ -85,6 +85,24 @@ def _boundary(
     return point + timedelta(minutes=offset) if point is not None else None
 
 
+def _holds(start: dt_time, end: dt_time, now: dt_time) -> bool:
+    """Whether a window from ``start`` to ``end`` contains ``now``.
+
+    The end is exclusive; a window whose end is earlier than its start runs past
+    midnight, and one with the same two times holds nothing.
+    """
+    if start < end:
+        return start <= now < end
+    if start > end:
+        return now >= start or now < end
+    return False
+
+
+def _minutes(point: datetime, midnight: datetime) -> int:
+    """Minutes of the local day ``point`` sits at, counted from ``midnight``."""
+    return int((point - midnight).total_seconds() // 60)
+
+
 def active_entry(
     entries: list[ScheduleEntry], now: datetime, sun_time: SunTime
 ) -> ScheduleEntry | None:
@@ -99,31 +117,99 @@ def active_entry(
         end = _boundary(entry.end, entry.end_offset, now.date(), now, sun_time)
         if start is None or end is None:
             continue
-        start_time, end_time = start.time(), end.time()
-        if start_time < end_time:
-            if start_time <= now_time < end_time:
-                return entry
-        elif start_time > end_time and (now_time >= start_time or now_time < end_time):
+        if _holds(start.time(), end.time(), now_time):
             return entry
     return None
+
+
+def next_change(
+    entries: list[ScheduleEntry], now: datetime, sun_time: SunTime
+) -> tuple[datetime, int, bool] | None:
+    """Return the next moment any entry of the list starts or ends.
+
+    Only moments after ``now`` count, up to the end of tomorrow, and yesterday's
+    sun events count too: an offset can move one into today.
+
+    Returns:
+        tuple[datetime, int, bool] | None: the moment, the index of the entry it
+        belongs to, and whether it starts that entry (False: it ends it).
+    """
+    future: list[tuple[datetime, int, bool]] = []
+    for day_offset in (-1, 0, 1):
+        day = now.date() + timedelta(days=day_offset)
+        for index, entry in enumerate(entries):
+            for value, offset, starts in (
+                (entry.start, entry.start_offset, True),
+                (entry.end, entry.end_offset, False),
+            ):
+                point = _boundary(value, offset, day, now, sun_time)
+                if point is not None and point > now:
+                    future.append((point, index, starts))
+    # A moment that ends one window and starts the next reports the start: what
+    # the device does from there on is the entry that takes over.
+    return min(future, key=lambda change: (change[0], not change[2])) if future else None
 
 
 def next_boundary(
     entries: list[ScheduleEntry], now: datetime, sun_time: SunTime
 ) -> datetime | None:
-    """Return the next moment any entry starts or ends, up to the end of tomorrow.
+    """Return the next moment any entry starts or ends, up to the end of tomorrow."""
+    change = next_change(entries, now, sun_time)
+    return change[0] if change else None
 
-    Yesterday's sun events count too: an offset can move one into today.
+
+def snapshot(entries: list[ScheduleEntry], now: datetime, sun_time: SunTime) -> dict[str, Any]:
+    """Resolve a schedule onto today's clock, for the editor's day rail.
+
+    A boundary is a minute of the local day, the way ``active_entry`` compares
+    them: a window that ends before it starts runs past midnight, and a sun
+    event keeps the clock time its offset moves it to.
+
+    Returns:
+        dict[str, Any]: ``now`` in minutes; ``windows``, one per entry in the
+        order the entries apply, each with ``start`` and ``end`` in minutes
+        (both None where a sun event does not happen today) and whether it
+        ``holds`` ``now``; ``applying``, the index of the window the device
+        applies (the first one that holds ``now``, as overlapping entries
+        resolve in order) or None; and ``next``, the next boundary's ``at`` in
+        minutes (above 1440 when it is tomorrow), the ``window`` it belongs to
+        and whether it ``starts`` that window, or None without entries.
     """
-    future: list[datetime] = []
-    for day_offset in (-1, 0, 1):
-        day = now.date() + timedelta(days=day_offset)
-        for entry in entries:
-            for value, offset in (
-                (entry.start, entry.start_offset),
-                (entry.end, entry.end_offset),
-            ):
-                point = _boundary(value, offset, day, now, sun_time)
-                if point is not None and point > now:
-                    future.append(point)
-    return min(future) if future else None
+    # A sun time costs a trip to Home Assistant's event loop, so a boundary that
+    # both today's windows and the next moment ask for is looked up once.
+    memo: dict[tuple[str, date], datetime | None] = {}
+
+    def cached(event: str, day: date) -> datetime | None:
+        key = (event, day)
+        if key not in memo:
+            memo[key] = sun_time(event, day)
+        return memo[key]
+
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    now_time = now.time()
+    windows: list[dict[str, Any]] = []
+    for entry in entries:
+        start = _boundary(entry.start, entry.start_offset, now.date(), now, cached)
+        end = _boundary(entry.end, entry.end_offset, now.date(), now, cached)
+        if start is None or end is None:
+            windows.append({"start": None, "end": None, "holds": False})
+            continue
+        windows.append(
+            {
+                "start": _minutes(start, midnight),
+                "end": _minutes(end, midnight),
+                "holds": _holds(start.time(), end.time(), now_time),
+            }
+        )
+    change = next_change(entries, now, cached)
+    upcoming = None
+    if change is not None:
+        moment, index, starts = change
+        upcoming = {"at": _minutes(moment, midnight), "window": index, "starts": starts}
+    applying = next((index for index, window in enumerate(windows) if window["holds"]), None)
+    return {
+        "now": _minutes(now, midnight),
+        "windows": windows,
+        "applying": applying,
+        "next": upcoming,
+    }

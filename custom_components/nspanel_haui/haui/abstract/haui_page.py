@@ -69,6 +69,7 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         "media_player": PopupPanelKey.POPUP_MEDIA_PLAYER,
         "vacuum": PopupPanelKey.POPUP_VACUUM,
         "cover": PopupPanelKey.POPUP_COVER,
+        "fan": PopupPanelKey.POPUP_FAN,
         "climate": PopupPanelKey.POPUP_CLIMATE,
         "alarm_control_panel": PopupPanelKey.POPUP_ALARM,
         "camera": PopupPanelKey.POPUP_CAMERA,

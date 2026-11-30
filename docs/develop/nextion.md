@@ -48,6 +48,32 @@ They live in `esphome/nspanel_haui/display.yaml`:
 
 The HA layer batches commands to keep the native API payload small, ESPHome queues them and the `command_spacing` pacer writes them to the UART — the pacer, not HA batching, protects the Nextion's 1 KB RX buffer, except while a draw streams and paces itself ([below](#a-draw-paces-itself-instead)).
 
+### Images and camera streams, end to end
+
+The display has no framebuffer: a picture is a program of `fill x,y,w,h,colour` instructions the
+firmware streams to the Nextion, and both a still image and a camera use that one path. They differ in
+where the rectangles come from:
+
+- A **still picture** — `nspanel_haui.show_image`, an Info panel's picture page, a media cover — is
+  fetched once, fitted to its rectangle and turned into fill runs: one in the picture's most common
+  colour, then the blocks that colour does not cover. With `progressive` the 16/8/4-pixel layers are
+  planned in front of it, so the area shows something at once and sharpens. `image_program.image_plan`
+  owns this; [What a draw program is](#what-a-draw-program-is) has the grid and the run budget.
+- A **camera** — the Camera panel or `nspanel_haui.start_camera_stream` — is a loop
+  (`hub/camera_stream.py`) over snapshots. Each frame is planned against a model of what the panel last
+  **painted** (`DeltaPlanner`), not against the previous frame, so sensor noise costs nothing and only
+  cells that moved beyond the dead band are sent. The first frame and a repair are whole paints; a busy
+  scene coarsens the cell, and a calm one asks for the detail back
+  ([A delta compares against what the panel shows](#a-delta-compares-against-what-the-panel-shows)).
+
+The transport is shared: `HAUIESPHomeController._start_draw` cuts the runs into slices
+(`draw_wire.program_slices`), the firmware streams each slice at the display's own pace, and only a
+slice the panel acknowledges enters the page replay or reaches Live and a card. A page change ends a
+still draw after the band already on the wire and stops a camera stream; a panel streams at most one
+camera, in one rectangle, and a second start replaces the first. In the browser the confirmed fills
+become one canvas per contiguous run (`virtual/picture-layer.js`), painted incrementally rather than as
+one element per rectangle.
+
 ### Command pacing costs one component phase per command
 
 The pacer compares the spacing against `App.get_loop_component_start_time()`, a constant inside one component phase, so it sends **one command per component phase** whatever `max_commands_per_loop` allows. The phase is gated by `esphome: loop_interval` (default **16 ms**):
@@ -137,7 +163,7 @@ camera stream camera.front_door: 1.4 fps, 312 fills, snapshot 180 ms, plan 6 ms,
 | `busy` / `dark` / `stale` | Frames the window lost to a display still painting, a dark display, or a repaint that landed during planning. A high `busy` at a low `fps` is a panel that cannot keep up with this density. |
 | `cell` | The cell the picture is *drawn* at. Above the quality's own cell, a busy moment coarsened it; a calm scene for `REFINE_AFTER_CALM_FRAMES` frames asks for the detail back (`DeltaPlanner.refine`, a detail pass). |
 
-The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its means run over the whole stream where the line's cover one window — `fps` there is `frames / age`, the rate the stream has kept since it started. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
+The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its means run over the whole stream where the line's cover one window — `fps` there is `completed / age`, the confirmed draws the stream has kept since it started. `frames` is not that number: it counts every frame the panel accepted, including one that is still painting and a still one that sent nothing (`unchanged`). The counters are written by the loop and the worker and read by the diagnostics, so `_Stats` takes a lock around every write and read; a window and a report never see half a total. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
 
 ### A panel that takes one program ahead
 
@@ -312,7 +338,9 @@ A still pass adds the two drops to that cover: the cells the canvas colour alrea
 ### The media sleeve
 
 - **The rectangle is declared three times:** the `.HMI`'s `tIcon` widget is the truth, and the layout spec under `scripts/hmi_layout/` and `media.ICON_RECT` repeat its geometry, because a cover is a program of *absolute pixels*. `tests/test_page_media.py` pins `ICON_RECT` to the virtual layouts and `tests/test_media_cover.py` draws at the page's own rectangles, so a sleeve only ever matches the TFT it was compiled for.
-- **A widget write erases the cover:** writing `tIcon`'s text, background or visibility repaints that whole rectangle, so `_paint_icon()` is the only writer and refuses while `_cover_shown` (`replace_cover`: the picture that is up belongs to the previous track), sending `ref tIcon` instead once a pass lost the display mid-draw.
+- **A widget write erases the cover, so the page holds the widget:** writing `tIcon`'s text, background or visibility repaints that whole rectangle, and the fills still to come only repaint the blocks the program planned as changed - the rest of the picture never comes back. The sleeve therefore has one writer (`_write_sleeve`) *and* a guard around it: `_cover_ready` takes the widget (`HAUIBase.hold_widget`) before it hands the program to the display, and from then until the pass is over every command that names `tIcon` is dropped, whoever sends it - the page's own icon, a theme foreground, a later render, Live's replay. `_paint_icon()` is the only way back: it refuses while a pass is in flight (`_cover_draw`) and while the picture the page wants is up, and it writes only a sleeve state the display does not hold, so a title, an artist or the volume ticking does not repaint the rectangle. The one command that still goes through is `tsw`, the touch state: it paints nothing, and the cover is the page's source-popup target.
+- **One pass, one owner, one settle:** `_cover_drawn` is the one place that decides what the sleeve shows once a pass is over — nothing at all while the picture it painted is the one the page wants (the program is only remembered for a card), and the page's own state (`update_media_item`) when the player published no picture in the meantime, another track's is on its way, or the pass did not land whole. It never sends `ref` over a half-painted rectangle.
+- **A panel that goes away cuts its pass:** `_stop_panel` cancels the pass in flight (`cancel_draw`) and frees the widget, so the slices still to come do not paint the old track over the page that replaced it. The controller's own cancel on the page acknowledgement comes after `goto_page`, which is one page too late.
 - **A cover is a full paint at its own numbers:** `COVER_RUN_BUDGET` 8 000 runs and `COVER_TOLERANCE` 16 a channel, against `show_image`'s 300 and 8, planned progressively. Over the 12 sample backgrounds on both sleeves, flat art, gradients and station logos land on one fill per display pixel within 300-1 500 runs (the budget is a cap) and a photograph reaches it in 6 200-8 000 runs — 9-12 s at a panel's measured 657 fills/s — while the layers in front put the picture up in a tenth of a second, sharpen it at half a second and again at 1.4 s (`PROGRESSIVE_PASSES`). Cells become rectangles through the merge every picture uses, so a sleeve is drawn in blocks rather than rows; `python -m scripts.image_program.gen_image_preview.py --cover` replays that recipe, and without the flag it renders `show_image`'s.
 - **Every visit to the page fetches and repaints it once:** `prepare()` clears `_cover_url` and `_cover_shown`, so entering the page again refetches and paints a whole pass, the way a camera page's first frame does. Caching a confirmed program per panel, so returning to the same track is free, is a decision to take deliberately rather than a bug to fix.
 - **A card replays the program the panel confirmed:** a card render may not fetch (no network, no app worker), so `MediaPage._cover_drawn` records the pass that landed *whole* through `NSPanelHAUI.remember_cover` (`CoverPrograms` in `hub/media_cover.py`) and `_RenderApp.request_picture` answers a render from it. The program is kept with the URL and the rectangle it was planned for, so a track the panel never drew keeps the player's icon and a program for another rectangle is never squeezed into this one. The editor's Simulated preview is a real app and fetches the cover itself; only the cards, thumbnails and the docs gallery replay.

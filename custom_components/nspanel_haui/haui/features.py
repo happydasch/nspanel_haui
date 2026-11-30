@@ -36,3 +36,12 @@ class CoverFeatures:
     CLOSE = 2
     SET_POSITION = 4
     STOP = 8
+
+
+class FanFeatures:
+    SET_SPEED = 1
+    OSCILLATE = 2
+    DIRECTION = 4
+    PRESET_MODE = 8
+    TURN_ON = 16
+    TURN_OFF = 32

@@ -103,6 +103,7 @@ class PopupPanelKey(StrEnum):
     POPUP_VACUUM = "popup_vacuum"
     POPUP_CLIMATE = "popup_climate"
     POPUP_COVER = "popup_cover"
+    POPUP_FAN = "popup_fan"
     POPUP_UNLOCK = "popup_unlock"
     POPUP_ALARM = "popup_alarm"
     POPUP_TIMER = "popup_timer"

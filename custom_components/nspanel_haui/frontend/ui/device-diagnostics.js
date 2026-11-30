@@ -14,7 +14,7 @@ import { rssiStrengthClass, rssiBarCount, fmtRssi, fmtBaud, isOlderVersion } fro
 import { displayLabel, relativeTime, uptimeLabel } from './format.js';
 import { button } from './button.js';
 import { icon } from './icon.js';
-import { closeHoverCard, infoTile, toggleHoverCard } from './info-tile.js';
+import { closeHoverCard, infoTile, revealHoverCard, toggleHoverCard } from './info-tile.js';
 import { deviceConnectionState } from '../device-status.js';
 import { entityDisplayName } from '../haui-entity.js';
 
@@ -96,7 +96,8 @@ export function diagnosticsIcon(/** @type {ReturnType<typeof diagnosticsModel>} 
   const labels = model.issues.map((issue) => issue.label);
   const label = `${t('Diagnostics')}: ${summary}`;
   const id = 'haui-diag-status-card';
-  return html`<span class="haui-diag-status-wrap">
+  return html`<span class="haui-diag-status-wrap"
+    @pointerenter=${revealHoverCard} @focusin=${revealHoverCard}>
     <button type="button" class=${`haui-diag-status ${count === 0 ? 'is-good' : 'is-warning'}`}
       aria-label=${label} aria-describedby=${id} aria-expanded="false"
       @click=${toggleHoverCard} @blur=${closeHoverCard} @keydown=${closeHoverCard}>
@@ -187,13 +188,15 @@ export function connectionTiles(/** @type {ReturnType<typeof diagnosticsModel>} 
  */
 function streamTile(stream, hass) {
   if (!stream) return nothing;
-  const drawn = Number(stream.frames) || 0;
+  const confirmed = Number(stream.completed) || 0;
   const coarser = Number(stream.cell) > Number(stream.requested_cell);
   const dropped = ['busy', 'idle', 'stale', 'failed']
     .reduce((sum, key) => sum + (Number(stream[key]) || 0), 0);
-  // A whole paint at High takes seconds, so the rate is worth showing only once
-  // something has gone out; before that the stream is still drawing the picture.
-  const rate = drawn
+  // A whole paint at High takes seconds, so the rate is worth showing only once a
+  // draw has been confirmed; before that the stream is still drawing the picture.
+  // An accepted frame that is still painting, or one that painted nothing, is no
+  // frame achieved, which is why this gate and the rate are not `frames`.
+  const rate = confirmed
     ? t('{rate} of {asked} fps').replace('{rate}', Number(stream.rate).toFixed(1))
       .replace('{asked}', String(stream.fps))
     : t('Starting');
@@ -444,7 +447,7 @@ function cameraStreamReport(stream) {
       + `, band ${stream.band}`,
     `  Per frame: ${stream.fills} fills, snapshot ${stream.snapshot_ms} ms, plan ${stream.plan_ms} ms`
       + `, draw ${stream.ack_ms} ms`,
-    `  Frames: ${stream.frames} drawn, ${stream.completed} confirmed, ${stream.unchanged} still`
+    `  Frames: ${stream.frames} accepted, ${stream.completed} confirmed, ${stream.unchanged} still`
       + `, ${stream.busy} busy, ${stream.idle} dark, ${stream.stale} stale, ${stream.failed} failed`,
   ];
 }

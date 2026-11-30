@@ -7,7 +7,7 @@ import { flush, render } from './support/render.mjs';
 import { renderFleetView, carouselEdgesFrom, carouselSlots, deviceSlotCount } from '../../custom_components/nspanel_haui/frontend/views/fleet.js';
 import { NSPanelEditor } from '../../custom_components/nspanel_haui/frontend/app/shell.js';
 import * as EditorPreferences from '../../custom_components/nspanel_haui/frontend/editor-preferences.js';
-import { makeHost } from './fake-host.mjs';
+import { jsonResponse, makeHost } from './fake-host.mjs';
 
 test('a device without panels offers its setup instead of an empty screen', () => {
   const opened = [];
@@ -789,4 +789,43 @@ test('no rollout card without a rollout', () => {
   const root = render(rolloutView({ id: 0, state: 'idle', devices: [] }));
 
   assert.equal(root.querySelector('.haui-rollout'), null);
+});
+test("a schedule row's edit control opens that device's settings on the Screen group", async () => {
+  const editor = makeHost({
+    device_order: ['kitchen', 'office'],
+    devices: { kitchen: { config: {}, panels: [] }, office: { config: {}, panels: [] } },
+  }, (method, path) => {
+    const url = String(path);
+    // Opening the settings loads the device's own settings and the theme library.
+    if (url.includes('/themes/')) return jsonResponse({ themes: {} });
+    if (url.includes('/devices/')) return jsonResponse({ device: 'office', config: {} });
+    throw new Error(`unexpected request ${method} ${path}`);
+  });
+  Object.setPrototypeOf(editor, NSPanelEditor.prototype);
+  editor._store = editor.store;
+  editor.renderRoot = { querySelector: () => null, activeElement: null };
+  editor.api.status.getAll = async () => ({ devices: {
+    kitchen: { connected: true, logs: [], schedule: { now: 600, windows: [], applying: null, next: null } },
+    office: { connected: true, logs: [], schedule: { now: 600, windows: [], applying: null, next: null } },
+  } });
+  editor.store.actions.setStatusPolling('all');
+  await flush(3);
+
+  try {
+    const fleet = render(editor._renderFleetScreen());
+    // Rows follow the inventory's order, so the second control is the office.
+    const controls = [...fleet.querySelectorAll('.haui-schedule-edit')];
+    assert.equal(controls.length, 2);
+    await controls[1].click();
+    await flush(2);
+
+    // The row's device is the one selected and opened, on the group the entries live in.
+    assert.equal(editor.store.getState().devices.selected, 'office');
+    assert.deepEqual(editor.store.getState().ui.overlays.map(({ kind, subject }) => [kind, subject]),
+      [['device-settings', 'office']]);
+    assert.equal(editor._deviceSettingsSection, 'screen');
+    assert.equal(editor._sidebarLabel('device-settings'), 'Screen');
+  } finally {
+    editor.store.actions.setStatusPolling(null);
+  }
 });

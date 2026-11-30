@@ -620,6 +620,9 @@ class NSPanelHAUI(HAAdapter):
         }
         result["idle_page"] = nav.idle_status() if nav is not None else None
         result["connection_health"] = conn.health() if conn else None
+        # Today's schedule windows, resolved on the worker: a sun boundary needs
+        # the app's own sun lookup, which waits on Home Assistant's event loop.
+        result["schedule"] = self.device.schedule_status() if self.device else None
 
         # Active state listeners on the current page
         active_listeners = []

@@ -174,6 +174,12 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "hVertPos": (180, 75, 95, 200),
         "tInfo": (280, 150, RIGHT - 280, 32),
     },
+    # The fan page mirrors the cover page's controls: two steppers around the
+    # middle button, the vertical slider beside them, the reading below it.
+    "fan": {
+        "hVertPos": (180, 75, 95, 200),
+        "tInfo": (280, 150, RIGHT - 280, 32),
+    },
     "media": {
         # A 170 px sleeve at the left under the header, with the track rail beside it:
         # the title and artist across the rail's top, the progress bar under them, and
@@ -249,6 +255,7 @@ ATTRS: dict[str, dict[str, dict[str, int]]] = with_theme(
         "settings": {"hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
         "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
         "cover": {"hVertPos": _V_SLIDER},
+        "fan": {"hVertPos": _V_SLIDER},
         "media": {
             "hVolume": _H_SLIDER,
             "tMTitle": {"xcen": 0, "font": 1},

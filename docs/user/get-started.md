@@ -48,7 +48,7 @@ and a banner names a required entity that is missing. **Theme** sets the device 
 
 | Configuration | What it sets up |
 | --- | --- |
-| **Room panel** | A grid of one area's controls, with optional pages for its lights, blind, thermostat and media, and a clock when idle. |
+| **Room panel** | A grid of one area's controls, with optional pages for its lights, blind, fan, thermostat and media, and a clock when idle. |
 | **Home overview** | A whole-home grid, row pages for lights and switches, and an optional vacuum page. |
 | **Status board** | Read-only rows for temperature, humidity, power and battery, with an optional weather screen. |
 | **Entry & alarm** | An alarm keypad and a row page for covers and locks. Needs an alarm entity. |

@@ -204,7 +204,7 @@ export function presets() {
     {
       key: 'room',
       label: t('Room panel'),
-      description: t('One room: its lights, blind, thermostat and media, with a clock at night.'),
+      description: t('One room: its lights, blind, fan, thermostat and media, with a clock at night.'),
       icon: 'mdi:sofa-outline',
       needsArea: true,
       pages: [
@@ -235,6 +235,12 @@ export function presets() {
           role: 'page',
           when: 'cover',
           panel: { type: 'cover', title: t('Blind'), item: { item: '', domain: 'cover' } },
+        },
+        {
+          id: 'fan',
+          role: 'page',
+          when: 'fan',
+          panel: { type: 'fan', title: t('Fan'), item: { item: '', domain: 'fan' } },
         },
         {
           id: 'climate',
@@ -284,6 +290,12 @@ export function presets() {
           label: t('Add a blind page'),
           description: t('Position control for the room\'s blind.'),
           when: 'cover',
+        },
+        {
+          key: 'fan',
+          label: t('Add a fan page'),
+          description: t('Power, speed and presets for the room\'s fan.'),
+          when: 'fan',
         },
         {
           key: 'climate',

@@ -48,6 +48,7 @@ diagnostics (``stream_snapshot``).
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Callable
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final
@@ -190,17 +191,19 @@ class _Stats:
     stream has done since it started (``averages``, ``counters``). Nothing is reset,
     so no reader can clear a number another one still needs.
 
-    Two threads write here - the loop counts snapshots, plans and frames, the worker
-    counts confirmed draws and refused ones - and the diagnostics read it from a
-    third. Each field is one number and every reader takes a copy, so no side holds a
-    lock and none of them waits for a half-written value.
+    Two threads write here - the loop counts snapshots, plans and accepted frames,
+    the worker counts confirmed draws and refused ones - and the diagnostics read it
+    from a third. A counter increment is a read-modify-write, so every write and
+    every read takes one lock: no count is lost and no reader sees half a total.
     """
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         #: When the last window opened, on the loop's clock; ``None`` until one exists.
         self.since: float | None = None
-        #: Frames that went out, draws the panel confirmed, and frames that had
-        #: nothing to paint.
+        #: Frames the panel accepted, draws it confirmed, and frames that had
+        #: nothing to paint. An accepted frame may still be in flight, so it is not
+        #: a draw until ``completed`` counts it; a still one draws nothing.
         self.frames = 0
         self.completed = 0
         self.unchanged = 0
@@ -217,10 +220,10 @@ class _Stats:
         #: Frames the stream did not paint, by why (``note_lost``).
         self.lost: dict[str, int] = dict.fromkeys(LOST_OUTCOMES, 0)
         #: Every total as it was when the last window was taken (``window``).
-        self._taken: dict[str, float] = self._totals()
+        self._taken: dict[str, float] = self._totals_locked()
 
-    def _totals(self) -> dict[str, float]:
-        """Every total, by the name a window reports it under."""
+    def _totals_locked(self) -> dict[str, float]:
+        """Every total, by the name a window reports it under; the lock is held."""
         return {
             "frames": self.frames,
             "fills": self.fills,
@@ -235,22 +238,42 @@ class _Stats:
 
     def note_snapshot(self, seconds: float) -> None:
         """Count one snapshot and how long the camera took for it."""
-        self.snapshots += 1
-        self.snapshot_ms += seconds * 1000.0
+        with self._lock:
+            self.snapshots += 1
+            self.snapshot_ms += seconds * 1000.0
 
     def note_plan(self, seconds: float) -> None:
         """Count one frame's planning, which runs in the executor."""
-        self.plans += 1
-        self.plan_ms += seconds * 1000.0
+        with self._lock:
+            self.plans += 1
+            self.plan_ms += seconds * 1000.0
 
-    def note_frame(self, fills: int) -> None:
-        """Count a frame that went to the panel, and the fills it carried."""
-        self.fills += fills
+    def note_accepted(self, fills: int) -> None:
+        """Count a frame the panel accepted, and the fills it carries.
 
-    def note_ack(self, seconds: float) -> None:
-        """Record a completed draw, from submit to fence (worker)."""
-        self.acks += 1
-        self.ack_ms += seconds * 1000.0
+        Acceptance is not a draw: the frame may still be in flight, and one with
+        no fills (``unchanged``) paints nothing.
+        """
+        with self._lock:
+            self.frames += 1
+            self.fills += fills
+
+    def note_unchanged(self) -> None:
+        """Count a frame that found nothing to paint."""
+        with self._lock:
+            self.unchanged += 1
+
+    def note_completed(self, seconds: float) -> bool:
+        """Record a completed draw, from submit to fence (worker).
+
+        Returns:
+            Whether this was the stream's first completed draw.
+        """
+        with self._lock:
+            self.completed += 1
+            self.acks += 1
+            self.ack_ms += seconds * 1000.0
+            return self.completed == 1
 
     def note_lost(self, outcome: str) -> None:
         """Count a frame the stream did not paint, by the outcome that says why.
@@ -262,7 +285,8 @@ class _Stats:
         Args:
             outcome: One of ``LOST_OUTCOMES``.
         """
-        self.lost[outcome] += 1
+        with self._lock:
+            self.lost[outcome] += 1
 
     def averages(self) -> dict[str, float]:
         """What one frame costs this stream: its fills, the camera, the plan, the fence.
@@ -275,12 +299,23 @@ class _Stats:
             ``fills`` a frame (the mean of the runs sent), ``snapshot_ms``,
             ``plan_ms`` and ``ack_ms``, each 0 before its first sample.
         """
-        return {
-            "fills": round(_average(self.fills, self.completed)),
-            "snapshot_ms": round(_average(self.snapshot_ms, self.snapshots)),
-            "plan_ms": round(_average(self.plan_ms, self.plans)),
-            "ack_ms": round(_average(self.ack_ms, self.acks)),
-        }
+        with self._lock:
+            return {
+                "fills": round(_average(self.fills, self.completed)),
+                "snapshot_ms": round(_average(self.snapshot_ms, self.snapshots)),
+                "plan_ms": round(_average(self.plan_ms, self.plans)),
+                "ack_ms": round(_average(self.ack_ms, self.acks)),
+            }
+
+    def counters(self) -> dict[str, int]:
+        """Frames accepted, confirmed and still, plus every way a frame was lost."""
+        with self._lock:
+            return {
+                "frames": self.frames,
+                "completed": self.completed,
+                "unchanged": self.unchanged,
+                **self.lost,
+            }
 
     def window(self) -> dict[str, float]:
         """Every total since the last window, and the baseline that follows it.
@@ -291,8 +326,9 @@ class _Stats:
         Returns:
             Each total since the previous call.
         """
-        totals = self._totals()
-        taken, self._taken = self._taken, totals
+        with self._lock:
+            totals = self._totals_locked()
+            taken, self._taken = self._taken, totals
         return {name: total - taken[name] for name, total in totals.items()}
 
 
@@ -632,8 +668,7 @@ class CameraStream:
             if verdict != "ok":
                 self._stats.note_lost(verdict)
             else:
-                self._stats.frames += 1
-                self._stats.note_frame(len(runs))
+                self._stats.note_accepted(len(runs))
                 if painted is not None and await self._painted(painted):
                     startup_frame = frame
                     continue
@@ -715,12 +750,7 @@ class CameraStream:
             ``frames``, ``completed``, ``unchanged`` and one entry per
             ``LOST_OUTCOMES``.
         """
-        return {
-            "frames": self._stats.frames,
-            "completed": self._stats.completed,
-            "unchanged": self._stats.unchanged,
-            **self._stats.lost,
-        }
+        return self._stats.counters()
 
     def _note_calm(self, runs: list[str]) -> None:
         """Count a frame as calm: nothing to paint, or next to nothing.
@@ -740,9 +770,9 @@ class CameraStream:
         ``camera.async_get_image`` hands back the picture's *bytes* - the JPEG or
         PNG the camera produced, scaled by the camera when it can - not pixels,
         so decoding belongs to the stream's own CPU step (``_plan``) and never to
-        the event loop. It is asked for ``snapshot_size`` - twice the rectangle -
-        so the grain of a frame the size of the rectangle never reaches the
-        planner one display pixel at a time.
+        the event loop. It is asked for ``snapshot_size`` - three times the
+        rectangle - so the grain of a frame the size of the rectangle never reaches
+        the planner one display pixel at a time.
 
         A snapshot is shared with the hub's other streams of the same camera at the
         same size (``_SNAPSHOTS``): two panels drawing one camera asked it for a
@@ -977,7 +1007,7 @@ class CameraStream:
             # A page repaint may have landed during planning.
             return "stale"
         if not runs:
-            self._stats.unchanged += 1
+            self._stats.note_unchanged()
             if planner is not None:
                 self.planner = planner
             self._refine_if_calm()
@@ -1018,11 +1048,10 @@ class CameraStream:
                 return
             if planner is not None:
                 self.planner = planner
-            self._stats.completed += 1
             # Where the frame's time went, for the stream's summary line: the same
             # number as the first draw's own line, for every draw after it.
-            self._stats.note_ack(monotonic() - submitted_at)
-            if self._stats.completed == 1 and snapshot_ready is not None:
+            first = self._stats.note_completed(monotonic() - submitted_at)
+            if first and snapshot_ready is not None:
                 # The first completed draw is the only one whose timing says
                 # anything about the stream: it is the one that put the picture
                 # up. The completed count already says so, hence no second flag.
@@ -1181,10 +1210,10 @@ def stream_snapshot(app: NSPanelHAUI) -> dict[str, Any] | None:
         app: The panel's app.
 
     Returns:
-        The camera it draws, the rectangle, the rate the page asked for against
-        the one it achieves, the cell size the display is at against the one the
-        page gave it, what a frame costs (``averages``) and every frame it counted
-        (``counters``).
+        The camera it draws, the rectangle, the rate the page asked for against the
+        one it achieved as confirmed draws, the cell size the display is at against
+        the one the page gave it, what a frame costs (``averages``) and every frame
+        it counted (``counters``).
     """
     stream = stream_for(app)
     if stream is None:
@@ -1196,9 +1225,11 @@ def stream_snapshot(app: NSPanelHAUI) -> dict[str, Any] | None:
         "entity": stream.entity_id,
         "rect": {"x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h},
         # A page asks for a rate and a cell size; a busy scene is what makes the
-        # panel miss the first and coarsen the second.
+        # panel miss the first and coarsen the second. The rate is the draws the
+        # panel confirmed: an accepted frame may still be painting, and a still
+        # one (`unchanged`) paints nothing and must not count as a frame achieved.
         "fps": stream.fps,
-        "rate": round(counters["frames"] / age, 2) if age > 0 else 0.0,
+        "rate": round(counters["completed"] / age, 2) if age > 0 else 0.0,
         "age": round(age, 1),
         "cell": stream.planner.cell,
         "requested_cell": stream.cell,

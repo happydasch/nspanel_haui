@@ -1191,6 +1191,28 @@ async def test_the_numbers_the_diagnostics_read_come_from_the_live_stream(monkey
     assert camera_stream.stream_snapshot(app) is None, "and nothing once it stops"
 
 
+def test_the_diagnostics_rate_counts_confirmed_draws_not_accepted_frames():
+    """An idle stream polls without painting; the card must not report those as fps.
+
+    ``frames`` counts every accepted frame, a still one included and one that may
+    still be in flight; ``rate`` is the draws the panel confirmed over the stream's
+    own age, which is what the Diagnostics card compares with the quality's rate.
+    """
+    app = _app()
+    stream = _stream(app)
+    stream._started_at = camera_stream.monotonic() - 10.0
+    for _ in range(30):
+        stream._stats.note_completed(0.0)
+    for _ in range(90):
+        stream._stats.note_accepted(0)
+
+    snapshot = camera_stream.stream_snapshot(app)
+
+    assert snapshot is not None
+    assert snapshot["frames"] == 90 and snapshot["completed"] == 30
+    assert snapshot["rate"] == 3.0, "30 confirmed draws in 10 s"
+
+
 def test_the_status_payload_carries_the_stream_with_the_rest_of_the_panel_state():
     """The Diagnostics card reads a camera page's numbers from the status it polls.
 

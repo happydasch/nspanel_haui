@@ -12,6 +12,7 @@ const PANEL_TYPES = [
   { type_key: 'media', options: [{ key: 'item', kind: 'item', domain: 'media_player', required: true }] },
   { type_key: 'light', options: [{ key: 'item', kind: 'item', domain: 'light', required: true }] },
   { type_key: 'cover', options: [{ key: 'item', kind: 'item', domain: 'cover', required: true }] },
+  { type_key: 'fan', options: [{ key: 'item', kind: 'item', domain: 'fan', required: true }] },
   { type_key: 'vacuum', options: [{ key: 'item', kind: 'item', domain: 'vacuum', required: true }] },
   { type_key: 'alarm', options: [{ key: 'item', kind: 'item', domain: 'alarm_control_panel', required: true }] },
   { type_key: 'timer', options: [] },
@@ -62,6 +63,7 @@ function installation({ kitchen = true, alarm = true, lights = true } = {}) {
       { entity_id: 'light.kitchen_spot', device_id: 'dev_thermostat' },
       { entity_id: 'switch.kettle', area_id: 'kitchen' },
       { entity_id: 'cover.kitchen', area_id: 'kitchen' },
+      { entity_id: 'fan.kitchen', area_id: 'kitchen' },
       { entity_id: 'climate.kitchen', area_id: 'kitchen' },
       { entity_id: 'media_player.kitchen', area_id: 'kitchen' },
       { entity_id: 'sensor.kitchen_temperature', area_id: 'kitchen' },
@@ -337,6 +339,20 @@ test('a room setup adds a detail page for its light and its blind, where it has 
   const toggles = Object.fromEntries(bedroom.toggles.map((toggle) => [toggle.key, toggle]));
   assert.equal(toggles.light.available, true);
   assert.equal(toggles.cover.available, false);
+});
+
+test('a room setup adds a fan page for the fan it has, and none without one', () => {
+  const kitchen = resolve('room');
+  const fan = kitchen.pages.find((page) => page.id === 'fan');
+  assert.equal(fan.panel.type, 'fan');
+  assert.equal(fan.panel.item.item, 'fan.kitchen');
+  const bedroom = resolve('room', { areaId: 'bedroom' });
+  assert.ok(!bedroom.pages.some((page) => page.id === 'fan'));
+  const toggles = Object.fromEntries(bedroom.toggles.map((toggle) => [toggle.key, toggle]));
+  assert.equal(toggles.fan.available, false);
+  // Forced on where no fan exists, the page cannot be filled and says so.
+  const forced = resolve('room', { areaId: 'bedroom', choices: { toggles: { fan: true } } });
+  assert.deepEqual(forced.pages.find((page) => page.id === 'fan').blocked, ['fan']);
 });
 
 test('the whole-home setup adds a vacuum page for the robot it has', () => {

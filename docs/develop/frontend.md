@@ -100,8 +100,11 @@ titlebar and the footer stay full-bleed); [Breakpoints](#breakpoints) change it.
 | Device inventory | Table of the same devices: device with its connection icon, IP, firmware (`yaml_version`), TFT, actions; rows drag-sort; firmware that differs from the integration version carries a danger **Mismatch** badge | online/offline, stale, update, dragging; the IP column hides at 1120px, TFT at 560px |
 | Update rollout | `rolloutCard` (`ui/rollout-card.js`) above the inventory: state sentence, one row per device with kind, state badge, progress and error, cancel per device and **Cancel remaining** | running, done, stopped, cancelled |
 | Latest events | The last 24 hours of warnings and errors as a timeline: a level dot on a rail, the message's first line, the device name, relative time and a repeat count. Its header reads like the inventory's — the count and the window the list covers follow the title (**Last 24 hours**, or **Since 14:32** after a reset), with the device scope alone on the line under it; **Reset** restarts the window, **Last 24 hours** restores it, and both sit with **Logs** in the card's footer under the timeline | empty, populated, long text; info and debug lines stay in Logs |
+| Schedule card | `scheduleCard` (`ui/schedule-card.js`) under the two cards, across the full width: one 24-hour rail per device, an hours scale above them, and the footer's legend plus the fleet's next boundary. Each window is tinted by what its entry does (`off`, `dim`, `lit`, or `silent` when it only changes the sound), a sun boundary carries a sun mark, one marker per rail sits on `status.schedule.now`, and each row closes with the pencil that runs `_editSchedule`: it selects the row's device and opens its settings on the **Screen** group (`fleet-screen.js:editSchedule`). Everything is read from the hub's resolved `schedule` (`hub.md#status-fields`) and the entry's own saved settings, so the browser never resolves a sun event; the rail is `aria-hidden` and each row carries the same windows as text for a screen reader | no schedule, a window that does not apply today (a missing sun event), a schedule that was not read, overlapping entries |
 
 Every figure on Fleet has a real source: connection duration from `device_info.connection_uptime` / `last_connection`, IP and versions from status. **Install updates** installs what each connected device is offered, firmware first, and the shell reads `state.hub.rollout` when Fleet polling starts and on every poll while it runs. The carousel measures the real cards and the spare width itself (`views/fleet.js:carouselSlots` and `deviceSlotCount`) and adds enough dashed outlines to cover it, so the last one may be clipped.
+
+Fleet's **Today** card is drawn from `status.schedule`, which the hub resolves on the app worker, so the browser never resolves a sun event; its `now` moves once a minute, which is the only reason the 5 s poll commits a new device map while the card shows.
 
 The shell scans for unmanaged HAUI devices once the hub is loaded and Fleet lists them under Discovered Devices; the inventory row menu enables, disables and removes a device (`device-events.js`). Selecting a device is separate from the route: a click on a row outside its own controls, Enter or Space, or the strip under a card's cover selects it, and selecting it again clears it. The selection scopes the log surfaces — **Latest events** names and lists that device only, and **Logs** opens on it — and it comes back when the user returns to Fleet. **Reset** on the timeline is kept in `haui_fleetEventsSince` (`editor-preferences.js`), so a reload keeps the shortened window.
 
@@ -134,6 +137,7 @@ Everything that sits above the current screen is one overlay layer — sidebars,
 ### How overlays are wired
 
 - `ui/popover.js` is the only anchored popover: one open at a time, placed against the trigger that carries `data-overlay-anchor="<kind>[:<subject>]"`, closed by Escape or an outside click with focus returned to that trigger.
+- `ui/info-tile.js` owns the device screen's hover cards — a tile's facts, the Connection card and the Diagnostics card: a hover, a focus or a tap opens one against its trigger (`placeHoverCard`), under it, over it when there is no room below, and capped and scrolling inside itself when neither side has room, so a card never leaves the window.
 - A sidebar is one entry of `SIDEBAR_OVERLAY_KINDS` (`store/store.js`): `device-settings`, `panel-catalog`, `panel-editor`, `backups`, `updates`, `theme`, `logs`.
 - `dialogs/confirm.js` and `dialogs/quick-start.js` are the only dialogs.
 
@@ -303,7 +307,7 @@ Reorder is a grip, never a whole row: a mouse starts the browser's own HTML5 dra
 | Surface | Components used |
 |---|---|
 | Shared titlebar | `icon`, `button`, `badge`, `popover` |
-| Fleet | `deviceCard`, `deviceSlots`, `sortHandle`, `fleetSummary`, `fleetFacts`, `surface`, `deviceRow`, `eventList`, `emptyState`, `badge` |
+| Fleet | `deviceCard`, `deviceSlots`, `sortHandle`, `fleetSummary`, `fleetFacts`, `surface`, `deviceRow`, `eventList`, `scheduleCard`, `emptyState`, `badge` |
 | Device rail | `deviceRail`, `statusDot` |
 | Workspace header and preview | `segmented`, `button`, `previewStage`, `emptyState`, `popover` |
 | Panel groups | `surface`, `panelRow`, `panelThumb`, `sortHandle`, `badge`, `emptyState` |

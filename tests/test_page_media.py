@@ -660,6 +660,7 @@ def test_a_cover_that_did_not_land_whole_is_not_kept_for_a_card():
     """A pass cancelled mid-way leaves the sleeve half-painted: not a picture."""
     app = _cover_app(_PICTURE)
     _show_cover(app)
+    app.cmds.clear()
 
     def half_painted(runs, *, on_done=None):
         on_done(False)
@@ -715,19 +716,100 @@ def test_obsolete_download_does_not_paint_even_after_media_page_reuse(change):
     assert app.cmds == []
 
 
-def test_icon_is_repainted_after_an_obsolete_draw_drains(monkeypatch):
+def test_the_icon_goes_in_when_the_pass_ends_without_the_picture(monkeypatch):
+    """The pass owns the sleeve until it drains, and the page's state goes in after."""
     app = _cover_app(_PICTURE)
     page = _show_cover(app)
     draw = Mock(return_value=True)
     monkeypatch.setattr(app.controller["esphome"], "draw_stream_frame", draw)
     app.cover(["fill 0,50,270,270,1"])
     del app.entities[_ENTITY_ID].attributes["entity_picture"]
-    page.refresh_panel()
-    assert _icon_commands(app)
-    # The display has now confirmed a slice that landed *after* those widget writes.
     app.cmds.clear()
+
+    page.refresh_panel()
+
+    assert _icon_commands(app) == []
+    # The pass arrives whole after the player dropped the picture: the sleeve is a
+    # picture the page does not want, so the icon replaces it - in one write, not a
+    # ``ref`` over a half-painted rectangle.
     draw.call_args.kwargs["on_done"](True)
-    assert app.cmds == ["ref tIcon"]
+    assert _icon_commands(app)
+    assert "ref tIcon" not in app.cmds
+
+
+def _hold_pass(app):
+    """Have the panel take the next cover pass and keep it going, as a real draw does.
+
+    A cover is seconds of bands, which is the whole window the sleeve must stay
+    untouched in; ``controller.finish_draw()`` is the display confirming the last one.
+    """
+    controller = app.controller["esphome"]
+    controller.draw_stream_frame = controller.hold_draw
+    return controller
+
+
+def test_the_sleeve_takes_no_write_while_a_pass_paints_it():
+    """A re-render writes no widget a pass is painting into."""
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    app.cmds.clear()
+
+    page.refresh_panel()
+    app.entities[_ENTITY_ID].attributes.pop("entity_picture")
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, None, {})
+
+    # the icon belongs in the sleeve now, but a write would repaint the rectangle
+    # and erase what the pass has already painted
+    assert _icon_commands(app) == []
+    controller.finish_draw(True)
+    assert _icon_commands(app)
+
+
+def test_the_cover_keeps_its_touch_target_while_a_pass_paints_it():
+    """``tsw`` paints nothing, so it is not a write the picture has to fear."""
+    app = _cover_app(_PICTURE)
+    player = app.entities[_ENTITY_ID]
+    player.attributes.update(supported_features=F.SELECT_SOURCE, source_list=[])
+    page = _show_cover(app)
+    _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player.attributes["source_list"] = ["Aux"]
+    app.cmds.clear()
+
+    page.refresh_panel()
+
+    assert [cmd for cmd in app.cmds if cmd.startswith("tsw tIcon,")] == ["tsw tIcon,1"]
+
+
+def test_leaving_the_page_cuts_its_pass_short():
+    """The rest of a pass paints the old track over the panel that comes next."""
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    app.cmds.clear()
+
+    page.set_panel(None)
+
+    assert controller.draw_cancels == 1
+    assert app.cmds == []
+    # the sleeve's widget is the page's again, so the next panel writes its icon
+    page.set_panel(HAUIPanel(app, {"type": "media", "item": _ENTITY_ID}))
+    assert _icon_commands(app)
+
+
+def test_an_update_that_leaves_the_sleeve_alone_does_not_repaint_it():
+    """A widget write repaints the sleeve, so only a changed one is written again."""
+    app = _cover_app()
+    page = _show_cover(app)
+    app.cmds.clear()
+
+    page.callback_media_entity(_ENTITY_ID, "volume_level", None, 0.5, {})
+    page.refresh_panel()
+
+    assert _icon_commands(app) == []
 
 
 def _tap(page, component):

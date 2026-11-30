@@ -211,4 +211,9 @@ THEME_FOREGROUNDS: dict[str, tuple[tuple[str, str], ...]] = {
         ("bEntity5", "component_text"),
         ("bEntity6", "component_text"),
     ),
+    "fan": (
+        ("bUp", "component_active"),
+        ("bStop", "component_active"),
+        ("bDown", "component_active"),
+    ),
 }

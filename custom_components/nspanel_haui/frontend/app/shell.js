@@ -985,6 +985,11 @@ class NSPanelEditor extends LitElement {
     return FleetScreen.deviceMenuModel(this);
   }
 
+  /** Open one device's schedule from Fleet's row control. @param {string} name */
+  _editSchedule(name) {
+    return FleetScreen.editSchedule(this, name);
+  }
+
   /** @param {string} name @param {string} anchorKey */
   _toggleDeviceMenu(name, anchorKey) {
     return FleetScreen.toggleDeviceMenu(this, name, anchorKey);

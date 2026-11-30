@@ -67,6 +67,10 @@ class Controller:
     def __init__(self) -> None:
         self.cmds: list[str] = []
         self.blinker = Blinker()
+        # the callback of a pass a test held open, as the real controller keeps it
+        self.draw_done: Any = None
+        # how often a page cut a pass short (a page switch cancels the rest of it)
+        self.draw_cancels = 0
 
     def send_cmd(self, command: str, value: str | list[str], force: bool = False) -> None:
         self.cmds.extend(value if isinstance(value, list) else [value])
@@ -76,6 +80,23 @@ class Controller:
         if on_done:
             on_done(True)
         return True
+
+    def hold_draw(self, runs, *, on_done=None):
+        """Take a pass without painting it: ``draw_done`` is the test's to settle."""
+        self.cmds.extend(runs)
+        self.draw_done = on_done
+        return True
+
+    def finish_draw(self, ok: bool = True) -> None:
+        """Settle the pass ``hold_draw`` started, the way its last slice does."""
+        done, self.draw_done = self.draw_done, None
+        if done is not None:
+            done(ok)
+
+    def cancel_draw(self) -> None:
+        """Cut the pass in flight short: a page switch owns the display now."""
+        self.draw_cancels += 1
+        self.finish_draw(False)
 
     def has_notifications(self) -> bool:
         return False

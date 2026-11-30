@@ -202,6 +202,7 @@ export const POPUP_TO_USER_TYPE = {
   popup_climate: "climate",
   popup_media_player: "media",
   popup_cover: "cover",
+  popup_fan: "fan",
   popup_vacuum: "vacuum",
   popup_timer: "timer",
   popup_alarm: "alarm",

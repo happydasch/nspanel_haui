@@ -40,6 +40,32 @@ test('the Diagnostics status opens a popover with the current findings', () => {
   assert.equal(trigger.getAttribute('aria-expanded'), 'false');
 });
 
+test('the connection and Diagnostics cards are placed against their trigger before they show', () => {
+  const root = render(deviceDetails({
+    name: 'kitchen',
+    status: { connected: true, integration_version: '0.5.0', device_info: { rssi: -60 } },
+    onLogs() {},
+    onUpdates() {},
+  }));
+  // A trigger low in the window: neither card has room below it, so both open upwards.
+  const box = () => ({ top: 500, bottom: 540, left: 0, right: 100, width: 100, height: 40 });
+  for (const [wrapSelector, cardSelector] of [
+    ['.haui-conn-status', '#haui-conn-card'],
+    ['.haui-diag-status-wrap', '#haui-diag-status-card'],
+  ]) {
+    const wrap = root.querySelector(wrapSelector);
+    const card = root.querySelector(cardSelector);
+    const trigger = wrap.querySelector('button');
+    trigger.getBoundingClientRect = box;
+    wrap.getBoundingClientRect = box;
+    Object.defineProperty(card, 'offsetHeight', { value: 300, configurable: true });
+    Object.defineProperty(card, 'offsetParent', { value: wrap, configurable: true });
+
+    wrap.dispatchEvent(new PointerEvent('pointerenter'));
+    assert.equal(card.style.top, '-306px', cardSelector);
+  }
+});
+
 test('the device side areas close the other card when one opens', () => {
   const editor = Object.assign(document.createElement('nspanel-haui-editor'), {
     _detailsExpanded: true,

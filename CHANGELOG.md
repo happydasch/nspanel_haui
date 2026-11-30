@@ -9,6 +9,28 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Unreleased]
+
+### Added
+
+- Editor: **Today** under Fleet's inventory and latest events draws every device's schedule as a
+  24-hour rail — the window wherever an entry applies, tinted by what it does, sun boundaries marked,
+  and the next boundary across the fleet in the footer — from the hub's resolved `schedule` status
+  (`haui/schedule.py:snapshot`), so the browser never resolves a sun event; each row's pencil opens
+  that device's schedule in the settings ([Schedule](docs/user/editor/device.md#schedule))
+- Panel: a **Fan** panel with power, a speed slider (or the up and down step buttons for a fan with
+  three speeds or fewer, like Home Assistant's own dialog), one-step up and down, and a settings list for
+  the fan's preset modes, oscillation and direction — each of them shown only when the fan supports it —
+  and `popup_fan` for a fan tapped on a grid tile or a row ([#130](https://github.com/happydasch/nspanel_haui/issues/130));
+  the **Room panel** setup offers its fan page where the area has a fan
+
+### Fixed
+
+- Panel: a **Media** panel's cover is no longer rubbed out while it is painted — the sleeve's widget is the picture's from the pass' first fill to its last acknowledgement, so a title, a volume tick, a refresh or the page's own theme colours write nothing into `tIcon` until the picture is there, an icon that has to replace a cover is written once the pass is over (no `ref` over a half-painted rectangle), a pass the display did not take whole leaves the icon instead of half an image, and leaving the panel cuts the pass short instead of painting the old track over the next page ([The media sleeve](docs/develop/nextion.md#the-media-sleeve)).
+- Editor: a camera stream's **rate is the draws the panel confirmed**, not every accepted frame — a still scene no longer reports the quality's full frame rate while sending nothing, and **Copy report** names accepted, confirmed and still frames apart (`completed / age`, [A stream measures itself](docs/develop/nextion.md#a-stream-measures-itself)).
+- Preview: a widget that is **shown or updated clears the shapes drawn over it** — a `cirs`/`xpic` from a page's own code no longer stays visible under a widget whose rectangle the panel repaints, the way `ref` already cleared it ([The browser simulator](docs/develop/preview.md#the-browser-simulator)).
+- Editor: a device card's **hover card stays in the window** — a tile's facts, the Connection card and the Diagnostics card open under their trigger, over it when there is no room below, and capped and scrollable when neither side has room, so a tile low on the page no longer runs its card off the bottom of the screen ([Editor architecture](docs/develop/frontend.md#overlays)).
+
 ## [0.6.1] — 2026-11-30
 
 ### Breaking changes

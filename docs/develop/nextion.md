@@ -175,7 +175,7 @@ Cells become `fill` rectangles in **one place**, `image_program.cover_rectangles
 
 That cover is what a picture is **not** drawn row by row: merging within a row and then joining two rows only when they split into the identical columns left a photograph one fill per row per colour change. Measured on a grainy 170 px picture at tolerance 16, 61 % of the painted area came out in line-like runs at 2-pixel cells - the horizontal bands a cover showed - against 1.7 % now, and the cover costs no more fills for it either (1 872 → 1 736 at cell 2, 4 733 → 3 729 at cell 1).
 
-The stream adds one thing in front of it: `_denoised` averages each cell with its neighbours within `PAINT_TOLERANCE`. That removes sensor noise while leaving an edge and a one-cell subject where they are, which a 3x3 median would eat.
+The stream adds one thing in front of it: `_denoised` averages each cell with its neighbours within `PAINT_TOLERANCE`. That removes sensor noise while leaving an edge and a one-cell subject where they are, which a 3x3 median would eat. It is a **fallback, not a step**: a whole paint is drawn from the frame's own cells, and only when they do not fit `first_runs` is the smoothed grid tried - at the same cell - before the picture is made a pixel coarser. Smoothing every frame unconditionally flattens exactly what a quality buys: measured on a 1/f photograph at High, the smoothed grid reached the same cell with 40 % fewer fills but lost the picture's high-frequency structure (0.026 against 0.066 correlation with the frame's own detail). The startup layers (`_STARTUP_PASSES`) do smooth unconditionally - their budgets are a few hundred runs and they are not the picture.
 
 ### What a draw program is
 

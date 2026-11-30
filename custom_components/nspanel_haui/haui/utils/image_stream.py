@@ -285,26 +285,19 @@ class DeltaPlanner:
         whole = reason is not None
         while True:
             grid = _grid(canvas, self.rect, self.cell)
-            if whole:
-                if self._startup_cell is not None:
-                    # Refine the coarse layer instead of clearing it: the picture
-                    # must not flash back to its canvas colour between passes.
-                    spans = _merged(grid, tolerance=PAINT_TOLERANCE)
-                    if len(spans) > self.first_runs:
-                        spans = _full_spans(grid)
-                else:
-                    spans = _full_spans(grid)
-                budget = self.first_runs
-            else:
-                spans = _merged(grid, self._painted, self.band)
-                budget = self.max_runs
-                if len(spans) > budget:
-                    everywhere = _full_spans(grid)
-                    if len(everywhere) <= budget:
-                        # The picture moved nearly everywhere. Painting it whole at
-                        # this density costs less than a permanently coarser grid.
-                        whole, reason, spans = True, WHOLE_EVERYWHERE, everywhere
-                        budget = self.first_runs
+            spans, whole, reason = self._spans_for(grid, whole, reason)
+            budget = self.first_runs if whole else self.max_runs
+            if whole and len(spans) > budget and self.cell < MAX_CELL_PX:
+                # A grainy picture over its budget is drawn from its denoised grid
+                # at the same cell before it is drawn a pixel coarser: the cell is
+                # the detail the page asked for, the grain is not. The dead band
+                # hides the averaging (`PAINT_TOLERANCE` stays inside it), so the
+                # updates that follow still compare true cells against it.
+                calm = _denoised(grid)
+                if calm is not grid:
+                    calm_spans, calm_whole, calm_reason = self._spans_for(calm, whole, reason)
+                    if len(calm_spans) <= self.first_runs:
+                        grid, spans, whole, reason = calm, calm_spans, calm_whole, calm_reason
             if len(spans) <= budget or self.cell >= MAX_CELL_PX:
                 break
             self.cell += 1
@@ -325,6 +318,38 @@ class DeltaPlanner:
         self.runs = len(runs)
         return runs
 
+    def _spans_for(
+        self, grid: list[list[int]], whole: bool, reason: str | None
+    ) -> tuple[list[_Span], bool, str | None]:
+        """The runs that show ``grid`` at the current cell, and whether it is whole.
+
+        An update that changed nearly everywhere becomes a whole paint when that
+        fits its own budget: painting the picture whole at this density costs less
+        than a permanently coarser grid.
+
+        Args:
+            grid: The cell colours to paint.
+            whole: Whether this paint covers the rectangle.
+            reason: Why it is whole, or ``None`` for an update.
+
+        Returns:
+            The runs, whether they paint the rectangle whole, and that reason.
+        """
+        if not whole:
+            spans = _merged(grid, self._painted, self.band)
+            if len(spans) > self.max_runs:
+                everywhere = _full_spans(grid)
+                if len(everywhere) <= self.max_runs:
+                    return everywhere, True, WHOLE_EVERYWHERE
+            return spans, False, reason
+        if self._startup_cell is not None:
+            # Refine the coarse layer instead of clearing it: the picture must not
+            # flash back to its canvas colour between passes.
+            spans = _merged(grid, tolerance=PAINT_TOLERANCE)
+            if len(spans) <= self.first_runs:
+                return spans, True, reason
+        return _full_spans(grid), True, reason
+
     def _plan_startup(self, canvas: Image.Image) -> list[str] | None:
         """Paint one coarse layer, leaving the requested detail untouched."""
         while self._startup_pass < len(_STARTUP_PASSES):
@@ -334,7 +359,10 @@ class DeltaPlanner:
             if cell <= self.cell:
                 break
             while self._startup_cell is None or cell < self._startup_cell:
-                grid = _grid(canvas, self.rect, cell)
+                # The coarse layers are the one place the grain costs detail it
+                # does not buy: their budgets are small (a whole layer is a few
+                # hundred runs), so the noise is averaged out to reach the step.
+                grid = _denoised(_grid(canvas, self.rect, cell))
                 spans = (
                     _full_spans(grid)
                     if self._startup_cell is None
@@ -359,8 +387,9 @@ def _shape(grid: list[list[int]]) -> tuple[int, int]:
 def _grid(canvas: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
     """The cell colours the display would show, one RGB565 per cell.
 
-    ``BOX`` averages each cell - the same reduction ``image_program`` draws at -
-    and ``_denoised`` removes the sensor noise before the merge sees it.
+    ``BOX`` averages each cell - the same reduction ``image_program`` draws at.
+    These are the frame's own colours, which is what its picture is drawn from:
+    ``_denoised`` only replaces them where they would not fit the budget.
     """
     cols = math.ceil(rect.w / cell)
     rows = math.ceil(rect.h / cell)
@@ -377,7 +406,7 @@ def _grid(canvas: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
                 for at in range(start, start + cols * 3, 3)
             ]
         )
-    return _denoised(grid)
+    return grid
 
 
 def _denoised(grid: list[list[int]]) -> list[list[int]]:
@@ -387,6 +416,9 @@ def _denoised(grid: list[list[int]]) -> list[list[int]]:
     inside the tolerance removes it while leaving an edge where it was, so a
     one-cell subject survives where a 3x3 median would eat it. Every neighbour it
     averages in is one the whole paint's merge would cover anyway.
+
+    A caller gets ``grid`` itself back when the averaging changed nothing, so a
+    frame that is already calm costs no second grid and needs no comparison.
     """
     rows = len(grid)
     cols = len(grid[0]) if rows else 0
@@ -405,6 +437,7 @@ def _denoised(grid: list[list[int]]) -> list[list[int]]:
             blue.append(cell_blue)
     tolerance = PAINT_TOLERANCE
     averaged: list[list[int]] = []
+    changed = False
     for y in range(rows):
         smoothed: list[int] = []
         for x in range(cols):
@@ -428,14 +461,17 @@ def _denoised(grid: list[list[int]]) -> list[list[int]]:
                         total_green += green_here + near_green
                         total_blue += blue_here + near_blue
                         taken += 1
+            colour = grid[y][x]
             if taken > 1:
-                smoothed.append(
-                    rgb_to_rgb565((total_red // taken, total_green // taken, total_blue // taken))
+                washed = rgb_to_rgb565(
+                    (total_red // taken, total_green // taken, total_blue // taken)
                 )
-            else:
-                smoothed.append(grid[y][x])
+                if washed != colour:
+                    changed = True
+                    colour = washed
+            smoothed.append(colour)
         averaged.append(smoothed)
-    return averaged
+    return averaged if changed else grid
 
 
 def _far(a: int, b: int, band: int) -> bool:

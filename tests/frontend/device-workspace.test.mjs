@@ -11,6 +11,7 @@ import { deviceActions } from '../../custom_components/nspanel_haui/frontend/ui/
 import { panelCatalog } from '../../custom_components/nspanel_haui/frontend/views/panel-catalog.js';
 import { previewStage } from '../../custom_components/nspanel_haui/frontend/ui/preview-stage.js';
 import { DEVICE_CONFIG_DEFAULTS } from '../../custom_components/nspanel_haui/frontend/constants.js';
+import '../../custom_components/nspanel_haui/frontend/views/workspace.js';
 
 function templateText(template) {
   return `${template?.strings?.join(' ') || ''} ${template?.values?.map((value) => {
@@ -131,6 +132,45 @@ test('the modal sidebar opens over the page and keeps the side stack in place', 
   }));
   assert.match(closed, /Side cards/);
   assert.doesNotMatch(closed, /haui-modal-sidebar/);
+});
+
+test('a sidebar opens over the preview without restarting the session behind it', async () => {
+  const hass = {
+    states: {},
+    subscriptions: [],
+    unsubscribed: 0,
+    connection: {
+      async subscribeMessage(callback, message) {
+        hass.subscriptions.push(message);
+        return async () => { hass.unsubscribed += 1; };
+      },
+    },
+    async callWS() { return null; },
+  };
+  const workspace = document.createElement('nspanel-preview-workspace');
+  Object.assign(workspace, { hass, active: true, entryId: 'entry1', device: 'kitchen', mode: 'simulated' });
+  const view = (sidebarOpen) => renderDeviceView({
+    devices: [], selectedName: 'kitchen', panelCount: 1, panelView: 'preview',
+    workspace, sideContent: html`<p>Side cards</p>`,
+    sidebarContent: html`<section>Editor</section>`, sidebarOpen,
+    onCloseSide() {}, onSelectDevice() {}, onSwitchView() {},
+  });
+  const root = render(view(false));
+  // A session only starts once the workspace is on the page.
+  document.body.append(root);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(hass.subscriptions.length, 1);
+
+  render(view(true), root);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+  // The sidebar opens over the preview and leaves the screen behind it alone:
+  // the same session keeps streaming, so the page stays where it was.
+  assert.ok(root.querySelector('.haui-modal-sidebar'), 'the sidebar is open');
+  assert.equal(root.querySelector('nspanel-preview-workspace'), workspace, 'the screen stays put');
+  assert.equal(hass.unsubscribed, 0, 'nothing was detached behind the sidebar');
+  assert.equal(hass.subscriptions.length, 1, 'and nothing was reopened');
+  root.remove();
 });
 
 test('the lead card heads the side column, which comes first in the layout', () => {

@@ -16,7 +16,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
-from custom_components.nspanel_haui.haui.utils.image_program import Rect, fit_image
+from custom_components.nspanel_haui.haui.utils.image_program import Rect, cover_image, fit_image
 from custom_components.nspanel_haui.haui.utils.image_stream import (
     DEAD_BAND,
     DEFAULT_CELL_PX,
@@ -96,6 +96,20 @@ def _photograph(rect: Rect, seed: int = 7) -> Image.Image:
                 max(0, min(255, channel + rnd.randint(-11, 11))) for channel in base
             )
     return image
+
+
+def _frame_cells(frame: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
+    """The colours the frame itself has per cell, computed without the planner.
+
+    ``image_stream._grid`` is deliberately not used: a test that asserted against
+    it would agree with any smoothing that had crept back into it.
+    """
+    cols = math.ceil(rect.w / cell)
+    rows = math.ceil(rect.h / cell)
+    small = cover_image(frame, rect).resize((cols, rows), Image.Resampling.BOX)
+    return [
+        [rgb_to_rgb565(small.getpixel((col, row))) for col in range(cols)] for row in range(rows)
+    ]
 
 
 def test_the_first_frame_paints_the_rectangle_and_an_identical_one_sends_nothing():
@@ -572,6 +586,60 @@ def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
     assert len(runs) <= profile.first_runs
 
 
+def test_a_whole_paint_keeps_the_frame_own_colours_when_it_fits_its_budget():
+    """A picture is drawn from the frame's cells, not from an average of them.
+
+    The smoothing that removes sensor noise also flattens fine structure, so it is
+    what a paint falls back to when the frame's own cells do not fit - a frame that
+    fits is drawn in the colours it has, at the cell the quality asked for.
+    """
+    plane = Rect(0, 0, 96, 64)
+    planner = DeltaPlanner(
+        plane,
+        cell=2,
+        max_runs=DEFAULT_FRAME_RUNS,
+        first_runs=FIRST_FRAME_RUNS,
+        cover=True,
+        refresh_every=0,
+    )
+
+    runs = planner.plan(_photograph(plane))
+
+    cells = _frame_cells(_photograph(plane), plane, planner.cell)
+    for run in runs[1:]:  # the clear covers the rectangle in its most common cell
+        x, y, _width, _height, colour = (int(part) for part in run.split(" ")[1].split(","))
+        assert colour == cells[(y - plane.y) // planner.cell][(x - plane.x) // planner.cell], (
+            f"the run at ({x}, {y}) carries a colour the frame does not have there"
+        )
+
+
+def test_a_grainy_whole_paint_loses_its_noise_before_it_loses_its_cell():
+    """Over the budget, the frame is smoothed at its own cell before it is coarsened.
+
+    The cell is the detail the page chose; the grain is not. Only a frame whose
+    smoothed cells *also* do not fit is painted one pixel coarser.
+    """
+    plane = Rect(0, 0, 120, 90)
+    # Between the frame's own cells at 2 px (439 fills) and its smoothed ones (316).
+    planner = DeltaPlanner(plane, cell=2, max_runs=300, first_runs=380, cover=True)
+
+    runs = planner.plan(_photograph(plane))
+
+    assert planner.cell == 2, "a grainy picture gave up a pixel of detail"
+    cells = _frame_cells(_photograph(plane), plane, planner.cell)
+    painted = {int(run.rsplit(",", 1)[1]) for run in runs}
+    assert painted - {colour for row in cells for colour in row}, "the grain was not dropped"
+
+
+def test_a_calm_grid_is_not_rebuilt_by_the_smoothing():
+    """Nothing to average means the caller keeps its own grid, not a copy of it."""
+    from custom_components.nspanel_haui.haui.utils.image_stream import _denoised
+
+    grid = [[rgb_to_rgb565((40, 44, 48)) for _ in range(5)] for _ in range(5)]
+
+    assert _denoised(grid) is grid
+
+
 def _room(rect: Rect) -> Image.Image:
     """A calm camera view: a dim, smooth wall, a dark floor, one bright window.
 
@@ -620,18 +688,20 @@ def test_a_noisy_frame_is_not_painted_as_one_row_per_stripe():
     then requiring the next row to split identically left one fill per cell per
     row: 266 of the 305 fills of a noisy night frame were a single row high, and
     that is what the panel showed as stripes. Rectangles grow down as well as
-    right now, and the sensor noise is averaged out of the cells before the merge.
+    right now - on the grainy grid too, which is what a night frame's paint falls
+    back to (``_denoised``).
     """
     from custom_components.nspanel_haui.haui.utils.image_program import cover_image
     from custom_components.nspanel_haui.haui.utils.image_stream import (
         PAINT_TOLERANCE,
+        _denoised,
         _grid,
         _merged,
     )
 
     rect = Rect(0, 0, 240, 160)
     frame = _column_noise(_room(rect), sigma=6, seed=3)
-    grid = _grid(cover_image(frame, rect, resample=Image.Resampling.BOX), rect, 4)
+    grid = _denoised(_grid(cover_image(frame, rect, resample=Image.Resampling.BOX), rect, 4))
 
     spans = _merged(grid, tolerance=PAINT_TOLERANCE)
 

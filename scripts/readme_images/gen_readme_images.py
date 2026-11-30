@@ -11,7 +11,7 @@ Marketplace shows the README, and mermaid diagrams are not drawn there.
 Usage::
 
     python -m scripts.readme_images.gen_readme_images
-    python -m scripts.readme_images.gen_readme_images --only camera
+    python -m scripts.readme_images.gen_readme_images --only panels
 """
 
 from __future__ import annotations
@@ -43,7 +43,6 @@ IMAGES = {
     "editor": (1000, 236),
     "quick-start": (1000, 236),
     "panels": (1000, 236),
-    "camera": (1000, 320),
 }
 WHITE = "#ffffff"
 
@@ -59,19 +58,8 @@ def _tile(entity: str, name: str, icon: str, color: str) -> dict[str, str]:
     }
 
 
-def _camera_panel() -> dict[str, Any]:
-    """The camera panel the camera figure shows: the sample world's front door."""
-    return {
-        "type": "camera",
-        "key": "camera",
-        "title": "Front Door",
-        "item": {"item": "camera.front_door"},
-    }
-
-
 # The figures' screens, per orientation: src/<figure>.html shows
-# screens/<orientation>/<key>.png: the hero `grid` and `clock`, the camera figure both
-# `camera` pages.
+# screens/<orientation>/<key>.png: the hero `grid` and `clock`.
 SCREENS: dict[str, dict[str, dict[str, Any]]] = {
     "landscape": {
         "grid": {
@@ -87,7 +75,6 @@ SCREENS: dict[str, dict[str, dict[str, Any]]] = {
                 _tile("climate.living", "Climate", "mdi:snowflake", "#6b63e6"),
             ],
         },
-        "camera": _camera_panel(),
     },
     "portrait": {
         "clock": {
@@ -98,7 +85,6 @@ SCREENS: dict[str, dict[str, dict[str, Any]]] = {
             "item": {"item": "weather.home"},
             "items": [],
         },
-        "camera": _camera_panel(),
     },
 }
 

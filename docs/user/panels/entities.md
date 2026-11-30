@@ -138,45 +138,62 @@ the theme's own page background; they cannot be changed one by one.
 
 <img src="../../assets/screens/landscape/camera.png" alt="camera panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/camera.png" alt="camera panel, portrait" width="142" height="213">
 
-One camera's picture, kept current: the hub fetches a snapshot a few times a second and paints only
-what changed. It is a picture, not video — the display has no image buffer and no video path. A camera
-that pans or a scene that moves everywhere looks like a slow slideshow; a page background picture or
-[`nspanel_haui.show_image`](../actions.md#images-on-the-panel) fits those better.
+One camera's picture, kept current. It is a picture, not video — the display has no image buffer and
+no video path — so a camera that pans, or a scene that moves everywhere, looks like a slow slideshow;
+a page background picture or [`nspanel_haui.show_image`](../actions.md#images-on-the-panel) fits those
+better.
 
 | Option | Default | Description |
 |--------|---------|-------------|
 | **Camera** | | The camera entity whose picture the panel shows. Required. |
 | **Picture quality** | Medium | How fine the picture is drawn and how often a frame arrives. |
-| **Start enlarged** | Off | Open with the picture over the whole content below the header, its shortcut buttons hidden. The magnifier in the header switches it either way. |
+| **Start enlarged** | Off | Open with the picture over the whole content below the header and its shortcut buttons hidden. The magnifier in the header switches it either way. |
 | **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait). Tap one to switch it, or to open its panel. |
 
-Detail and frame rate are the same budget on this display:
+Detail and frame rate are the same budget on this display, so the quality picks both:
 
-| Quality | Picture is drawn in | Full-detail limit | Target frames a second |
-|---------|---------------------|-------------------|------------------------|
-| **High** | 2-pixel cells | up to 12 000 rectangles | 1 |
-| **Medium** | 3-pixel cells | up to 6 000 rectangles | 3 |
-| **Low** | 6-pixel cells | up to 3 000 rectangles | 6 |
+| Quality | Drawn in | Tries for | Best for |
+|---------|----------|-----------|----------|
+| **High** | 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| **Medium** | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
+| **Low** | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
 *High* is the finest the panel gets: a face is a face and a sign is readable, at about one frame a
-second on a calm scene. *Low* is a coarse mosaic that keeps a moving scene honest at six. A still
-scene costs nothing, because an update only pays for the cells that changed.
+second on a calm scene. *Low* is a coarse mosaic that keeps a moving scene honest at six. A picture
+that has to be redrawn whole keeps that block size while it fits 12 000 blocks at *High*, 6 000 at
+*Medium* and 3 000 at *Low*; a busier one is drawn a block coarser instead of arriving late.
 
+What to expect:
+
+- **A still scene is free.** Nothing is sent, and the picture is never redrawn on a timer — a slow
+  drift is corrected block by block. The area is painted whole only when it has to be: the first
+  frame, a repair after the display woke or something else drew over it, a coarser grid, or a scene
+  calm enough to ask its detail back.
+- **A busy scene does not lose its detail for good.** A camera that pans or a light switching on makes
+  the panel draw coarser blocks to keep up; after a few calm frames the picture is drawn again at the
+  block size the quality asks for, in one paint.
+- **A frame is dropped, not queued.** The next snapshot is fetched while the panel paints this one,
+  and a frame that arrives while the display is still busy is skipped; the one after it follows as
+  soon as the display is free.
+- **The numbers are in the editor.** While the picture runs, the device's **Diagnostics** card shows
+  the frames a second it manages against the ones the quality aims for, what a frame costs, and
+  whether a busy scene coarsened it.
 - **The magnifier** shows the picture over the whole content below the header and hides the shortcut
-  buttons. An enlarged picture does not time out or dim, and the area the small layout leaves goes back
-  to the page background.
-- **Until the first snapshot** the panel shows *Waiting for the camera*, then sharpens it in stages. A
-  panel without a camera shows *No camera selected* and never fetches one.
-- **Only what changed is painted**, and a frame that arrives while the display still paints the
-  previous one is dropped rather than queued — the next one follows as soon as the display is free.
-- **A busy scene does not cost its detail for good.** A panning camera or a light switching on makes
-  the panel draw coarser cells to keep up; once the scene calms down for a few frames, the picture is
-  drawn again at the cell the quality asks for, in one paint.
+  buttons. An enlarged picture does not time out or dim, and the area the small layout leaves goes
+  back to the page background.
+- **Until the first snapshot** the panel shows *Waiting for the camera*, then sharpens the picture in
+  stages. A panel without a camera shows *No camera selected* and never fetches one.
+- **A card or thumbnail of this page shows the picture**, replayed from the blocks the panel received;
+  one of a camera panel no device is showing is drawn from a fresh snapshot.
+
+While it runs:
+
 - **A sleeping display pauses the stream** and repaints the whole area when it wakes. A camera that
   stops answering keeps its last picture and is retried, slowing to one attempt every 30 seconds.
 - **Leaving the page ends the stream**, and so does a TFT install, a popup over it or the idle page. A
   plain refresh repaints widgets, not the page, and the stream keeps running across it.
-- **A card or thumbnail of this page shows the picture**, replayed from the fills the panel received;
-  one of a camera panel no device is showing is drawn from a fresh snapshot.
-- The popup takes its camera from the item that opened it; its quality, **Start enlarged** and shortcuts
-  are set once in **Add panel → Extend a popup**.
+- **The popup** takes its camera from the item that opened it; its quality, **Start enlarged** and
+  shortcuts are set once in **Add panel → Extend a popup**.
+
+The same picture can be started from an automation, on any page
+([`start_camera_stream`](../actions.md#nspanel_hauistart_camera_stream)).

@@ -36,7 +36,7 @@ cards](preview.md) covers the preview stage, the panel cards and the browser Nex
 | Updates | The Updates sidebar; **Install updates** on Fleet starts the hub's one-at-a-time rollout |
 | YAML import and export | The Backups sidebar, through the server YAML endpoint, never a client parser |
 | Notifications | The bell and the notification centre, fed by the store's WebSocket subscription |
-| Logs and diagnostics | Device details: the Connection card, the Diagnostics card (`ui/device-diagnostics.js`), the Logs sidebar |
+| Logs and diagnostics | Device details: the Connection card, the Diagnostics card (`ui/device-diagnostics.js`), the Logs sidebar; the card's **Camera stream** tile is what a streaming camera reports (`camera_stream` in the status payload) |
 | Confirm remove, reset and install | The confirmation dialog |
 | The diagnostics report | **Copy report** at the end of the Diagnostics card's hub internals |
 | Option rules | `option-rules.js`, which mirrors `haui/option_rules.py` (`tests/fixtures/option_rules_cases.json` runs through both) |

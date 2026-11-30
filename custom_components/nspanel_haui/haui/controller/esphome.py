@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Callable
 from itertools import islice
 from typing import TYPE_CHECKING, Any, Final
@@ -17,6 +18,7 @@ from ..utils.draw_wire import (
     RUN_MS_CEILING,
     display_run,
     draw_format,
+    draw_pipeline,
     pack_program,
     program_slices,
     run_packer,
@@ -27,6 +29,17 @@ from ..utils.image_program import Rect
 #: next one without a report: a fence lost to a busy event loop must not wedge
 #: the rest of the image.
 DRAW_SLICE_GRACE: float = 2.0
+
+#: Programs a pipelining panel may have in flight: the one it streams and the one
+#: it holds (``image.yaml``). A third would only wait in the hub instead of in the
+#: panel, and the fence of each program still has to come back (``draw_pipeline``).
+DRAW_PIPELINE_DEPTH: Final = 2
+
+#: Highest program number the hub hands out before it starts over. The panel keeps
+#: it in a C++ ``int``, and 0 is "a program without a number" (a legacy
+#: ``draw_runs``), so the counter restarts at 1 - at the panel's rate a wrap takes
+#: a decade, but an overflow into negative numbers would match no report at all.
+MAX_DRAW_SEQ: Final = 2_000_000_000
 
 #: Fills the page replay holds before its oldest ones are dropped. This is the
 #: size of one detailed whole paint (``image_stream.MAX_FIRST_FRAME_RUNS``), not
@@ -61,9 +74,12 @@ class HAUIESPHomeController(HAUIBase):
         self.prev_cmd: tuple[str, str] | None = None
         # What the shown page was sent since it loaded: target -> last command.
         self._page_commands: dict[str, str] = {}
-        # The fills among them, with the rectangle each paints, in the order they
-        # were last written: what bounds the replay (``_trim_replay``).
-        self._fills: dict[str, tuple[int, int, int, int]] = {}
+        # The fills among them, with the rectangle each paints and the number it
+        # was written with, in the order they were last written: what bounds the
+        # replay (``_trim_replay``), and what a pass prunes by (``_forget_covered``).
+        self._fills: dict[str, tuple[tuple[int, int, int, int], int]] = {}
+        # The number the last recorded fill was given.
+        self._fill_seq = 0
         # The rectangle a completed whole pass has repainted since the fills were
         # last trimmed: what the replay still describes completely, if anything.
         self._replay_whole: tuple[int, int, int, int] | None = None
@@ -73,13 +89,27 @@ class HAUIESPHomeController(HAUIBase):
         # one if its fence never reports (see ``_start_draw``).
         self._draw_slices: list[list[str]] = []
         self._draw_timer: str | None = None
+        #: The programs a pipelining panel has and has not reported: ``(seq, runs)``,
+        #: oldest first. The display streams the first and holds the one after it,
+        #: and each report names which of them it is (``draw_pipeline``).
+        self._draw_programs: deque[tuple[int, list[str]]] = deque()
+        #: The last number handed to a program; 0 means none was ever sent.
+        self._draw_seq = 0
+        #: Whether the pass in flight is being sent one program ahead, so a plain
+        #: ``draw_runs`` slice is never matched against a numbered report.
+        self._draw_pipeline_on = False
         #: The pass being drawn, so a slice the panel failed can be re-sent once.
         self._draw_runs: list[str] = []
         self._draw_in_flight: list[str] = []
-        #: The rectangle the pass being drawn paints whole - its first fill, when
-        #: it is a whole paint - so a completed pass can say which area the replay
-        #: describes completely again (``picture_commands``).
+        #: The rectangle the pass being drawn repaints - its first fill, or the
+        #: rectangle a caller declared (``covers``) - so a completed pass can say
+        #: which area the replay describes completely again (``picture_commands``).
         self._draw_whole: tuple[int, int, int, int] | None = None
+        #: The ``_fill_seq`` a pass that declares its own coverage found when it
+        #: started: what the replay held then is what it may drop when it
+        #: completes. A fill written while the pass ran is never one of them - that
+        #: paint came after this one.
+        self._draw_replay_before: int | None = None
         self._draw_external = False
         self._draw_done: Callable[[bool], None] | None = None
         self._draw_retried = False
@@ -276,7 +306,8 @@ class HAUIESPHomeController(HAUIBase):
         self._page_commands[target] = command
         if rect is not None:
             self._fills.pop(target, None)
-            self._fills[target] = rect
+            self._fill_seq += 1
+            self._fills[target] = (rect, self._fill_seq)
             self._trim_replay()
             if not own_draw:
                 self.app.paint_rect(Rect(*rect))
@@ -286,15 +317,33 @@ class HAUIESPHomeController(HAUIBase):
         self._page_commands.pop(target, None)
         self._fills.pop(target, None)
 
+    def _forget_covered(
+        self, cover: tuple[int, int, int, int], *, written_by: int | None = None
+    ) -> None:
+        """Drop the recorded fills that a later paint covered whole.
+
+        Args:
+            cover: The rectangle painted after them, in display pixels.
+            written_by: Restrict this to fills written at or before that
+                ``_fill_seq`` - what the replay held when a pass that declares its
+                own coverage started - so a fill written while the pass ran is never
+                dropped for a paint that preceded it.
+        """
+        for target, (rect, written) in list(self._fills.items()):
+            if written_by is not None and written > written_by:
+                continue
+            if _covers(cover, rect):
+                self._forget_page_command(target)
+
     def _trim_replay(self) -> None:
         """Keep the replay the size of a picture, not of a whole stream.
 
         A camera streams for hours without ever painting its rectangle whole
-        again (``refresh_every`` is 0 on a camera page: a full paint is a visible
-        flash), so every distinct fill rectangle a moving scene produces would
-        stay in the replay for the length of the stream - and a late viewer is
-        sent all of it in one message. The oldest fills go first, which is what a
-        picture needs least.
+        again (``refresh_every`` is 0 on a camera page: a full paint is a pass of
+        slices, and every cell of it), so every distinct fill rectangle a moving
+        scene produces would stay in the replay for the length of the stream - and
+        a late viewer is sent all of it in one message. The oldest fills go first,
+        which is what a picture needs least.
         """
         overflow = len(self._fills) - REPLAY_FILLS
         if overflow <= 0:
@@ -305,9 +354,18 @@ class HAUIESPHomeController(HAUIBase):
         # whole: what a viewer replays may now have holes, so it asks for a paint.
         self._replay_whole = None
 
-    def _confirm_draw_slice(self) -> None:
-        """Record and mirror exactly the decoded slice the panel confirmed."""
-        runs, self._draw_in_flight = self._draw_in_flight, []
+    def _confirm_draw_slice(self, confirmed: list[str] | None = None) -> None:
+        """Record and mirror exactly the decoded slice the panel confirmed.
+
+        Args:
+            confirmed: The runs of the program that reported, when a pipelined pass
+                has two outstanding and ``_draw_in_flight`` holds only the newer
+                one. Defaults to the slice just sent.
+        """
+        if confirmed is None:
+            runs, self._draw_in_flight = self._draw_in_flight, []
+        else:
+            runs, self._draw_in_flight = list(confirmed), []
         if not runs:
             return
         if cover := _fill_rect(runs[0]):
@@ -316,9 +374,7 @@ class HAUIESPHomeController(HAUIBase):
             # pass repaints what its first fill covers whether or not it is a
             # whole one, so this applies to every pass, not only a full paint -
             # and it compares the stored rectangles, never the commands.
-            for target, rect in list(self._fills.items()):
-                if _covers(cover, rect):
-                    self._forget_page_command(target)
+            self._forget_covered(cover)
         for run in runs:
             self._record_page_command(run, own_draw=True)
         self.app.publish_preview_output(ESPAction.DRAW_RUNS, runs, external=self._draw_external)
@@ -366,11 +422,27 @@ class HAUIESPHomeController(HAUIBase):
         self._draw_slices.clear()
         self._draw_runs = []
         self._draw_in_flight = []
+        # A pipelining panel holds one program behind the one it streams. Every
+        # way a pass ends other than through its last report leaves that program
+        # in the panel's memory, and it would start on the next fence and paint a
+        # picture nobody owns any more - so it is dropped here, before the caller
+        # that ended this pass can send anything else.
+        outstanding = bool(self._draw_programs)
+        self._draw_programs.clear()
+        pipelined, self._draw_pipeline_on = self._draw_pipeline_on, False
         whole, self._draw_whole = self._draw_whole, None
+        before, self._draw_replay_before = self._draw_replay_before, None
         if ok and whole is not None:
-            # The pass arrived whole: every pixel of its first fill has a colour
-            # in the replay now, whatever it painted over went with it.
+            # The pass arrived whole: every pixel of its area has a colour in the
+            # replay now, whatever it painted over went with it. A pass that
+            # declared its own coverage says that area itself, and drops what the
+            # replay held there before it started - every span of the picture is a
+            # fill of its own, so no first fill speaks for the pass.
+            if before is not None:
+                self._forget_covered(whole, written_by=before)
             self._replay_whole = whole
+        if outstanding and pipelined:
+            self._drop_pipeline_queue()
         done, self._draw_done = self._draw_done, None
         if done is not None:
             done(ok)
@@ -400,6 +472,7 @@ class HAUIESPHomeController(HAUIBase):
         value: str | dict | list,
         *,
         full: bool = True,
+        covers: Rect | None = None,
         external: bool = False,
         on_done: Callable[[bool], None] | None = None,
     ) -> bool:
@@ -415,6 +488,12 @@ class HAUIESPHomeController(HAUIBase):
         The whole pass is kept for retries, but only confirmed slices enter
         the page replay or reach Live. The same path handles still images and
         camera deltas, including viewers that attach during a pass.
+
+        A pass repaints the rectangle its first fill covers, which is how a still
+        picture is planned (one clear, then the blocks). A camera stream's whole
+        paint paints the picture without a clear in front of it, so its first fill
+        is a block of the picture: the stream declares the area instead
+        (``covers``), and the replay drops what the completed pass painted over.
 
         Returns:
             Whether the pass was accepted for drawing. A pass the display cannot
@@ -440,7 +519,12 @@ class HAUIESPHomeController(HAUIBase):
         self._draw_runs = runs
         self._draw_done = on_done
         self._draw_retried = False
-        self._draw_whole = _fill_rect(runs[0]) if full else None
+        if covers is not None:
+            self._draw_whole = (covers.x, covers.y, covers.w, covers.h)
+            self._draw_replay_before = self._fill_seq
+        else:
+            self._draw_whole = _fill_rect(runs[0]) if full else None
+            self._draw_replay_before = None
         self._draw_external = external
         if self._draw_format() < DRAW_FORMAT_PACKED:
             self._warn_about_an_old_firmware()
@@ -454,9 +538,10 @@ class HAUIESPHomeController(HAUIBase):
         True from the first slice to the report that ends the last one, which is
         what a stream checks before sending a frame: the firmware restarts its
         own program on a new call, so a frame sent into a busy draw would cut the
-        previous one short instead of following it.
+        previous one short instead of following it. A pipelining panel's programs
+        count too - they are with the display, owed a fence.
         """
-        return bool(self._draw_slices or self._draw_runs)
+        return bool(self._draw_slices or self._draw_runs or self._draw_programs)
 
     @property
     def draw_failures(self) -> int:
@@ -491,15 +576,25 @@ class HAUIESPHomeController(HAUIBase):
         runs: list[str],
         *,
         full: bool = True,
+        covers: Rect | None = None,
         external: bool = False,
         on_done: Callable[[bool], None] | None = None,
     ) -> bool:
         """Draw a frame; commit the planner only after all of its slices drain.
 
+        Args:
+            runs: ``fill`` instructions, in the order they paint.
+            full: Whether the pass repaints its whole area, rather than a delta.
+            covers: That area, when the caller knows it and the pass paints it
+                without a covering first fill - a camera stream's whole paint
+                (see ``_start_draw``).
+            external: Whether the picture also belongs on a matching sandbox panel.
+            on_done: Receives whether the complete pass was painted.
+
         Returns:
             Whether the pass was accepted (see ``_start_draw``).
         """
-        return self._start_draw(runs, full=full, external=external, on_done=on_done)
+        return self._start_draw(runs, full=full, covers=covers, external=external, on_done=on_done)
 
     def _warn_about_an_old_firmware(self) -> None:
         """Say once why a detailed image may lose runs on this panel.
@@ -533,6 +628,9 @@ class HAUIESPHomeController(HAUIBase):
         runs = self._draw_runs
         self._cancel_timer("_draw_timer")
         self._draw_pack = self._draw_packer()
+        # A re-sent pass owes no report to the programs of the one it replaces, so
+        # none of their numbers may match one of theirs.
+        self._draw_programs.clear()
         legacy = self._draw_format() < DRAW_FORMAT_PACKED
         slices = program_slices(
             runs,
@@ -545,7 +643,22 @@ class HAUIESPHomeController(HAUIBase):
             level="DEBUG",
         )
         self._draw_slices = slices
+        self._draw_pipeline_on = self._pipelining()
         self._send_draw_slice()
+
+    def _pipelining(self) -> bool:
+        """Whether this pass may be sent one program ahead (``draw_pipeline``).
+
+        Only a camera frame: a stream hands over an ``on_done`` callback and drops
+        a frame that arrives mid-pass, so its rate waits on the fence of every
+        program. A still image keeps the one-at-a-time path - its slices are
+        seconds apart and nothing polls them - and a firmware that reports neither
+        the packed format nor the queue is never sent one ahead.
+        """
+        if self._draw_done is None or self._draw_format() < DRAW_FORMAT_PACKED:
+            return False
+        info = self.app.device.device_info or {}
+        return draw_pipeline(info.get("draw_pipeline"))
 
     def _send_draw_slice(self) -> None:
         """Send the next slice, and arm the timer that covers a lost report.
@@ -555,30 +668,88 @@ class HAUIESPHomeController(HAUIBase):
         does the same after the time the fills would take. There is no shortcut
         for the simulator, or the preview would never see a busy display or a
         refused slice - the two states the panel lives in.
+
+        A pipelining panel gets its programs a lookahead at a time
+        (``_send_pipelined_slices``); the panel then never idles between two
+        programs of one pass.
         """
         self._cancel_timer("_draw_timer")
+        if self._draw_pipeline_on:
+            self._send_pipelined_slices()
+            return
         if not self._draw_slices:
             return
         runs = self._draw_slices.pop(0)
-        program = pack_program(runs, pack=self._draw_pack)
-        self.log(
-            f"draw_runs: {len(runs)} run(s), {len(program)} characters, "
-            f"{len(self._draw_slices)} slice(s) to go",
-            level="DEBUG",
-        )
-        if not self.esphome.publish(ESPAction.DRAW_RUNS, program):
-            self.log(
-                "draw_runs: the panel did not take a slice; the rest is dropped",
-                level="WARNING",
-            )
-            self._fail_draw()
+        if not self._publish_slice(runs):
             return
         # The slice as display instructions, which is what this is: the program was
         # packed from ``runs``, so inside, the two forms are the same slice. It is
         # what a confirmed slice enters the replay as (``_confirm_draw_slice``).
         self._draw_in_flight = list(runs)
+        self._arm_draw_timer(runs)
+
+    def _send_pipelined_slices(self) -> None:
+        """Keep ``DRAW_PIPELINE_DEPTH`` programs with the panel, and arm the fence.
+
+        The panel streams one program and holds the next, so the hub hands over
+        the following program as soon as this one was accepted instead of after
+        its fence: the display goes from one program straight into the next, and
+        the fence of each comes back while the next one paints.
+        """
+        while self._draw_slices and len(self._draw_programs) < DRAW_PIPELINE_DEPTH:
+            runs = self._draw_slices.pop(0)
+            # The number wraps, so a panel that streams for weeks never sends one
+            # the firmware's own int would overflow.
+            self._draw_seq = self._draw_seq % MAX_DRAW_SEQ + 1
+            seq = self._draw_seq
+            if not self._publish_slice(runs, seq=seq):
+                return
+            self._draw_programs.append((seq, list(runs)))
+        if self._draw_programs:
+            # The oldest program is what the panel is painting now.
+            self._arm_draw_timer(self._draw_programs[0][1])
+
+    def _publish_slice(self, runs: list[str], seq: int | None = None) -> bool:
+        """Pack one slice and hand it to the panel, numbering it when it is pipelined.
+
+        The two actions differ only in their payload - ``draw_runs`` takes the
+        program, ``draw_queue`` the program and its number - so the packing, the
+        line naming the slice and a refusal that fails the pass are here once.
+
+        Args:
+            runs: The slice, as display instructions.
+            seq: The program's number, on a panel that takes one ahead.
+
+        Returns:
+            Whether the panel took it.
+        """
+        program = pack_program(runs, pack=self._draw_pack)
+        label = "" if seq is None else f"program {seq}, "
+        self.log(
+            f"draw_runs: {label}{len(runs)} run(s), {len(program)} characters, "
+            f"{len(self._draw_slices)} slice(s) to go",
+            level="DEBUG",
+        )
+        data: Any = program if seq is None else {"program": program, "seq": seq}
+        action = ESPAction.DRAW_RUNS if seq is None else ESPAction.DRAW_QUEUE
+        if not self.esphome.publish(action, data):
+            self.log(
+                "draw_runs: the panel did not take a slice; the rest is dropped",
+                level="WARNING",
+            )
+            self._fail_draw()
+            return False
+        return True
+
+    def _arm_draw_timer(self, runs: list[str]) -> None:
+        """Wait for one program's fence, and give up on it eventually."""
         expected = len(runs) * RUN_MS_CEILING / 1000
         self._draw_timer = self.app.run_in(self._draw_slice_timeout, expected + DRAW_SLICE_GRACE)
+
+    def _drop_pipeline_queue(self) -> None:
+        """Tell a pipelining panel to forget the program it holds."""
+        if not self.esphome.publish(ESPAction.DRAW_CANCEL):
+            self.log("draw_runs: the panel did not take the queue cancel", level="DEBUG")
 
     def _draw_slice_timeout(self, _kwargs: dict[str, Any] | None = None) -> None:
         """Release a timed-out draw, or let a still image finish its other slices."""
@@ -596,24 +767,29 @@ class HAUIESPHomeController(HAUIBase):
         )
         self._send_draw_slice()
 
-    def on_draw_report(self, ok: bool, *, runs: int | None = None) -> None:
-        """esphome.res_draw - a slice is through: send the next one.
+    def on_draw_report(self, ok: bool, *, runs: int | None = None, seq: int | None = None) -> None:
+        """esphome.res_draw - a program is through: send the next one.
 
         Args:
-            ok: Whether the panel took every run of the slice. A refused slice
+            ok: Whether the panel took every run of the program. A refused one
                 means the runs are missing from the picture it paints - a lost
                 acknowledgment or an overrun display drops them - so the whole
                 pass is re-sent once from its first run instead of leaving a
                 picture with gaps in it. Only a second failure drops the rest.
             runs: How many runs the firmware sent, when the report provides it.
+            seq: Which program the report belongs to, on a panel that takes one
+                ahead (``draw_pipeline``); ``None`` from a firmware without it.
         """
-        if not self._draw_runs and not self._draw_slices:
+        if not self._draw_runs and not self._draw_slices and not self._draw_programs:
             # A report from a pass that was cancelled (a page switch) or already
             # finished on its last slice: there is nothing to advance.
             self.log(
                 "draw_runs: a report arrived with no draw in flight; ignoring it",
                 level="DEBUG",
             )
+            return
+        if self._draw_pipeline_on:
+            self._handle_program_report(ok, runs=runs, seq=seq)
             return
         if ok and runs is not None and runs != len(self._draw_in_flight):
             self.log("draw_runs: report does not match the in-flight slice", level="WARNING")
@@ -640,6 +816,67 @@ class HAUIESPHomeController(HAUIBase):
             self._finish_draw(True)
         else:
             self._send_draw_slice()
+
+    def _handle_program_report(self, ok: bool, *, runs: int | None, seq: int | None) -> None:
+        """Advance a pass a pipelining panel is drawing one program ahead.
+
+        Every report names the program it belongs to, because two may be
+        outstanding: the one the display streams and the one it holds. A report the
+        hub cannot account for - a number that is not the oldest one owed, a run
+        count that is not that program's - leaves the picture unaccounted for, and
+        the answer to that is a whole paint (``draw_failures``), not a delta
+        against a model that may be wrong.
+        """
+        self._cancel_timer("_draw_timer")
+        if not self._draw_programs:
+            self.log(
+                "draw_runs: a report carries no program of this pass; dropping it",
+                level="WARNING",
+            )
+            self._fail_draw()
+            return
+        expected_seq, expected_runs = self._draw_programs[0]
+        if seq is not None and seq != expected_seq:
+            self.log(
+                f"draw_runs: report for program {seq} where {expected_seq} was owed; "
+                "the pass is dropped",
+                level="WARNING",
+            )
+            self._fail_draw()
+            return
+        if ok and runs is not None and runs != len(expected_runs):
+            self.log(
+                f"draw_runs: report does not match program {expected_seq} "
+                f"({runs} of {len(expected_runs)} runs); the pass is dropped",
+                level="WARNING",
+            )
+            self._fail_draw()
+            return
+        if not ok:
+            self._draw_programs.clear()
+            if self._draw_runs and not self._draw_retried:
+                self._draw_retried = True
+                self.log(
+                    "draw_runs: the panel did not take every run; re-sending the image once",
+                    level="WARNING",
+                )
+                self._plan_draw_slices()
+                return
+            self.log(
+                "draw_runs: the panel refused a program again; the rest of the image is dropped",
+                level="WARNING",
+            )
+            self._fail_draw()
+            return
+        self._draw_programs.popleft()
+        self._confirm_draw_slice(expected_runs)
+        if self._draw_slices:
+            self._send_draw_slice()
+        elif self._draw_programs:
+            # The program the panel holds is streaming now; its report ends the pass.
+            self._arm_draw_timer(self._draw_programs[0][1])
+        else:
+            self._finish_draw(True)
 
     def reset_prev_cmd(self) -> None:
         """Clear the previous-command cache so the next render is never suppressed.

@@ -88,7 +88,7 @@ class CoverPrograms:
     """The cover programs this panel drew, so a card can replay one without fetching.
 
     A card and the docs gallery render a page with neither the network nor the
-    app's worker (``_RenderApp.request_picture``), so the only picture they can
+    app's worker (``panel_render._RenderApp.request_picture``), so the only picture they can
     show is one the hub already sent. A page asks for a picture by URL, so the
     program is kept with that URL and with the rectangle it was planned for: a
     card of a track the panel never drew keeps the player's icon instead of

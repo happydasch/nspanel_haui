@@ -11,40 +11,6 @@ from homeassistant.helpers.device_registry import DeviceEntry
 from .const import DOMAIN
 
 
-def _camera_stream_state(app: Any) -> dict[str, Any] | None:
-    """What the camera stream on this panel is doing, or ``None`` with none running.
-
-    Read through the hub's own accessor (``hub.camera_stream.stream_for``), the way
-    ``connection`` and ``update`` are read: the stream lives on the event loop, so
-    this is a best-effort snapshot of counters that keep moving. It is the same
-    data its summary line reports, which is what a picture quality is tuned against.
-    """
-    from .hub.camera_stream import stream_for
-
-    stream = stream_for(app)
-    if stream is None:
-        return None
-    rect = stream.rect
-    return {
-        "entity": stream.entity_id,
-        "rect": {"x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h},
-        "fps": stream.fps,
-        # What the page asked for against what the display can keep up with: a
-        # planner cell above the requested one is a picture a busy scene coarsened.
-        "cell": stream.planner.cell,
-        "requested_cell": stream.cell,
-        "band": stream.planner.band,
-        "fills": stream.planner.runs,
-        "frames": stream.frames,
-        "completed": stream._completed,
-        "unchanged": stream._unchanged,
-        "skipped": stream.skipped,
-        "idle": stream._idle,
-        "stale": stream._stale,
-        "failed_draws": stream._failed_draws,
-    }
-
-
 def _app_snapshot(app: Any) -> dict[str, Any]:
     """Return a diagnostics snapshot for one running app instance.
 
@@ -52,6 +18,7 @@ def _app_snapshot(app: Any) -> dict[str, Any]:
     read synchronously from app state; the app runs on its own worker thread,
     so this is a best-effort snapshot (acceptable for diagnostics).
     """
+    from .hub.camera_stream import stream_snapshot
 
     connection = app.controller.get("connection")
     update = app.controller.get("update")
@@ -84,7 +51,10 @@ def _app_snapshot(app: Any) -> dict[str, Any]:
             ),
         },
         "update": update_state,
-        "camera_stream": _camera_stream_state(app),
+        # The same numbers the stream's summary line logs, read the way
+        # ``connection`` and ``update`` are: a stream lives on the event loop, so
+        # this is a copy of counters that keep moving.
+        "camera_stream": stream_snapshot(app),
     }
 
 

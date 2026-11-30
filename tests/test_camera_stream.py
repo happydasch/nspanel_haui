@@ -91,6 +91,34 @@ def _hass() -> Any:
     return hass
 
 
+def _status_app() -> Any:
+    """A panel app carrying only what ``get_device_status`` reads (and a stream).
+
+    The status endpoint hands the app's own snapshot back untouched, so this is
+    exactly the state the editor's Diagnostics card is built from: no connection
+    history, no timers and no idle page, which are the sections it leaves out.
+    """
+    app = _app()
+    app.controller["connection"] = types.SimpleNamespace(
+        is_connected=True,
+        connection_state=types.SimpleNamespace(value="connected"),
+        last_connection_time=None,
+        last_disconnect_reason=None,
+        disconnected_since=None,
+        health=lambda: None,
+    )
+    app.controller["update"] = None
+    app.device.device_info = {}
+    app.device.display_state = "on"
+    app.device_config = {"device": {}}
+    app._runtime_device_name = "Kitchen"
+    app._last_panel_update = None
+    app._timer_handles = {}
+    app._timer_meta = {}
+    app.get_status_logs = lambda: []
+    return app
+
+
 def _stream(app: Any, **kwargs: Any) -> CameraStream:
     """A stream for ``app``, registered the way ``async_start`` registers it.
 
@@ -116,9 +144,9 @@ def _stream(app: Any, **kwargs: Any) -> CameraStream:
 def test_a_whole_paint_is_logged_with_its_reason():
     """A repaint of the whole rectangle says why it happened.
 
-    A whole paint clears the area first, so a viewer sees the picture redrawn. The
-    only way to tell a repair from the first frame - or from a stream that keeps
-    losing its picture - is the line the stream writes when it sends one.
+    A whole paint sends every cell of the picture again, so a viewer sees it
+    redrawn. The only way to tell a repair from the first frame - or from a stream
+    that keeps losing its picture - is the line the stream writes when it sends one.
     """
     from custom_components.nspanel_haui.haui.utils import image_stream
 
@@ -157,7 +185,7 @@ def test_a_frame_is_drawn_once_and_remembered_for_the_last_record():
     assert stream._send_on_worker(runs) == "ok"
 
     app.controller["esphome"].draw_stream_frame.assert_called_once_with(
-        runs, full=True, external=True, on_done=ANY
+        runs, full=True, covers=RECT, external=True, on_done=ANY
     )
 
 
@@ -201,7 +229,7 @@ def test_a_pass_the_panel_lost_makes_the_next_frame_a_full_paint():
     runs, full, _planned = stream._plan(_frame(), stream.planner.clone())  # the same picture again
 
     assert full, "the next frame paints the rectangle whole"
-    assert runs[0] == f"fill {RECT.x},{RECT.y},{RECT.w},{RECT.h},{runs[0].split(',')[4]}"
+    assert _unpainted(runs, RECT) == 0, "every pixel of it, with nothing cleared first"
 
 
 def test_the_page_that_owns_the_rectangle_can_ask_for_the_picture_whole():
@@ -393,7 +421,7 @@ def test_a_delta_does_not_claim_to_cover_the_whole_picture():
     stream._send_on_worker(delta, full=False)
 
     app.controller["esphome"].draw_stream_frame.assert_called_with(
-        delta, full=False, external=True, on_done=ANY
+        delta, full=False, covers=None, external=True, on_done=ANY
     )
 
 
@@ -622,8 +650,8 @@ def test_a_stream_that_had_to_coarsen_still_draws_what_the_page_asked_for():
 
     That is the stream adapting to the panel, not a different picture: the page
     asks for the quality it stored, and a re-render asking for the same thing must
-    keep the stream - starting it again paints the whole rectangle (a full paint
-    clears the area first) for a picture the display already shows.
+    keep the stream - starting it again paints the whole rectangle again, cell by
+    cell, for a picture the display already shows.
     """
     app = _app()
     running = _stream(app, fps=4.0, cell=4)
@@ -729,7 +757,9 @@ async def test_the_loop_sends_only_what_changed():
     await task
 
     assert esp.draw_stream_frame.call_count == 2, "one full paint, then only the change"
-    assert stream.frames == 3, "the unchanged frame still counted as a frame, but sent nothing"
+    assert stream.counters()["frames"] == 3, (
+        "the unchanged frame still counted as a frame, but sent nothing"
+    )
 
 
 @pytest.mark.asyncio
@@ -844,8 +874,8 @@ async def test_a_snapshot_is_the_encoded_bytes_home_assistant_returns(monkeypatc
 
     assert asked and asked[0]["entity_id"] == "camera.front_door"
     runs = app.controller["esphome"].draw_stream_frame.call_args.args[0]
-    assert runs[0].startswith("fill "), "the first frame paints the whole rectangle"
-    assert stream.frames >= 1
+    assert _unpainted(runs, RECT) == 0, "the first frame paints the whole rectangle"
+    assert stream.counters()["frames"] >= 1
 
 
 @pytest.mark.asyncio
@@ -1006,6 +1036,95 @@ async def test_the_line_counts_the_frames_a_painting_panel_cost(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_a_window_line_does_not_clear_what_the_diagnostics_report(monkeypatch):
+    """The log reports a window, the Diagnostics card the whole stream.
+
+    One set of totals backs both - a line reports the difference since the
+    previous one, and the card reads the totals whole - so a picture quality is
+    judged against the same numbers in the log and in the editor.
+    """
+    monkeypatch.setattr(camera_stream, "STREAM_SUMMARY_INTERVAL", 0.05)
+    app = _app()
+    stream = _stream(app, fps=50)
+    stream._snapshot = AsyncMock(return_value=_frame())
+
+    task = asyncio.create_task(stream._run())
+    try:
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            if len(_summaries(app)) >= 2:
+                break
+    finally:
+        stream._stopped.set()
+        await task
+
+    assert len(_summaries(app)) >= 2, "two windows were reported"
+    counters = stream.counters()
+    assert counters["frames"] >= 1 and counters["completed"] >= 1
+    averages = stream.averages()
+    assert set(averages) == {"fills", "snapshot_ms", "plan_ms", "ack_ms"}
+    assert averages["fills"] > 0, "a line does not clear what a frame cost"
+
+
+@pytest.mark.asyncio
+async def test_the_numbers_the_diagnostics_read_come_from_the_live_stream(monkeypatch):
+    """One stream, one set of numbers: the log line, the editor card, the bug report.
+
+    The editor polls a panel's status, so the stream rides along with it instead of
+    opening a second channel; with no stream running there is nothing to report.
+    """
+    app = _app()
+    assert camera_stream.stream_snapshot(app) is None, "no stream, nothing to report"
+
+    monkeypatch.setattr(camera_stream, "STREAM_SUMMARY_INTERVAL", 0.05)
+    stream = _stream(app, fps=50)
+    stream._snapshot = AsyncMock(return_value=_frame())
+
+    task = asyncio.create_task(stream._run())
+    try:
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            if _summaries(app):
+                break
+        # Read while it runs: a stopped stream is no longer on the panel, and the
+        # card is asked about a panel that is showing one.
+        snapshot = camera_stream.stream_snapshot(app)
+    finally:
+        stream._stopped.set()
+        await task
+
+    assert snapshot is not None, "a running stream is reported"
+    assert snapshot["entity"] == "camera.front_door"
+    assert snapshot["rect"] == {"x": 0, "y": 0, "w": 64, "h": 48}
+    assert snapshot["fps"] == stream.fps, "the rate the page asked for"
+    assert snapshot["requested_cell"] == snapshot["cell"], "a calm scene coarsened nothing"
+    assert snapshot["fills"] > 0, "the fills of a frame, averaged over the stream"
+    assert snapshot["frames"] >= 1 and snapshot["completed"] >= 1
+    assert snapshot["rate"] > 0 and snapshot["age"] > 0
+    assert camera_stream.stream_snapshot(app) is None, "and nothing once it stops"
+
+
+def test_the_status_payload_carries_the_stream_with_the_rest_of_the_panel_state():
+    """The Diagnostics card reads a camera page's numbers from the status it polls.
+
+    Nothing new is served: the stream travels with the panel's state, the way the
+    display and the idle page do.
+    """
+    from custom_components.nspanel_haui.hub.app import NSPanelHAUI
+
+    app = _status_app()
+    # Unbound, because the app here is the status method's own inputs and nothing
+    # else: a MagicMock's attribute would be a mock, not the method under test.
+    assert NSPanelHAUI.get_device_status(app)["camera_stream"] is None
+
+    _stream(app)
+
+    stream_state = NSPanelHAUI.get_device_status(app)["camera_stream"]
+    assert stream_state["entity"] == "camera.front_door"
+    assert stream_state["requested_cell"] == stream_state["cell"]
+
+
+@pytest.mark.asyncio
 async def test_a_painting_panel_is_looked_at_again_within_the_interval(monkeypatch):
     """A slot frees the moment the pass ends, not one interval later.
 
@@ -1020,13 +1139,13 @@ async def test_a_painting_panel_is_looked_at_again_within_the_interval(monkeypat
     try:
         for _ in range(60):  # 0.6 s, well inside one interval
             await asyncio.sleep(0.01)
-            if stream.skipped >= 3:
+            if stream.counters()["busy"] >= 3:
                 break
     finally:
         stream._stopped.set()
         await task
 
-    assert stream.skipped >= 3, "the loop looked at the display again, still in one interval"
+    assert stream.counters()["busy"] >= 3, "the loop looked at the display again, in one interval"
 
 
 @pytest.mark.asyncio
@@ -1143,6 +1262,21 @@ def _inside(rect: Rect, run: str) -> bool:
     return rect.x <= x and rect.y <= y and x + w <= rect.right and y + h <= rect.bottom
 
 
+def _unpainted(runs: list[str], rect: Rect) -> int:
+    """How many pixels of ``rect`` a program never paints.
+
+    A whole paint is the picture itself, with no clearing fill in front of it, so
+    the pixels only add up if its spans cover the rectangle between them.
+    """
+    mask = bytearray(rect.w * rect.h)
+    for run in runs:
+        x, y, w, h = (int(value) for value in run[len("fill ") :].split(",")[:4])
+        for row in range(y - rect.y, y - rect.y + h):
+            start = row * rect.w + (x - rect.x)
+            mask[start : start + w] = b"\x01" * w
+    return mask.count(0)
+
+
 def test_a_card_picture_is_the_whole_rectangle_in_one_paint():
     """A card replays one page once, so its picture is a first paint, not a delta."""
     rect = Rect(12, 65, 260, 240)
@@ -1150,8 +1284,8 @@ def test_a_card_picture_is_the_whole_rectangle_in_one_paint():
     runs = camera_stream.plan_still_frame(_detailed_frame(), rect, QUALITY["mid"])
 
     assert runs, "the card has a picture to draw"
-    assert runs[0].startswith(f"fill {rect.x},{rect.y},{rect.w},{rect.h},"), (
-        "the first run covers the area, so nothing of what was there shows through"
+    assert _unpainted(runs, rect) == 0, (
+        "every pixel of the area is painted, so nothing of what was there shows through"
     )
     assert all(_inside(rect, run) for run in runs), "and nothing is painted outside it"
     assert len(runs) <= QUALITY["mid"].first_runs

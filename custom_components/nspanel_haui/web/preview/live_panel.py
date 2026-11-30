@@ -5,7 +5,7 @@ the display commands that app sends to the panel and hands the editor's
 touches, swipes, hardware buttons and idle requests to that app once they
 are checked. Nothing is simulated and no second page runs: the app makes its
 normal Home Assistant service calls, so a live viewer acts on real entities.
-The sandbox preview (``virtual_panel.py``) shares nothing with it.
+The sandbox preview (``virtual_app.py``) shares nothing with it.
 
 - ``nspanel_haui/live_panel/subscribe`` attaches a viewer to the device's
   app and streams its display output, its status and the entity each widget

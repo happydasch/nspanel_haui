@@ -82,7 +82,6 @@ A page render is a burst the display has to survive while it re-lays-out widgets
 
 The hub plans its run budget at the pacer's pace anyway (`draw_wire.COMMAND_SPACING_MS`), a number it can trust, and `res_draw`'s `elapsed_ms` reports what the panel really took for one **slice**, logged as `runs/s` ([how to read those lines](#measuring-a-panels-real-draw-rate)). The fence timeout uses `draw_wire.RUN_MS_CEILING` (8 ms per run) instead, because a slow panel legitimately takes longer than the planned pace and a slice cut short restarts the firmware's program (`mode: restart`).
 
-
 ### Measuring a panel's real draw rate
 
 A draw's pace is the panel's own — the hub paces nothing while one streams — so a frame budget must be measured on the panel that draws the frames. `res_draw` reports **per slice**: a slice ends with a fence that answers only after that slice's last run was sent, and only then does the hub send the next one. A full-page `quality: 12000` pass is about 18 slices of ~570 runs and ~7.8 KB (`draw_wire.DRAW_SLICE_CHARS`), so one action call prints about 18 lines:
@@ -104,7 +103,11 @@ Read the whole block of `Draw program finished` lines from `home-assistant.log`,
 
 The slice shape is predictable without a panel (`program_slices` over `image_plan`): a full-page photo is 564 runs in 1 slice at `quality: 600`, 2 754 in 5 at `3000` and 10 213 in 18 at `12000`; a 200x200 logo reaches one rectangle per display pixel at 121 runs in a single slice whatever the budget.
 
-**A stream measures itself.** `show_image` is one pass on a free display; a camera stream is a frame every interval on a display that is still painting the last one, so its numbers are the loop's, not a slice's. `hub/camera_stream.py` writes one line per `STREAM_SUMMARY_INTERVAL` (30 s) while it runs:
+### A stream measures itself
+
+`show_image` is one pass on a free display. A camera stream is a frame every interval on a display
+that is still painting the last one, so its numbers are the loop's, not a slice's.
+`hub/camera_stream.py` writes one line per `STREAM_SUMMARY_INTERVAL` (30 s) while it runs:
 
 ```
 camera stream camera.front_door: 1.4 fps, 312 fills, snapshot 180 ms, plan 6 ms, ack 240 ms, 3 busy, 0 dark, 1 stale, 0 failed draws, cell 3 px
@@ -120,7 +123,48 @@ camera stream camera.front_door: 1.4 fps, 312 fills, snapshot 180 ms, plan 6 ms,
 | `busy` / `dark` / `stale` | Frames the window lost to a display still painting, a dark display, or a repaint that landed during planning. A high `busy` at a low `fps` is a panel that cannot keep up with this density. |
 | `cell` | The cell the picture is *drawn* at. Above the quality's own cell, a busy moment coarsened it; a calm scene for `REFINE_AFTER_CALM_FRAMES` frames asks it back (`WHOLE_REFINE`). |
 
-The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`), which is what to paste into an issue. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
+The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its means run over the whole stream where the line's cover one window — `fps` there is `frames / age`, the rate the stream has kept since it started. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
+
+### A panel that takes one program ahead
+
+A draw is sliced, and each slice used to wait for its own fence: the panel finished a program, the
+firmware wrote `system.resVal`, the hub read the report, and only then published the next program — so
+between the programs of one pass the display idled for a whole round trip.
+
+A firmware that reports `draw_pipeline: 1` (`version.yaml`) holds **one program behind the one it
+streams** instead, and the hub hands the next one over as soon as the current one was accepted:
+
+| Who | Holds |
+|-----|-------|
+| the display | the program it is painting |
+| the firmware | one more, in `haui_draw_pending` |
+| the hub | two outstanding at most (`DRAW_PIPELINE_DEPTH`): the streamed one and the held one |
+| a third program | waits in the hub, not in the panel |
+
+- **`draw_queue`** (`program`, `seq`) is the numbered form of `draw_runs`. A program that arrives
+  while one streams goes into that single slot; one that arrives while nothing streams starts at once.
+  The number travels as a parameter of `haui_draw_runs` (`program`, `seq`, `retry`), the same way the
+  program does — a plain `draw_runs` slice passes `0`, which no report can match.
+- **The held program starts on the queued fence**, not on its answer (`haui_draw_follow`, at the tail
+  of `haui_draw_enqueue_batch`). The display goes from one program straight into the next, and the
+  answer travels back while that one paints.
+- **Each fence queues a snapshot of what it will report** (`haui_fence_ok`, `haui_fence_runs`,
+  `haui_fence_seq`, `haui_fence_elapsed_ms`), because the program behind it resets the live counters as
+  it starts. The report carries its `seq`; the hub matches it against the programs it has outstanding
+  (`HAUIESPHomeController._handle_program_report`) and confirms a program's fills on its own fence.
+- **A report the hub cannot place** — a number that is not the oldest one owed, or a run count that is
+  not that program's — ends the pass in a whole paint (`draw_failures`), not in a delta against a model
+  that may be wrong. A fence answer that never comes is logged by the firmware, and the hub sees
+  exactly that gap and repaints.
+- **Every way the hub gives up on a pass tells the firmware** (`draw_cancel`, `haui_draw_cancel`): the
+  streaming program stops, the held one is forgotten, the pacer comes back. `goto_page` runs the same
+  script, so a page change cannot leave a program to start on the new page.
+
+Only a camera frame takes this path (`HAUIESPHomeController._pipelining`): a still image's slices are
+seconds apart and nothing waits on them. A firmware that says nothing keeps the one-program-at-a-time
+path every hub has always used. The virtual panel reports the capability and models the same queue
+(`VirtualESPHomeProxy`: one held program, each fence numbered), so the preview draws a stream the way a
+current panel does — including how a cancelled pass takes the held program with it.
 
 ### Nothing on the display side switches a refresh off
 
@@ -130,11 +174,51 @@ There is also nothing to defer: the drawing set is `cls`, `pic`, `picq`, `xpic`,
 
 ### A delta compares against what the panel shows
 
-Frame-to-frame diffing fails on camera data: sensor noise and a flickering light move nearly every cell. The planner (`DeltaPlanner` in `haui/utils/image_stream.py`) keeps the grid it last **painted** and repaints a cell only when its colour moved more than the quality's dead band (`DEAD_BAND` 24 per channel at High) from what the panel shows — 293 fills a frame for frame-to-frame diffing on the calibration sequence, 9 against the painted model — so an idle camera sends nothing and a moving subject costs its edges, not its flat interior. A delta over its run budget becomes a whole paint when that fits the same budget (the picture changed everywhere); otherwise the cell is made coarser - never finer on its own, because a coarser frame is cheaper every frame after it and a quality pins the density the page asked for. Two things keep the coarsening from being permanent: **the quality's own band** (`PictureQuality.band`: High 24, Medium 28, Low 32 - a coarser cell averages more of the scene, so its colour moves further between frames, and the band grows with the cell instead of the picture paying for its noise) and **a calm scene asking the picture back** (`DeltaPlanner.refine` → `WHOLE_REFINE`: after `REFINE_AFTER_CALM_FRAMES` frames with nothing to paint, at most once per `REFINE_INTERVAL`, the rectangle is painted whole at the page's own cell - on an idle scene that paint replaces nothing). The loop that fetches and plans frames is in `hub/camera_stream.py`; planning runs off the worker.
+Frame-to-frame diffing fails on camera data: sensor noise and a flickering light move nearly every
+cell. The planner (`DeltaPlanner` in `haui/utils/image_stream.py`) keeps the grid it last **painted**
+and repaints a cell only when its colour moved more than the dead band from what the panel shows — 9
+fills a frame against 293 for frame-to-frame diffing on the calibration sequence. An idle camera
+therefore sends nothing, and a moving subject costs its edges, not its flat interior.
+
+A delta over its run budget becomes a whole paint when that fits the same budget (the picture changed
+everywhere). Otherwise the cell is made **coarser**, and never finer on its own: a coarser frame is
+cheaper every frame after it, and a quality pins the density the page asked for. The band grows with
+the cell, because a coarser cell averages more of the scene and its colour therefore moves further
+between frames:
+
+| Quality | Cell | Dead band, per channel |
+|---------|------|------------------------|
+| High | 2 px | `DEAD_BAND` 24 |
+| Medium | 3 px | `MID_BAND` 28 |
+| Low | 6 px | `LOW_BAND` 32 |
+
+Two things keep a coarsened picture from staying that way: the band above, so a coarse cell's own noise
+never counts as a change, and **a calm scene asking its picture back** (`DeltaPlanner.refine` →
+`WHOLE_REFINE`) — after `REFINE_AFTER_CALM_FRAMES` frames with nothing to paint, at most once per
+`REFINE_INTERVAL`, the rectangle is painted whole at the page's own cell. On an idle scene that paint
+replaces nothing, so it costs the area once and then nothing again.
+
+The loop that fetches and plans frames is in `hub/camera_stream.py`; planning runs off the worker.
 
 ### A stream pauses, it does not stop
 
-`hub/camera_stream.py` ends a stream only when the page changed or a TFT install owns the display. A **dark display** idles instead (`_frame_status` → `"idle"`): no snapshot is fetched, nothing is painted, and the first frame after the wake paints the rectangle whole. A **failing camera** is retried — after `MAX_CAMERA_FAILURES` misses the loop reports once and retries every `CAMERA_RETRY_INTERVAL` (30 s) while the panel keeps its picture. A frame is planned on a `DeltaPlanner.clone()` taken on the worker, and a snapshot is shared between streams of the same camera and size for `SNAPSHOT_SHARE_SECONDS`. Two things about its timing: the next snapshot is fetched **while the panel paints** the last frame (`_prefetch_next`, dropped when it is older than two intervals, when a `repaint` asked for the rectangle again, and after any camera failure), and a display that is still painting is looked at again after `BUSY_RETRY_INTERVAL` (100 ms) instead of a whole interval. Both are free - neither changes what is painted - and both are why a frame costs its paint rather than the fetch plus the paint.
+`hub/camera_stream.py` ends a stream only when the page changed or a TFT install owns the display.
+
+- **A dark display** idles instead (`_frame_status` → `"idle"`): no snapshot is fetched and nothing is
+  painted. The first frame after the wake paints the rectangle whole.
+- **A failing camera** is retried: after `MAX_CAMERA_FAILURES` misses the loop reports once and retries
+  every `CAMERA_RETRY_INTERVAL` (30 s), and the panel keeps its picture meanwhile.
+- **A frame is planned on a clone** of the planner taken on the worker (`DeltaPlanner.clone`), and a
+  snapshot is shared between streams of the same camera and size for `SNAPSHOT_SHARE_SECONDS`.
+
+Its timing is why a frame costs its paint rather than the fetch plus the paint. Both of these are free
+— neither changes what is painted:
+
+- **The next snapshot is fetched while the panel paints** the last frame (`_prefetch_next`). It is
+  dropped when it is older than two intervals, when a `repaint` asked for the rectangle again, and
+  after any camera failure.
+- **A display that is still painting** is looked at again after `BUSY_RETRY_INTERVAL` (100 ms) instead
+  of a whole interval.
 
 ### A whole paint merges within the dead band
 
@@ -145,9 +229,11 @@ An update's merge is exact (`_merged` in `haui/utils/image_stream.py`): joining 
 
 That neighbour colour is decided in RGB565 here; the covering is the shared one a still picture uses ([below](#a-picture-is-not-painted-one-row-at-a-time)).
 
+A stream's whole paint has **no clearing fill in front of the spans** (`_full_spans`): a still picture starts with one rectangle of its most common colour and drops the blocks that colour already covers, and a live picture cannot — the clear would flash the whole area for as long as it takes, which is exactly what a viewer of a camera must not see. The spans cover the rectangle between them instead, so every pixel is painted once and none twice. The first fill of such a pass is a block of the picture, not the area, so the stream declares the rectangle it repaints (`draw_stream_frame(..., covers=)`): a completed pass claims it for the replay (`picture_commands`) and drops the fills it painted over.
+
 ### A whole paint says why
 
-A whole paint clears the rectangle before repainting it, so a viewer sees it. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME`, `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER`, `WHOLE_REFINE` when a calm scene asks its detail back — and `CameraStream._send_on_worker` logs it. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint is only a flash.
+A whole paint sends every cell of the picture again, so a viewer sees it redrawn. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME`, `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER`, `WHOLE_REFINE` when a calm scene asks its detail back — and `CameraStream._send_on_worker` logs it. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint only spends a pass.
 
 ### A picture is not painted one row at a time
 
@@ -395,4 +481,3 @@ The display tools live in `scripts/` (index in `scripts/README.md`) and run as m
 | `python -m scripts.rgb565_image.image_convert`, `python -m scripts.color_wheel.gen_color_wheel` | a `pixelData~` string, an HSV colour wheel picture | for ad-hoc assets | — |
 
 `make hmi-check` runs the layout, generated-asset and preview-coverage guards in one go; `make screens-check` compares the docs screen images with a fresh render.
-

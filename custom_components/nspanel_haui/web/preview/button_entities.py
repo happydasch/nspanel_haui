@@ -9,8 +9,8 @@ dot, so the relay's own state stays visible.
 ``button_entity_ids`` says which entities those are, ``button_state`` what a
 light shows for one, and ``buttons_message`` is the browser's whole view of the
 two buttons: each button's entities and their states, in one message. The
-sandbox (``virtual_panel.py``) reads simulated states; the live preview
-(``live_panel.py`) and a dashboard card's frame read the real ones through
+sandbox (``virtual_app.py``) reads simulated states; the live preview
+(``live_panel.py``) and a dashboard card's frame read the real ones through
 ``ButtonEntities``.
 """
 

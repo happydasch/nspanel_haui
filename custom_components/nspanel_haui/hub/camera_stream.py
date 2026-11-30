@@ -41,13 +41,13 @@ asks the camera for the next frame while the panel paints the last one - the
 snapshot overlaps the draw instead of preceding it - and it counts what each step
 of a frame cost. That count is the only number a picture quality is worth tuning
 against, and the display is the only thing that knows it, so the stream writes one
-INFO line per ``STREAM_SUMMARY_INTERVAL``.
+INFO line per ``STREAM_SUMMARY_INTERVAL`` and hands the same totals to the
+diagnostics (``stream_snapshot``).
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections import deque
 from collections.abc import Callable
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final
@@ -109,9 +109,11 @@ BUSY_RETRY_INTERVAL: Final = 0.1
 #: plan and a fence - and only the panel says which of them dominates, so the
 #: stream measures all of them and reports.
 STREAM_SUMMARY_INTERVAL: Final = 30.0
-#: Fence times kept for one summary. ``_complete`` appends one per completed draw
-#: on the worker; at ``MAX_FPS`` a window holds 300 of them.
-ACK_SAMPLES: Final = 600
+#: The ways a frame does not reach the panel, as ``_frame_status`` and ``_send``
+#: name them: the display was painting, the display was dark, the picture moved
+#: while the frame was planned, or the panel refused the draw.
+LOST_OUTCOMES: Final = ("busy", "idle", "stale", "failed")
+
 #: Calm frames - nothing to paint, or next to nothing - before a stream that a busy
 #: scene coarsened asks for the picture back at the cell its page gave it.
 REFINE_AFTER_CALM_FRAMES: Final = 10
@@ -129,19 +131,9 @@ _STREAMS: dict[str, CameraStream] = {}
 _SNAPSHOTS: dict[tuple[str, int, int], tuple[float, bytes, str]] = {}
 
 
-def _average(total: float, count: int) -> float:
+def _average(total: float, count: float) -> float:
     """The mean of ``count`` samples, 0 for a window that had none."""
     return total / count if count else 0.0
-
-
-def _drain(samples: deque[float]) -> list[float]:
-    """Take every sample a worker appended, without either side holding a lock."""
-    taken: list[float] = []
-    while True:
-        try:
-            taken.append(samples.popleft())
-        except IndexError:
-            return taken
 
 
 def _silence(task: asyncio.Task[bytes]) -> None:
@@ -151,28 +143,60 @@ def _silence(task: asyncio.Task[bytes]) -> None:
 
 
 class _Stats:
-    """What a stream accumulated since it last said how it was doing.
+    """What a stream counted: every frame it painted or lost, and what a frame cost.
 
     A frame's cost is the panel's: the fills it paints at the rate the display takes
     them, plus a snapshot, a plan and a fence nobody sees. Which of those dominates
-    decides what is worth changing, so the loop counts each of them and
-    ``CameraStream._report`` writes them as one line.
+    decides what is worth changing, so the loop counts each of them.
 
-    ``acks`` is the one field two threads touch: ``_complete`` appends the fence time
-    of a draw on the worker, and the loop drains it when it writes its line.
-    Appending and popping are single steps of a ``deque``, so neither thread has to
-    hold the other's lock.
+    Every total runs for the whole stream, because its two readers want different
+    windows from it: ``CameraStream._report`` writes one line per window and diffs the
+    totals against the previous line (``window``), while the diagnostics report what a
+    stream has done since it started (``averages``, ``counters``). Nothing is reset,
+    so no reader can clear a number another one still needs.
+
+    Two threads write here - the loop counts snapshots, plans and frames, the worker
+    counts confirmed draws and refused ones - and the diagnostics read it from a
+    third. Each field is one number and every reader takes a copy, so no side holds a
+    lock and none of them waits for a half-written value.
     """
 
     def __init__(self) -> None:
-        #: When this window opened, on the loop's clock; ``None`` until one exists.
+        #: When the last window opened, on the loop's clock; ``None`` until one exists.
         self.since: float | None = None
+        #: Frames that went out, draws the panel confirmed, and frames that had
+        #: nothing to paint.
+        self.frames = 0
+        self.completed = 0
+        self.unchanged = 0
+        #: What the stream's own work cost: the fills it sent, the camera's
+        #: snapshots and their time, its plans and their time, and the fences the
+        #: panel answered them with.
         self.fills = 0
         self.snapshots = 0
         self.snapshot_ms = 0.0
         self.plans = 0
         self.plan_ms = 0.0
-        self.acks: deque[float] = deque(maxlen=ACK_SAMPLES)
+        self.acks = 0
+        self.ack_ms = 0.0
+        #: Frames the stream did not paint, by why (``note_lost``).
+        self.lost: dict[str, int] = dict.fromkeys(LOST_OUTCOMES, 0)
+        #: Every total as it was when the last window was taken (``window``).
+        self._taken: dict[str, float] = self._totals()
+
+    def _totals(self) -> dict[str, float]:
+        """Every total, by the name a window reports it under."""
+        return {
+            "frames": self.frames,
+            "fills": self.fills,
+            "snapshots": self.snapshots,
+            "snapshot_ms": self.snapshot_ms,
+            "plans": self.plans,
+            "plan_ms": self.plan_ms,
+            "acks": self.acks,
+            "ack_ms": self.ack_ms,
+            **self.lost,
+        }
 
     def note_snapshot(self, seconds: float) -> None:
         """Count one snapshot and how long the camera took for it."""
@@ -190,15 +214,51 @@ class _Stats:
 
     def note_ack(self, seconds: float) -> None:
         """Record a completed draw, from submit to fence (worker)."""
-        self.acks.append(seconds * 1000.0)
+        self.acks += 1
+        self.ack_ms += seconds * 1000.0
 
-    def reset(self) -> None:
-        """Start a new window; the samples no line has read yet stay."""
-        self.fills = 0
-        self.snapshots = 0
-        self.snapshot_ms = 0.0
-        self.plans = 0
-        self.plan_ms = 0.0
+    def note_lost(self, outcome: str) -> None:
+        """Count a frame the stream did not paint, by the outcome that says why.
+
+        The outcomes are the ones ``_frame_status`` and ``_send`` already return -
+        ``busy``, ``idle``, ``stale``, ``failed`` - so a caller passes what it was
+        handed instead of mapping it onto a counter of its own.
+
+        Args:
+            outcome: One of ``LOST_OUTCOMES``.
+        """
+        self.lost[outcome] += 1
+
+    def averages(self) -> dict[str, float]:
+        """What one frame costs this stream: its fills, the camera, the plan, the fence.
+
+        The mean over the stream's whole life, which is what the diagnostics
+        surfaces report: the summary line's window says what the last half minute
+        did, and this says what the picture quality has been achieving.
+
+        Returns:
+            ``fills`` a frame (the mean of the runs sent), ``snapshot_ms``,
+            ``plan_ms`` and ``ack_ms``, each 0 before its first sample.
+        """
+        return {
+            "fills": round(_average(self.fills, self.completed)),
+            "snapshot_ms": round(_average(self.snapshot_ms, self.snapshots)),
+            "plan_ms": round(_average(self.plan_ms, self.plans)),
+            "ack_ms": round(_average(self.ack_ms, self.acks)),
+        }
+
+    def window(self) -> dict[str, float]:
+        """Every total since the last window, and the baseline that follows it.
+
+        A line reports a window, so the numbers it names are read as a difference:
+        a stream that has been up for a day would otherwise report yesterday's work.
+
+        Returns:
+            Each total since the previous call.
+        """
+        totals = self._totals()
+        taken, self._taken = self._taken, totals
+        return {name: total - taken[name] for name, total in totals.items()}
 
 
 class CameraStream:
@@ -284,24 +344,11 @@ class CameraStream:
         #: means the picture it painted is no longer what the panel shows.
         self._draw_failures = 0
         self._started_at = monotonic()
-        self._completed = 0
-        self._unchanged = 0
-        self._failed_draws = 0
-        #: Frames dropped because the display was dark; the frame after it comes
-        #: back paints the rectangle whole.
-        self._idle = 0
         #: When a viewer last asked for a whole paint (``repaint_for_viewer``).
         self._viewer_repaint_at = 0.0
-        #: Frames refused because the picture moved while they were being planned;
-        #: they were not sent, and the next one is planned from the new baseline.
-        self._stale = 0
-        self.frames = 0
-        self.skipped = 0
-        #: What each step of a frame cost since the last summary line (``_report``).
+        #: What this stream counted - what each step of a frame cost since the last
+        #: summary line, and every frame it painted or lost (``counters``).
         self._stats = _Stats()
-        #: The counters as they were when the last summary was written, so a line
-        #: reports its window and not the stream's whole life.
-        self._reported = (0, 0, 0, 0)
         #: The snapshot fetched while the panel painted the last frame: the task,
         #: when it was asked for, and the picture epoch it was asked in (``repaint``
         #: bumps that, so a frame older than the damage it must show is dropped).
@@ -319,6 +366,11 @@ class CameraStream:
     def interval(self) -> float:
         """Seconds between two frames."""
         return 1.0 / self.fps
+
+    @property
+    def age(self) -> float:
+        """Seconds since this stream started, which its frame rate is averaged over."""
+        return monotonic() - self._started_at
 
     @property
     def signature(self) -> tuple[Any, ...]:
@@ -402,11 +454,12 @@ class CameraStream:
             )
         if _STREAMS.get(self.app.name) is self:
             del _STREAMS[self.app.name]
+        counters = self.counters()
         self.app.log(
-            f"camera stream from {self.entity_id} stopped: {self.frames} frame(s), "
-            f"{self._completed} completed, {self._unchanged} unchanged, "
-            f"{self.skipped} busy skips, {self._idle} dark-display skips, "
-            f"{self._stale} stale, {self._failed_draws} failed draws, "
+            f"camera stream from {self.entity_id} stopped: {counters['frames']} frame(s), "
+            f"{counters['completed']} completed, {counters['unchanged']} unchanged, "
+            f"{counters['busy']} busy skips, {counters['idle']} dark-display skips, "
+            f"{counters['stale']} stale, {counters['failed']} failed draws, "
             f"cell {self.planner.cell} px"
         )
 
@@ -466,14 +519,13 @@ class CameraStream:
                 # A frame that was already on its way belongs to the attempt this
                 # one refuses; the next frame paints a newer picture anyway.
                 self._drop_prefetch()
+                self._stats.note_lost(status)
                 if status == "busy":
-                    self.skipped += 1
                     # The slot frees the moment the pass ends, not an interval later.
                     await self._sleep_until(
                         min(started + interval, loop.time() + BUSY_RETRY_INTERVAL)
                     )
                 else:
-                    self._idle += 1
                     await self._sleep_until(started + interval)
                 continue
             try:
@@ -542,14 +594,10 @@ class CameraStream:
             verdict = await self._send(runs, full, planned, snapshot_ready, on_done)
             if verdict == "stop":
                 break
-            if verdict == "busy":
-                self.skipped += 1
-            elif verdict == "idle":
-                self._idle += 1
-            elif verdict == "stale":
-                self._stale += 1
-            elif verdict == "ok":
-                self.frames += 1
+            if verdict != "ok":
+                self._stats.note_lost(verdict)
+            else:
+                self._stats.frames += 1
                 self._stats.note_frame(len(runs))
                 if painted is not None and await self._painted(painted):
                     startup_frame = frame
@@ -573,7 +621,7 @@ class CameraStream:
         try:
             return await asyncio.wait_for(painted, timeout=STARTUP_ACK_TIMEOUT)
         except TimeoutError:
-            self._failed_draws += 1
+            self._stats.note_lost("failed")
             self.repaint()
             self.app.log(
                 f"camera stream from {self.entity_id}: no acknowledgement for a startup "
@@ -601,35 +649,43 @@ class CameraStream:
         seconds = now - stats.since
         if seconds < STREAM_SUMMARY_INTERVAL:
             return
-        acks = _drain(stats.acks)
-        skipped, idle, stale, failed = self._counters_since_report()
+        window = stats.window()
+        stats.since = now
         self.app.log(
-            f"camera stream {self.entity_id}: {len(acks) / seconds:.1f} fps, "
-            f"{_average(stats.fills, len(acks)):.0f} fills, "
-            f"snapshot {_average(stats.snapshot_ms, stats.snapshots):.0f} ms, "
-            f"plan {_average(stats.plan_ms, stats.plans):.0f} ms, "
-            f"ack {_average(sum(acks), len(acks)):.0f} ms, "
-            f"{skipped} busy, {idle} dark, {stale} stale, {failed} failed draws, "
+            f"camera stream {self.entity_id}: {window['acks'] / seconds:.1f} fps, "
+            f"{_average(window['fills'], window['acks']):.0f} fills, "
+            f"snapshot {_average(window['snapshot_ms'], window['snapshots']):.0f} ms, "
+            f"plan {_average(window['plan_ms'], window['plans']):.0f} ms, "
+            f"ack {_average(window['ack_ms'], window['acks']):.0f} ms, "
+            f"{window['busy']:.0f} busy, {window['idle']:.0f} dark, "
+            f"{window['stale']:.0f} stale, {window['failed']:.0f} failed draws, "
             f"cell {self.planner.cell} px"
         )
-        stats.since = now
-        stats.reset()
 
-    def _counters_since_report(self) -> tuple[int, int, int, int]:
-        """How far the running counters moved since the last line, and the baseline.
+    def averages(self) -> dict[str, float]:
+        """What one frame has cost this stream: fills, snapshot, plan and fence means.
 
-        The line reports a window, so the counters it names are read as a
-        difference: ``skipped`` and the rest are the stream's whole life, and a
-        stream that has been up for a day would otherwise report yesterday's skips.
+        The whole stream's mean, which is what the diagnostics report; the summary
+        line reports the same four over its last window.
         """
-        skipped, idle, stale, failed = self._reported
-        self._reported = (self.skipped, self._idle, self._stale, self._failed_draws)
-        return (
-            self.skipped - skipped,
-            self._idle - idle,
-            self._stale - stale,
-            self._failed_draws - failed,
-        )
+        return self._stats.averages()
+
+    def counters(self) -> dict[str, int]:
+        """How many frames this stream saw, and how many it lost, by why.
+
+        What the stop line and the device diagnostics report, so neither has to
+        know which of the stream's own fields happens to hold a counter.
+
+        Returns:
+            ``frames``, ``completed``, ``unchanged`` and one entry per
+            ``LOST_OUTCOMES``.
+        """
+        return {
+            "frames": self._stats.frames,
+            "completed": self._stats.completed,
+            "unchanged": self._stats.unchanged,
+            **self._stats.lost,
+        }
 
     def _note_calm(self, runs: list[str]) -> None:
         """Count a frame as calm: nothing to paint, or next to nothing.
@@ -815,7 +871,7 @@ class CameraStream:
         if self.app.device.device_info.get("display_state") == "off":
             # Not a verdict: the display came back by itself before, and nothing
             # would restart this stream if it stopped here. Painting into a dark
-            # panel is invisible work, so the frame waits (``_idle``).
+            # panel is invisible work, so the frame waits (``note_lost("idle")``).
             return "idle"
         update = self.app.controller.get("update")
         if update is not None and update.tft_install_active:
@@ -883,16 +939,17 @@ class CameraStream:
             # A page repaint may have landed during planning.
             return "stale"
         if not runs:
-            self._unchanged += 1
+            self._stats.unchanged += 1
             if planner is not None:
                 self.planner = planner
             self._refine_if_calm()
             return "ok"
 
         if planner is not None and planner.full_reason is not None:
-            # The one event a viewer cannot miss: a whole paint clears the area
-            # before it repaints it. Naming the reason is what tells "it redraws
-            # every so often" apart from "it repaints when something changed".
+            # The one event a viewer cannot miss: a whole paint sends every cell of
+            # the picture again, without a background pass in front of it. Naming
+            # the reason is what tells "it redraws every so often" apart from "it
+            # repaints when something changed".
             self.app.log(
                 f"camera stream from {self.entity_id}: whole paint "
                 f"({planner.full_reason}), {len(runs)} fills"
@@ -911,19 +968,19 @@ class CameraStream:
             if self._stopped.is_set() or self._current_page() is not self._page:
                 return
             if not ok:
-                self._failed_draws += 1
+                self._stats.note_lost("failed")
                 self.repaint()
                 return
             if planner is not None:
                 self.planner = planner
-            self._completed += 1
+            self._stats.completed += 1
             # Where the frame's time went, for the stream's summary line: the same
             # number as the first draw's own line, for every draw after it.
             self._stats.note_ack(monotonic() - submitted_at)
-            if self._completed == 1 and snapshot_ready is not None:
+            if self._stats.completed == 1 and snapshot_ready is not None:
                 # The first completed draw is the only one whose timing says
                 # anything about the stream: it is the one that put the picture
-                # up. ``_completed`` already counts it, so no second flag.
+                # up. The completed count already says so, hence no second flag.
                 self.app.log(
                     f"camera stream from {self.entity_id}: first draw complete, "
                     f"start to snapshot {(snapshot_ready - self._started_at) * 1000:.0f} ms, "
@@ -933,7 +990,14 @@ class CameraStream:
                 )
 
         self.app.controller["esphome"].draw_stream_frame(
-            runs, full=full, external=self._external, on_done=_complete
+            runs,
+            full=full,
+            # The rectangle a whole paint repaints: its first fill is a span of the
+            # picture, not a clear covering the area, so the replay's coverage has
+            # to be declared instead of read off that fill.
+            covers=self.rect if full else None,
+            external=self._external,
+            on_done=_complete,
         )
         return "ok"
 
@@ -1054,6 +1118,46 @@ def stream_for(app: NSPanelHAUI) -> CameraStream | None:
     registry.
     """
     return _STREAMS.get(app.name)
+
+
+def stream_snapshot(app: NSPanelHAUI) -> dict[str, Any] | None:
+    """What the stream on this panel is drawing, or ``None`` with none running.
+
+    The numbers its summary line logs, shaped for readers that are not the log:
+    the editor's Diagnostics card asks for them with the rest of a panel's status,
+    and a bug report carries the same data. Both look at a live stream they do not
+    own, so this is a copy of its totals - best effort, the way ``connection`` and
+    ``update`` are - and it never changes what it reads.
+
+    Args:
+        app: The panel's app.
+
+    Returns:
+        The camera it draws, the rectangle, the rate the page asked for against
+        the one it achieves, the cell size the display is at against the one the
+        page gave it, what a frame costs (``averages``) and every frame it counted
+        (``counters``).
+    """
+    stream = stream_for(app)
+    if stream is None:
+        return None
+    rect = stream.rect
+    age = stream.age
+    counters = stream.counters()
+    return {
+        "entity": stream.entity_id,
+        "rect": {"x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h},
+        # A page asks for a rate and a cell size; a busy scene is what makes the
+        # panel miss the first and coarsen the second.
+        "fps": stream.fps,
+        "rate": round(counters["frames"] / age, 2) if age > 0 else 0.0,
+        "age": round(age, 1),
+        "cell": stream.planner.cell,
+        "requested_cell": stream.cell,
+        "band": stream.planner.band,
+        **stream.averages(),
+        **counters,
+    }
 
 
 def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[str]:

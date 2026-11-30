@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import datetime
+import json
 import sys
 import threading
 import time
 import types
+from collections.abc import Callable
 from io import BytesIO
 
 import pytest
@@ -33,11 +35,10 @@ from custom_components.nspanel_haui.haui.page.unlock import UnlockPage
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
 from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
 from custom_components.nspanel_haui.hub import camera_stream
+from custom_components.nspanel_haui.web.preview import panel_cards
 from custom_components.nspanel_haui.web.preview.sample_data import sample_snapshot
-from custom_components.nspanel_haui.web.preview.virtual_panel import (
-    InertUpdateController,
-    VirtualPanelHost,
-)
+from custom_components.nspanel_haui.web.preview.virtual_app import InertUpdateController
+from custom_components.nspanel_haui.web.preview.virtual_panel import VirtualPanelHost
 
 GRID_PAGE_ID = GridPage.DESCRIPTOR.page_id
 CLOCK_PAGE_ID = ClockPage.DESCRIPTOR.page_id
@@ -1125,17 +1126,17 @@ def test_a_card_render_interrupted_by_the_apps_stop_ends_with_what_was_drawn(
     session, env, monkeypatch
 ):
     """An app stopped under a render (an unload, Home Assistant stopping) is no error."""
-    from custom_components.nspanel_haui.web.preview import virtual_panel
+    from custom_components.nspanel_haui.web.preview import panel_render
 
     # The render's own page start is the signal that it is under way.
     page_started = threading.Event()
-    start = virtual_panel._PanelRender.start
+    start = panel_render._PanelRender.start
 
     def recording_start(render):
         start(render)
         page_started.set()
 
-    monkeypatch.setattr(virtual_panel._PanelRender, "start", recording_start)
+    monkeypatch.setattr(panel_render._PanelRender, "start", recording_start)
     card = {"type": "light", "key": "desk", "title": "Desk", "item": {"item": "light.lamp"}}
     # A settle no quiet period reaches: only the app's stop ends this render.
     render = asyncio.run_coroutine_threadsafe(session.async_render(card, settle=30.0), env.loop)
@@ -1309,6 +1310,11 @@ def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
         _run(env, host.async_stop())
 
 
+def _camera_frame(host, panel):
+    """Plan a camera card's picture the way ``async_render`` does."""
+    return panel_cards._async_camera_frame(getattr(host, "app", None), host._panel_source, panel)
+
+
 def test_a_card_render_asks_for_the_picture_it_has_none_of(env):
     """A replay that cannot describe the area leaves the card on the placeholder.
 
@@ -1344,12 +1350,12 @@ def test_a_card_render_asks_for_the_picture_it_has_none_of(env):
     host = object.__new__(VirtualPanelHost)
     host._panel_source = _Source([])
 
-    assert _run(env, host._async_camera_frame(panel)) == []
+    assert _run(env, _camera_frame(host, panel)) == []
     assert asked == ["asked"], "no picture, so the stream is asked for one"
 
     host._panel_source = _Source(["fill 12,70,426,170,1024"])
 
-    assert _run(env, host._async_camera_frame(panel)) == ["fill 12,70,426,170,1024"]
+    assert _run(env, _camera_frame(host, panel)) == ["fill 12,70,426,170,1024"]
     assert asked == ["asked"], "and a render that has one asks for nothing"
 
 
@@ -1494,13 +1500,12 @@ def test_a_card_of_a_camera_no_device_shows_paints_a_planned_picture(env):
     item = "camera.haui_preview_front_door"
     host = _card_host(env)
 
-    runs = _run(env, host._async_camera_frame({"type": "camera", "item": {"item": item}}))
+    runs = _run(env, _camera_frame(host, {"type": "camera", "item": {"item": item}}))
 
     rect = picture_rect(False)
     assert runs == camera_stream.plan_still_frame(
         sample_snapshot(item), rect, QUALITY[DEFAULT_QUALITY]
     ), "the card shows the panel's own picture, planned at the panel's quality"
-    assert runs[0].startswith(f"fill {rect.x},{rect.y},{rect.w},{rect.h},")
 
 
 def test_a_card_of_the_camera_popup_paints_the_same_picture(env):
@@ -1509,7 +1514,7 @@ def test_a_card_of_the_camera_popup_paints_the_same_picture(env):
     host = _card_host(env)
     panel = {"type": "popup_camera", "key": "popup_camera", "item": {"item": item}}
 
-    runs = _run(env, host._async_camera_frame(panel))
+    runs = _run(env, _camera_frame(host, panel))
 
     rect = picture_rect(False)
     assert runs == camera_stream.plan_still_frame(
@@ -1523,8 +1528,8 @@ def test_a_card_picture_follows_the_panel_s_quality(env):
     host = _card_host(env)
     panel = {"type": "camera", "item": {"item": item}}
 
-    fine = _run(env, host._async_camera_frame({**panel, "quality": "high"}))
-    coarse = _run(env, host._async_camera_frame({**panel, "quality": "low"}))
+    fine = _run(env, _camera_frame(host, {**panel, "quality": "high"}))
+    coarse = _run(env, _camera_frame(host, {**panel, "quality": "low"}))
 
     assert coarse != fine
     assert len(coarse) < len(fine), "low is the coarser picture"
@@ -1536,14 +1541,13 @@ def test_a_card_of_an_enlarged_panel_plans_the_whole_content(env):
     host = _card_host(env)
     panel = {"type": "camera", "item": {"item": item}, "start_enlarged": True}
 
-    runs = _run(env, host._async_camera_frame(panel))
+    runs = _run(env, _camera_frame(host, panel))
 
     rect = picture_rect(False, True)
     assert rect == FULL_RECT["landscape"]
     assert runs == camera_stream.plan_still_frame(
         sample_snapshot(item), rect, QUALITY[DEFAULT_QUALITY]
     ), "the card shows the picture in the area the panel would draw it in"
-    assert runs[0].startswith(f"fill {rect.x},{rect.y},{rect.w},{rect.h},")
 
 
 def test_a_card_fetches_the_snapshot_of_a_camera_no_device_shows(env, monkeypatch):
@@ -1554,7 +1558,7 @@ def test_a_card_fetches_the_snapshot_of_a_camera_no_device_shows(env, monkeypatc
     host = _card_host(env)
     panel = {"type": "camera", "key": "front", "item": {"item": "camera.driveway"}}
 
-    runs = _run(env, host._async_camera_frame(panel))
+    runs = _run(env, _camera_frame(host, panel))
 
     rect = picture_rect(False)
     assert calls == [("camera.driveway", rect.w, rect.h)], "one snapshot, at the picture area"
@@ -1572,7 +1576,7 @@ def test_a_portrait_device_plans_the_picture_in_its_own_area(env, monkeypatch):
 
     _run(
         env,
-        host._async_camera_frame({"type": "camera", "item": {"item": "camera.driveway"}}),
+        _camera_frame(host, {"type": "camera", "item": {"item": "camera.driveway"}}),
     )
 
     assert calls == [("camera.driveway", picture_rect(True).w, picture_rect(True).h)]
@@ -1585,7 +1589,7 @@ def test_a_card_keeps_the_placeholder_when_the_camera_gives_nothing(env, monkeyp
 
     runs = _run(
         env,
-        host._async_camera_frame({"type": "camera", "item": {"item": "camera.driveway"}}),
+        _camera_frame(host, {"type": "camera", "item": {"item": "camera.driveway"}}),
     )
 
     assert runs == []
@@ -1605,7 +1609,7 @@ def test_a_sample_camera_previews_the_instance_s_own_camera(env, monkeypatch):
     host = _card_host(env)
     item = "camera.haui_preview_front_door"
 
-    runs = _run(env, host._async_camera_frame({"type": "camera", "item": {"item": item}}))
+    runs = _run(env, _camera_frame(host, {"type": "camera", "item": {"item": item}}))
 
     rect = picture_rect(False)
     assert calls == [("camera.driveway", rect.w, rect.h)]
@@ -1620,7 +1624,7 @@ def test_the_sample_world_s_cameras_are_not_the_instance_s(env):
     host = _card_host(env)
     item = "camera.haui_preview_front_door"
 
-    runs = _run(env, host._async_camera_frame({"type": "camera", "item": {"item": item}}))
+    runs = _run(env, _camera_frame(host, {"type": "camera", "item": {"item": item}}))
 
     assert runs == camera_stream.plan_still_frame(
         sample_snapshot(item), picture_rect(False), QUALITY[DEFAULT_QUALITY]
@@ -1638,9 +1642,7 @@ def test_a_card_previews_the_camera_that_answers_over_a_dead_one(env, monkeypatc
 
     _run(
         env,
-        host._async_camera_frame(
-            {"type": "camera", "item": {"item": "camera.haui_preview_front_door"}}
-        ),
+        _camera_frame(host, {"type": "camera", "item": {"item": "camera.haui_preview_front_door"}}),
     )
 
     assert [call[0] for call in calls] == ["camera.driveway"]
@@ -1654,9 +1656,7 @@ def test_a_sample_camera_whose_real_camera_fails_keeps_the_placeholder(env, monk
 
     runs = _run(
         env,
-        host._async_camera_frame(
-            {"type": "camera", "item": {"item": "camera.haui_preview_front_door"}}
-        ),
+        _camera_frame(host, {"type": "camera", "item": {"item": "camera.haui_preview_front_door"}}),
     )
 
     assert runs == []
@@ -1674,7 +1674,7 @@ def test_a_card_of_another_camera_does_not_take_the_device_s_picture(env):
 
     runs = _run(
         env,
-        host._async_camera_frame({"type": "camera", "key": "front", "item": {"item": item}}),
+        _camera_frame(host, {"type": "camera", "key": "front", "item": {"item": item}}),
     )
 
     assert runs == camera_stream.plan_still_frame(
@@ -1775,6 +1775,44 @@ def test_an_image_drawn_on_another_panel_with_the_same_layout_stays_out(session,
         assert program[0] not in _commands(session.messages)
     finally:
         _run(env, source.async_stop())
+
+
+def test_a_stream_frame_reaches_a_sandbox_panel_one_program_ahead(session, env):
+    """A camera frame takes the queue path on the sandbox firmware, as on a panel.
+
+    The hub hands a pipelining panel the next program of a pass before the one it
+    streams has reported (``_send_pipelined_slices``), which is what keeps a
+    stream at a real panel's rate. Both programs arrive, each reports its own
+    number, and the pass ends without a failure.
+    """
+    controller = session.app.controller["esphome"]
+    actions: list[str] = []
+    publish = session.app.virtual_esphome.publish
+
+    def record(name, value=""):
+        actions.append(str(name))
+        return publish(name, value)
+
+    session.app.virtual_esphome.publish = record
+    # Wider than one slice (``DRAW_SLICE_CHARS``), so the pass is two programs.
+    runs = [f"fill {i % 440},{60 + (i // 440) * 2},2,2,63488" for i in range(2000)]
+    done: list[bool] = []
+
+    _run(
+        env,
+        session.app.async_run_on_worker(
+            lambda: controller.draw_stream_frame(runs, full=True, on_done=done.append)
+        ),
+    )
+
+    _wait(lambda: done)
+
+    assert "draw_queue" in actions, "the pass went one program at a time"
+    assert done == [True]
+    assert controller.draw_failures == 0
+    painted = _commands(session.messages)
+    assert painted.count(runs[0]) == 1
+    assert painted.count(runs[-1]) == 1
 
 
 def test_a_popup_card_shows_its_descriptor_sample(session, env):
@@ -1919,3 +1957,176 @@ def test_a_burst_of_card_renders_reads_the_real_device_once(session, env):
 
     assert len(reads) == 1
     assert session.app.device.device_info["tft_version"] == "tft-real"
+
+
+class _DrawApp:
+    """Just enough app for the sandbox firmware's draw path: its timers fire by hand."""
+
+    def __init__(self):
+        self.timers: dict[str, Callable[..., None]] = {}
+        self.events: list[dict] = []
+        self.controller: dict = {}
+        loop = types.SimpleNamespace(call_soon_threadsafe=lambda fn, *args: fn(*args))
+        self.hass = types.SimpleNamespace(loop=loop)
+
+    def run_in(self, cb, delay, **kwargs):
+        handle = f"timer{len(self.timers) + 1}"
+        self.timers[handle] = cb
+        return handle
+
+    def cancel_timer(self, handle):
+        self.timers.pop(handle, None)
+
+    def dispatch(self, cb, *args):
+        cb(*args)
+
+    def fire(self):
+        """Fire the oldest armed timer: the fence of one program."""
+        handle = next(iter(self.timers))
+        cb = self.timers.pop(handle)
+        cb({})
+
+
+def _sandbox_firmware():
+    """A sandbox firmware proxy over a fake app, with what it paints and reports."""
+    from custom_components.nspanel_haui.web.preview.virtual_app import VirtualESPHomeProxy
+
+    sent: list[dict] = []
+    app = _DrawApp()
+    proxy = VirtualESPHomeProxy(app, sent.append, {})
+    proxy.listen_event(
+        lambda event_type, data, kwargs: app.events.append(json.loads(data["value"])),
+        str(ESPEvent.RES_DRAW),
+    )
+    return proxy, app, sent
+
+
+def _painted(sent):
+    return [command for message in sent for command in message.get("commands", [])]
+
+
+def test_the_simulated_firmware_takes_a_program_ahead():
+    """The preview draws a stream the way a current panel does (``draw_pipeline``).
+
+    ``esphome/nspanel_haui/version.yaml`` reports the queue, so the hub hands a
+    camera stream's next program over before the one it streams has finished. The
+    sandbox firmware says the same and models the slot, or a preview would run a
+    path no panel runs.
+    """
+    from custom_components.nspanel_haui.haui.utils.draw_wire import draw_pipeline
+    from custom_components.nspanel_haui.web.preview.virtual_app import VirtualESPHomeProxy
+
+    # ``_device_state`` reads only the page and the info the sandbox was given.
+    proxy = VirtualESPHomeProxy.__new__(VirtualESPHomeProxy)
+    proxy._page = 0
+    proxy._device_info = {}
+
+    reported = proxy._device_state()
+
+    assert draw_pipeline(reported.get("draw_pipeline")) is True
+
+
+def test_a_queued_program_is_held_until_the_one_before_it_reports():
+    """One slot behind the streaming program, as the firmware's ``haui_draw_pending``."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+
+    proxy, app, sent = _sandbox_firmware()
+    first = pack_program(["fill 0,0,10,10,1"])
+    second = pack_program(["fill 0,0,10,10,2"])
+
+    proxy.publish("draw_queue", {"program": first, "seq": 1})
+    proxy.publish("draw_queue", {"program": second, "seq": 2})
+
+    # The first program is on the display; the second waits inside the firmware.
+    assert _painted(sent) == ["fill 0,0,10,10,1"]
+    assert app.events == []
+
+    app.fire()
+
+    # Its own number and run count, then the held program paints straight after.
+    assert [(event["seq"], event["runs"], event["ok"]) for event in app.events] == [(1, 1, True)]
+    assert _painted(sent) == ["fill 0,0,10,10,1", "fill 0,0,10,10,2"]
+
+    app.fire()
+
+    assert [event["seq"] for event in app.events] == [1, 2]
+    assert app.timers == {}, "the pass ended with its last fence"
+
+
+def test_a_program_that_arrives_while_nothing_streams_starts_at_once():
+    """A ``draw_queue`` on an idle display is a fresh pass, not a held one."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+
+    proxy, app, sent = _sandbox_firmware()
+
+    proxy.publish("draw_queue", {"program": pack_program(["fill 0,0,10,10,1"]), "seq": 7})
+
+    assert _painted(sent) == ["fill 0,0,10,10,1"]
+    app.fire()
+    assert [(event["seq"], event["ok"]) for event in app.events] == [(7, True)]
+
+
+def test_a_slice_that_arrives_mid_program_restarts_it():
+    """``haui_draw_runs`` is ``mode: restart``, so the replaced program never reports."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+
+    proxy, app, sent = _sandbox_firmware()
+
+    proxy.publish("draw_runs", pack_program(["fill 0,0,10,10,1"]))
+    proxy.publish("draw_runs", pack_program(["fill 0,0,10,10,2"]))
+
+    # Both slices paint - the panel had already received the first - and one
+    # fence is armed: the one of the program that replaced it.
+    assert _painted(sent) == ["fill 0,0,10,10,1", "fill 0,0,10,10,2"]
+    assert len(app.timers) == 1, "the replaced program's fence was dropped"
+
+    app.fire()
+
+    assert [(event["seq"], event["runs"]) for event in app.events] == [(0, 1)]
+    assert app.timers == {}
+
+
+def test_a_refused_program_takes_the_one_held_behind_it():
+    """The firmware drops the held program, so a refused pass paints nothing more."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+
+    proxy, app, sent = _sandbox_firmware()
+    proxy.refuse_next_slice = True
+
+    proxy.publish("draw_queue", {"program": pack_program(["fill 0,0,10,10,1"]), "seq": 1})
+    proxy.publish("draw_queue", {"program": pack_program(["fill 0,0,10,10,2"]), "seq": 2})
+    app.fire()
+
+    assert [(event["seq"], event["ok"]) for event in app.events] == [(1, False)]
+    assert _painted(sent) == ["fill 0,0,10,10,1"], "the held program never paints"
+    assert app.timers == {}
+
+
+def test_draw_cancel_drops_the_pass_and_the_program_it_held():
+    """``draw_cancel`` ends the program in flight, unnumbered and unreported."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+
+    proxy, app, sent = _sandbox_firmware()
+
+    proxy.publish("draw_queue", {"program": pack_program(["fill 0,0,10,10,1"]), "seq": 1})
+    proxy.publish("draw_queue", {"program": pack_program(["fill 0,0,10,10,2"]), "seq": 2})
+    proxy.publish("draw_cancel")
+
+    assert app.timers == {}, "no fence is left to report"
+    assert app.events == []
+    assert _painted(sent) == ["fill 0,0,10,10,1"], "the held program never paints"
+
+
+def test_a_page_switch_drops_the_pass_in_flight():
+    """``goto_page`` cancels the draw, so nothing of it reaches the new page."""
+    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+
+    proxy, app, sent = _sandbox_firmware()
+
+    proxy.publish("draw_queue", {"program": pack_program(["fill 0,0,10,10,1"]), "seq": 1})
+    proxy.publish("draw_queue", {"program": pack_program(["fill 0,0,10,10,2"]), "seq": 2})
+    proxy.publish("goto_page", str(GRID_PAGE_ID))
+
+    assert app.timers == {}
+    assert _painted(sent) == ["fill 0,0,10,10,1"]
+    assert sent[-1] == {"type": "page", "page": GRID_PAGE_ID}

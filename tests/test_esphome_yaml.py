@@ -24,6 +24,13 @@ def _count(text: str, key: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _script(text: str, script_id: str) -> str:
+    """One script's own YAML: from its ``id:`` to the next script's."""
+    head = f"\n  - id: {script_id}\n"
+    assert head in text, f"no script {script_id}"
+    return text.split(head, 1)[1].split("\n  - id: ", 1)[0]
+
+
 def _component_default_ms(key: str) -> int | None:
     """The default the vendored component declares for ``key`` (e.g. max_queue_age)."""
     source = (ROOT.parent / "nextion_patch" / "nextion" / "display.py").read_text()
@@ -861,10 +868,15 @@ def test_a_draw_streams_unpaced_and_every_way_it_ends_restores_the_pacer():
     assert "id(haui_disp).set_command_spacing(${draw_spacing})" in image
     report = image.split("id: haui_draw_report", 1)[1]
     assert "set_command_spacing(${command_spacing_ms})" in report
+    # A page change gives up the pass through the same script the hub uses, so
+    # the pacer comes back and the program the panel holds behind the streaming
+    # one goes with it.
     goto = _read("scripts_display.yaml").split("id: goto_page", 1)[1].split("- id:", 1)[0]
-    assert "id(haui_draw_runs).stop();" in goto
-    assert "id(haui_draw_enqueue_batch).stop();" in goto
-    assert "set_command_spacing(${command_spacing_ms})" in goto
+    assert "script.execute: haui_draw_cancel" in goto
+    cancel = image.split("id: haui_draw_cancel", 1)[1].split("- id:", 1)[0]
+    assert "id(haui_draw_runs).stop();" in cancel
+    assert "id(haui_draw_enqueue_batch).stop();" in cancel
+    assert "set_command_spacing(${command_spacing_ms})" in cancel
 
 
 def test_a_run_is_counted_sent_only_when_the_queue_grew():
@@ -887,17 +899,19 @@ def test_a_finished_draw_is_forgotten_so_a_late_overflow_cannot_retry():
     published = report.index("publish_event_native")
     assert built < cleared < published
     assert "id(haui_draw_ok) = false;" in report
-    assert "id(haui_draw_awaiting) = false;" in report
+    # Only the program the panel still streams is forgotten here: one that started
+    # behind it owns those fields, and clearing them would truncate its runs.
+    assert "if (seq == id(haui_draw_seq)) {" in report
 
 
 def test_a_draw_retry_stays_one_shot():
     """The retry's guard must survive ``haui_draw_runs`` resetting its state."""
     scripts = _load_tagged(ROOT / "image.yaml")["script"]
     runs = next(script for script in scripts if script["id"] == "haui_draw_runs")
-    assert runs["parameters"] == {"program": "std::string", "retry": "bool"}
+    assert runs["parameters"] == {"program": "std::string", "seq": "int", "retry": "bool"}
     image = _read("image.yaml")
     assert "id(haui_draw_resent) = retry;" in image
-    assert "id(haui_draw_runs).execute(id(haui_draw_program), true);" in image
+    assert "id(haui_draw_runs).execute(id(haui_draw_program), id(haui_draw_seq), true);" in image
     actions = _load_tagged(ROOT / "api.yaml")["api"]["actions"]
     draw = next(action for action in actions if action["action"] == "draw_runs")
     parameters = [
@@ -950,3 +964,108 @@ def test_the_draw_fence_reads_the_same_variable_as_the_res_val_sensor():
     """The fence reply can only arrive after the program's last run was sent."""
     assert "component_name: system.resVal" in _read("image.yaml")
     assert "component_name: system.resVal" in _read("sensor.yaml")
+
+
+# ── the program queue a pipelining hub uses (``draw_pipeline``) ───────────────
+
+
+def test_the_firmware_reports_the_program_queue_it_keeps():
+    """The hub sends one program ahead only to a panel that says it holds one.
+
+    Both handshakes carry the capability - an older hub ignores the field, and a
+    hub that hears nothing keeps the one-program-at-a-time path
+    (``haui/utils/draw_wire.draw_pipeline``).
+    """
+    from custom_components.nspanel_haui.haui.utils.draw_wire import DRAW_PIPELINE
+
+    version = _read("version.yaml")
+    assert int(_substitution(version, "draw_pipeline")) == DRAW_PIPELINE
+    events = _read("scripts_event.yaml")
+    assert events.count('root["draw_pipeline"]') == 2
+    assert events.count("int draw_pipeline_val = ${draw_pipeline};") == 2
+
+
+def test_a_queued_program_is_held_and_started_by_the_fence_of_the_one_before_it():
+    """The panel never idles between two programs of one pass.
+
+    A program that arrives while one streams is held (depth 1), and it starts when
+    that one's fence is *queued* - not when the answer comes back: the display
+    keeps painting while the hub hears about the program that just ended.
+    """
+    scripts = _load_tagged(ROOT / "image.yaml")["script"]
+    ids = [script["id"] for script in scripts]
+    assert {"haui_draw_queue", "haui_draw_follow", "haui_draw_cancel"} <= set(ids)
+
+    image = _read("image.yaml")
+    queue = _script(image, "haui_draw_queue")
+    assert "id(haui_draw_pending) = program;" in queue, "a program is held, not dropped"
+    assert "id(haui_draw_pending_queued) = true;" in queue
+    assert "id(haui_draw_start_now) = true;" in queue, "an idle panel starts it at once"
+
+    # The fence and the handover are the tail of the enqueue chain: the one ends
+    # the program, the other starts the next.
+    chain = _script(image, "haui_draw_enqueue_batch")
+    fence = chain.index("system.resVal.val=%d")
+    follow = chain.index("script.execute: haui_draw_follow")
+    assert fence < follow, "the fence is queued first, so the answer names this program"
+
+
+def test_the_report_of_a_program_is_taken_when_its_fence_is_queued():
+    """A program behind this one resets the counters before the answer is parsed.
+
+    Two programs are outstanding on a pipelining panel, so the answer to a fence
+    cannot read the live counters: they belong to the program that is streaming
+    by then. The readback reports the numbers taken when its own read was queued.
+    """
+    image = _read("image.yaml")
+    fence = image.split("id: haui_draw_fence", 1)[1].split("- id:", 1)[0]
+    assert "id(haui_draw_report).execute(id(haui_fence_ok), id(haui_fence_elapsed_ms)," in fence
+    assert "id(haui_draw_sent)" not in fence, "the answer must not read the live counters"
+
+    chain = _script(image, "haui_draw_enqueue_batch")
+    assert chain.index("id(haui_fence_ok) =") < chain.index("system.resVal.val=%d")
+    assert "id(haui_fence_seq) = id(haui_draw_seq);" in chain
+
+
+def test_every_way_a_program_ends_names_it_in_its_report():
+    """The hub matches reports to programs by number, so both carry one."""
+    image = _read("image.yaml")
+    assert 'root["seq"] = seq;' in image
+    runs = _script(image, "haui_draw_runs")
+    # The number arrives as a parameter, so no global carries it across a start.
+    assert "seq: int" in runs, "a program is started under the number it was sent"
+    assert "if (!retry) id(haui_draw_seq) = seq;" in runs, (
+        "a re-send keeps the number of the program it re-sends"
+    )
+    assert "haui_draw_next_seq" not in image, "the number travels as a parameter"
+
+
+def test_a_failed_program_drops_the_one_held_behind_it():
+    """The hub repaints whole after a refusal; the held program must not paint."""
+    report = _read("image.yaml").split("id: haui_draw_report", 1)[1].split("- id:", 1)[0]
+    assert "if (!ok) {" in report
+    assert 'id(haui_draw_pending) = "";' in report
+    assert "id(haui_draw_pending_queued) = false;" in report
+
+
+def test_a_program_sent_while_one_is_finishing_is_still_started():
+    """The report is a start point too, not only the fence of the program before.
+
+    A program can arrive after the streaming one already queued its fence and its
+    handover found nothing to start: without this step it would sit in the slot
+    until the hub gave up on it, and the pass would fail for nothing.
+    """
+    report = _script(_read("image.yaml"), "haui_draw_report")
+
+    assert "id(haui_draw_pending_queued) && !id(haui_draw_ok)" in report
+    assert "script.execute: haui_draw_follow" in report
+
+
+def test_the_queue_actions_are_declared_for_the_hub():
+    """``draw_queue`` numbers a program; ``draw_cancel`` drops what is held."""
+    api = _load_tagged(ROOT / "api.yaml")
+    actions = {action["action"]: action for action in api["api"]["actions"]}
+
+    assert actions["draw_queue"]["variables"] == {"program": "string", "seq": "int"}
+    assert "variables" not in actions["draw_cancel"]
+    assert "script.execute: haui_draw_cancel" in _read("api.yaml")

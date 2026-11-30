@@ -201,6 +201,7 @@ class ESPHomeProxy:
         "hub_connection_initialized",
         "hub_connection_closed",
         "req_device_state",
+        ESPAction.DRAW_CANCEL,
     }
 
     def _get_runtime_entry_data(self) -> Any | None:

@@ -72,6 +72,8 @@ class ESPAction(StrEnum):
     PLAY_SOUND = "play_sound"
     RESET_LAST_INTERACTION = "reset_last_interaction"
     DRAW_RUNS = "draw_runs"
+    DRAW_QUEUE = "draw_queue"
+    DRAW_CANCEL = "draw_cancel"
 
 
 class SysPanelKey(StrEnum):

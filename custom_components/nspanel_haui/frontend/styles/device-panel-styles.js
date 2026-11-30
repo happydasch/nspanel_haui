@@ -198,6 +198,8 @@ export const devicePanelStyles = css`  /* The Panels view's side stack: the sele
   .haui-device-details .haui-diag-tiles .is-good { color: var(--haui-good-text); }
   .haui-device-diagnostics .is-danger { color: var(--haui-bad-text); }
   .haui-diag-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+  /* The camera stream's tile reads across both columns: its numbers are a breakdown, not a pair. */
+  .haui-diag-tiles > .haui-diag-tile-wide { grid-column: 1 / -1; min-width: 0; }
   .haui-diag-tile { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 8px 12px; border: 0; border-radius: var(--haui-radius-control); color: var(--primary-text-color); background: var(--haui-surface-soft); font: inherit; text-align: start; }
   button.haui-diag-tile { cursor: pointer; }
   .haui-diag-tile-label { color: var(--secondary-text-color); font-size: var(--haui-text-caption); }

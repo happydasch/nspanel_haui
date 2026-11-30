@@ -131,7 +131,10 @@ def test_the_first_frame_paints_the_rectangle_and_an_identical_one_sends_nothing
 
     assert planner.full_paints == 1
     assert first, "the first frame has to paint something"
-    assert first[0] == f"fill {RECT.x},{RECT.y},{RECT.w},{RECT.h},{first[0].split(',')[4]}"
+    assert not first[0].startswith(f"fill {RECT.x},{RECT.y},{RECT.w},{RECT.h},"), (
+        "the picture is not painted over a background clear first"
+    )
+    assert _coverage(first, RECT).getextrema() == (1, 1), "every pixel of it is painted"
     assert planner.plan(_scene()) == []
 
 
@@ -204,7 +207,7 @@ def test_a_frame_over_the_budget_is_replanned_coarser_before_it_is_sent():
 
     assert planner.cell > 4, "a frame over the budget has to be replanned coarser"
     assert len(runs) <= 300 or planner.cell == MAX_CELL_PX
-    assert runs[0].startswith(f"fill {RECT.x},{RECT.y},{RECT.w},{RECT.h},"), (
+    assert _coverage(runs, RECT).getextrema() == (1, 1), (
         "the replanned frame is still one full paint, not a fine one plus a repaint"
     )
     assert planner.full_paints == 1
@@ -251,9 +254,10 @@ def test_a_full_repaint_comes_round_on_its_own_so_band_error_cannot_accumulate()
 def test_a_repaint_paints_the_whole_rectangle_again():
     """A picture the panel may no longer show is not left to the deltas.
 
-    The clear is what only a full paint sends, and a stream never sends one by
-    itself: without this, anything that painted over the rectangle - a page's own
-    widgets, a pass the panel dropped - left the deltas composing on top of it.
+    Every cell painted again is what only a full paint sends, and a stream never
+    sends one by itself: without this, anything that painted over the rectangle - a
+    page's own widgets, a pass the panel dropped - left the deltas composing on top
+    of it.
     """
     planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
     first = planner.plan(_scene())
@@ -262,8 +266,7 @@ def test_a_repaint_paints_the_whole_rectangle_again():
     planner.repaint()
     again = planner.plan(_scene())
 
-    assert again[0] == first[0], "the same clear covers the same rectangle"
-    assert again[0].startswith(f"fill {RECT.x},{RECT.y},{RECT.w},{RECT.h},")
+    assert again == first, "the same picture, sent again"
     assert planner.full_paints == 2
     assert planner.plan(_scene()) == [], "and the picture is current again"
 
@@ -306,8 +309,7 @@ def test_progressive_start_covers_the_panel_and_keeps_the_requested_detail(rect)
     normal = DeltaPlanner(rect, **settings)
 
     first = planner.plan(image)
-    backdrop = f"fill {rect.x},{rect.y},{rect.w},{rect.h},"
-    assert first[0].startswith(backdrop)
+    assert _coverage(first, rect).getextrema() == (1, 1), "the coarse layer covers the panel"
     short_passes = [first]
     while planner.starting_up:
         short_passes.append(planner.plan(image))
@@ -317,8 +319,7 @@ def test_progressive_start_covers_the_panel_and_keeps_the_requested_detail(rect)
     assert counts == sorted(set(counts)), "each layer adds detail"
     assert counts[0] < counts[-1] / 10
     for runs in short_passes[1:]:
-        assert not runs[0].startswith(backdrop), "refine over the existing image"
-        assert _coverage(runs, rect).getextrema() == (1, 1)
+        assert _coverage(runs, rect).getextrema() == (1, 1), "refine over the existing image"
 
     def painted(runs):
         pixels = Image.new("I", (rect.w, rect.h))
@@ -337,7 +338,8 @@ def test_a_full_paint_leaves_no_pixel_of_the_rectangle_unpainted():
 
     A frame that showed only the cells it thought had changed would leave the
     page's own background showing through wherever it did not paint, so a full
-    paint has to cover every pixel: the clear first, the blocks over it.
+    paint has to cover every pixel. It does so with the picture's own blocks: there
+    is no clear in front of them to fall back on.
     """
     planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
 
@@ -559,7 +561,7 @@ def test_a_whole_paint_merges_neighbours_within_the_paint_tolerance():
     whole = _full_spans(grid)
 
     assert len(whole) < len(exact), "merging within the tolerance has to save fills"
-    for span in whole[1:]:  # the first span is the clear, and paints the whole rectangle
+    for span in whole:
         for row in range(span.y, span.y + span.h):
             for col in range(span.x, span.x + span.w):
                 assert _within(grid[row][col], span.rgb565, PAINT_TOLERANCE), (
@@ -782,8 +784,8 @@ def test_the_smoothing_keeps_a_subject_one_cell_across():
 def test_a_whole_paint_says_why_it_is_one():
     """A redraw stops being a mystery: the program names its own reason.
 
-    A whole paint is the only thing a stream cannot make invisible - it clears the
-    rectangle before repainting it - so every path that decides on one has to be
+    A whole paint is the only thing a stream cannot make invisible - it sends the
+    whole picture again, cell by cell - so every path that decides on one has to be
     distinguishable in the log, and a delta has to say nothing at all.
     """
     from custom_components.nspanel_haui.haui.utils.image_stream import (
@@ -814,11 +816,11 @@ def test_a_whole_paint_says_why_it_is_one():
 
 
 def test_a_stream_never_paints_its_rectangle_whole_on_a_timer():
-    """A camera page must never flash its area: no stream sets ``refresh_every``.
+    """A camera page must never redraw on a schedule: no stream sets ``refresh_every``.
 
-    A whole paint clears the rectangle first, which reads as the picture being
-    redrawn. The dead band is what keeps a drifting scene true, cell by cell, and a
-    stream that really lost its picture asks for a repaint
+    A whole paint sends every cell of the picture again, which is a pass of slices
+    a viewer sees as a redraw. The dead band is what keeps a drifting scene true,
+    cell by cell, and a stream that really lost its picture asks for a repaint
     (``DeltaPlanner.repaint``).
     """
     from custom_components.nspanel_haui.haui.utils.image_stream import REFRESH_EVERY
@@ -926,7 +928,7 @@ def test_a_refine_draws_the_picture_whole_at_the_cell_it_names():
 
     assert planner.cell == 2
     assert planner.full_reason == WHOLE_REFINE
-    assert runs[0].startswith(f"fill {plane.x},{plane.y},{plane.w},{plane.h},"), (
+    assert _coverage(runs, plane).getextrema() == (1, 1), (
         "the paint covers the area, so the coarser picture leaves no cell behind"
     )
 

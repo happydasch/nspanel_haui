@@ -311,7 +311,7 @@
         },
         "quality": {
           "name": "Picture quality",
-          "description": "High, Mid or Low - how sharp the picture is and how often it tries for a new frame. High is a 2 px picture at about one frame a second, Mid 3 px at two, Low 6 px at four. A panel that cannot keep up draws it coarser by itself; it never gets sharper than this."
+          "description": "High, Mid or Low - how sharp the picture is and how often it tries for a new frame. High is a 2 px picture at about one frame a second, Mid 3 px at three, Low 6 px at six. A panel that cannot keep up draws it coarser by itself, and a calm scene asks the detail back; it never gets sharper than this."
         }
       }
     },

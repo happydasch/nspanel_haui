@@ -31,7 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from .color import rgb565_to_rgb, rgb_to_rgb565
 from .image_program import Rect, close_colours, cover_image, cover_rectangles, fill_run, fit_image
@@ -49,9 +49,18 @@ LOW_BAND: Final = 32
 #: fill in a whole paint. Must stay inside ``DEAD_BAND``: the model records the
 #: span's colour, so a wider merge would be repainted by the next update.
 PAINT_TOLERANCE: Final = 12
-#: Cell sizes a stream may use, in display pixels.
-MIN_CELL_PX: Final = 2
+#: Cell sizes a stream may use, in display pixels. One pixel is the display's own
+#: resolution, which the finest quality draws at.
+MIN_CELL_PX: Final = 1
 MAX_CELL_PX: Final = 24
+#: Cell size from which a frame is gridded as it is. Finer than this the frame is
+#: median-filtered first: a one-pixel cell has no BOX average of its own, so a
+#: snapshot's grain would reach the display pixel by pixel - 35 874 runs for a
+#: 320x240 photograph against 2 944 once the grain is gone, and a fresh scatter of
+#: cells past the dead band on every frame after that. A 3x3 median is the noise
+#: reduction a camera does before it shows a picture: it takes the grain and keeps
+#: the edge.
+GRAIN_FILTER_CELL: Final = 2
 #: The cell a stream starts at unless a quality pins one.
 DEFAULT_CELL_PX: Final = 4
 #: Runs one update may cost; a frame over it is replanned coarser or painted whole.
@@ -65,8 +74,9 @@ MAX_FIRST_FRAME_RUNS: Final = 12000
 #: a full page, and the loop drops a frame the panel cannot draw.
 MIN_FPS: Final = 0.1
 MAX_FPS: Final = 10.0
-#: Frames between whole repaints, 0 for none. A whole paint clears the rectangle,
-#: which is visible; the dead band already repaints drift cell by cell.
+#: Frames between whole repaints, 0 for none. A whole paint sends every cell of the
+#: rectangle again, which is a redraw a viewer can see (and a pass of slices); the
+#: dead band already repaints drift cell by cell.
 REFRESH_EVERY: Final = 0
 #: Why a program paints its rectangle whole (``DeltaPlanner.full_reason``).
 WHOLE_FIRST_FRAME: Final = "the first frame"
@@ -100,11 +110,12 @@ class PictureQuality:
     band: int = DEAD_BAND
 
 
-#: The three quality presets; work limits, not throughput guarantees. High keeps
-#: the band the display was tuned at; the coarser presets widen it with their cell.
+#: The three quality presets; work limits, not throughput guarantees. High draws
+#: at the display's own resolution, so a still scene is the crispest the panel
+#: gets; the coarser presets trade that for frames and widen the band with it.
 QUALITY: dict[str, PictureQuality] = {
     "high": PictureQuality(
-        cell=2, fps=1.0, max_runs=MAX_FRAME_RUNS, first_runs=MAX_FIRST_FRAME_RUNS
+        cell=1, fps=1.0, max_runs=MAX_FRAME_RUNS, first_runs=MAX_FIRST_FRAME_RUNS
     ),
     "mid": PictureQuality(
         cell=3,
@@ -306,6 +317,7 @@ class DeltaPlanner:
             canvas = cover_image(image, self.rect, resample=Image.Resampling.BOX)
         else:
             canvas, _colour = fit_image(image, self.rect)
+        canvas = _calm_frame(canvas, self.cell)
         if (startup := self._plan_startup(canvas)) is not None:
             return startup
 
@@ -427,6 +439,28 @@ class DeltaPlanner:
 def _shape(grid: list[list[int]]) -> tuple[int, int]:
     """The grid's ``(columns, rows)``, which is all a resolution change changes."""
     return (len(grid[0]), len(grid)) if grid and grid[0] else (0, 0)
+
+
+def _calm_frame(canvas: Image.Image, cell: int) -> Image.Image:
+    """The frame as the display will show it, with a one-pixel grid's grain off.
+
+    The cell decides this, not the caller: a cell of two pixels averages four of
+    the frame's pixels and a coarser one averages more, which is where a snapshot's
+    grain goes. At one pixel nothing averages, so the grain would be planned cell
+    by cell - the picture costs the budget of its own noise and the panel is then
+    repainted for noise no eye asked for. A 3x3 median takes that grain off and
+    keeps an edge, because an edge is most of the neighbours, not half of them.
+
+    Args:
+        canvas: The frame, already fitted to the rectangle.
+        cell: The cell it will be gridded at, in display pixels.
+
+    Returns:
+        The canvas to grid, unchanged from ``GRAIN_FILTER_CELL`` up.
+    """
+    if cell >= GRAIN_FILTER_CELL:
+        return canvas
+    return canvas.filter(ImageFilter.MedianFilter(3))
 
 
 def _grid(canvas: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
@@ -576,30 +610,16 @@ def _merged(
 
 
 def _full_spans(grid: list[list[int]], tolerance: int = PAINT_TOLERANCE) -> list[_Span]:
-    """Clear to the dominant colour, then paint the cells that differ.
+    """Merge every cell of the rectangle into runs, painting nothing first.
 
-    The clear covers the cells the most common colour is already right for; the
-    rest are merged within ``tolerance``.
+    A whole paint sends the picture itself. It deliberately has no clearing
+    ``fill`` in front of it: one rectangle of the picture's most common colour
+    would flash the whole area before the picture arrives, which is what a redraw
+    of a live picture must not do. The spans - merged within ``tolerance`` - cover
+    the rectangle between them, so every pixel is still painted, just never with a
+    background underneath.
     """
-    clearing = _canvas_colour(grid)
-    return [
-        _Span(0, 0, len(grid[0]), len(grid), clearing),
-        *(span for span in _merged(grid, tolerance=tolerance) if span.rgb565 != clearing),
-    ]
-
-
-def _canvas_colour(grid: list[list[int]]) -> int:
-    """The colour a whole paint clears the rectangle to: the most common cell.
-
-    Counted on cells, because the clear exists to cover the cells that would
-    otherwise be painted one by one. Ties go to the highest value, so the answer
-    never depends on the order the cells were counted in.
-    """
-    tally: dict[int, int] = {}
-    for cells in grid:
-        for colour in cells:
-            tally[colour] = tally.get(colour, 0) + 1
-    return max(tally.items(), key=lambda item: (item[1], item[0]))[0]
+    return _merged(grid, tolerance=tolerance)
 
 
 def _painted_after(

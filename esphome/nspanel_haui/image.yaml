@@ -116,7 +116,57 @@ globals:
     restore_value: false
     initial_value: '0'
   # The fence readback is queued and its reply not seen yet
-  - id: haui_draw_awaiting
+  - id: haui_fences_waiting
+    type: int
+    restore_value: false
+    initial_value: '0'
+  # The report a queued fence will send, taken when the fence was queued: a
+  # program that starts behind this one resets the counters above before the
+  # answer is parsed, so the answer must not read them.
+  - id: haui_fence_ok
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: haui_fence_runs
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: haui_fence_seq
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: haui_fence_elapsed_ms
+    type: int
+    restore_value: false
+    initial_value: '0'
+  # The program's own number, echoed in its report (``draw_queue``); 0 for a
+  # slice a hub sent without one. It is passed to ``haui_draw_runs`` as a
+  # parameter, so nothing has to carry it in a global of its own.
+  - id: haui_draw_seq
+    type: int
+    restore_value: false
+    initial_value: '0'
+  # The program held behind the one streaming, and the number it reports under.
+  # Depth 1: the hub sends one ahead, and a third would only wait behind the
+  # display - replacing this one is what a newer program means.
+  - id: haui_draw_pending
+    type: std::string
+    restore_value: false
+  - id: haui_draw_pending_seq
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: haui_draw_pending_queued
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  # What one script passes to the next step of its own `if`: a program is to
+  # start now (``haui_draw_queue``) or one was held to follow (``haui_draw_follow``).
+  - id: haui_draw_start_now
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: haui_draw_following
     type: bool
     restore_value: false
     initial_value: 'false'
@@ -144,6 +194,8 @@ sensor:
   # Fence: the reply to this read can only arrive after the program's last run
   # was sent, which is the only "everything before this is out" signal the
   # transport offers. It reads the same variable as ``res_val`` (sensor.yaml).
+  # The report it sends was taken when the read was queued (below), so a program
+  # that starts behind this one cannot change what this one reports.
   - platform: nextion
     nextion_id: haui_disp
     name: Draw fence
@@ -154,11 +206,10 @@ sensor:
     internal: true
     on_value:
       - lambda: |-
-          if (!id(haui_draw_awaiting) || int(x) != ${draw_fence_marker}) return;
-          id(haui_draw_awaiting) = false;
-          id(haui_draw_report).execute(
-              id(haui_draw_sent) == id(haui_draw_run_count) && id(haui_draw_rejected) == 0,
-              int(millis() - id(haui_draw_started_ms)));
+          if (id(haui_fences_waiting) == 0 || int(x) != ${draw_fence_marker}) return;
+          id(haui_fences_waiting)--;
+          id(haui_draw_report).execute(id(haui_fence_ok), id(haui_fence_elapsed_ms),
+                                       id(haui_fence_runs), id(haui_fence_seq));
 
 script:
   # Accept a program and stream it. ``mode: restart`` cancels a program still in
@@ -170,6 +221,7 @@ script:
     mode: restart
     parameters:
       program: std::string
+      seq: int
       retry: bool
     then:
       # Validate and stage the program; a refusal leaves haui_draw_ok false and
@@ -179,12 +231,14 @@ script:
           id(haui_draw_run_count) = 0;
           id(haui_draw_sent) = 0;
           id(haui_draw_rejected) = 0;
-          id(haui_draw_awaiting) = false;
           id(haui_draw_resent) = retry;
           id(haui_draw_ok) = false;
           id(haui_draw_queue_mark) = 0;
           id(haui_draw_stall_polls) = 0;
           id(haui_draw_program) = "";
+          // A new program carries the number it was started under; a re-send is
+          // the same program and keeps it, so its report still names it.
+          if (!retry) id(haui_draw_seq) = seq;
           if (program.empty()) {
             ESP_LOGW("haui", "draw_runs: empty program");
             return;
@@ -246,7 +300,7 @@ script:
           condition:
             lambda: return !id(haui_draw_ok);
           then:
-            - lambda: id(haui_draw_report).execute(false, 0);
+            - lambda: id(haui_draw_report).execute(false, 0, 0, id(haui_draw_seq));
 
   # Keep at most ``draw_window`` runs in flight and, while runs remain, look
   # again after ``draw_queue_poll``. A run only goes out when an acknowledgement
@@ -356,14 +410,35 @@ script:
                 then:
                   - lambda: |-
                       id(haui_draw_report).execute(
-                          false, int(millis() - id(haui_draw_started_ms)));
+                          false, int(millis() - id(haui_draw_started_ms)),
+                          id(haui_draw_sent), id(haui_draw_seq));
                 else:
-                  # The fence readback can only answer after every run above was sent.
+                  # The fence readback can only answer after every run above was
+                  # sent, so the report is taken here, when the read is queued: a
+                  # program held behind this one resets the counters above as it
+                  # starts, and this program must still report its own.
                   - lambda: |-
-                      id(haui_draw_awaiting) = true;
+                      id(haui_fence_ok) = id(haui_draw_sent) == id(haui_draw_run_count) &&
+                                          id(haui_draw_rejected) == 0;
+                      id(haui_fence_runs) = id(haui_draw_sent);
+                      id(haui_fence_seq) = id(haui_draw_seq);
+                      id(haui_fence_elapsed_ms) = int(millis() - id(haui_draw_started_ms));
+                      if (id(haui_fences_waiting) > 0) {
+                        // The answer to an older fence never came, so that
+                        // program's report is lost. The hub reads a gap in its
+                        // own numbers as a damaged picture and paints it whole,
+                        // which is the right answer to a lost answer either way.
+                        ESP_LOGW("haui", "draw_runs: a fence answer is missing");
+                      }
+                      id(haui_fences_waiting) = 1;
                       id(haui_disp).send_command_printf("system.resVal.val=%d", ${draw_fence_marker});
                       id(haui_draw_fence).update();
-                      ESP_LOGD("haui", "draw_runs: %d runs queued", id(haui_draw_run_count));
+                      ESP_LOGD("haui", "draw_runs: %d runs queued, program %d",
+                               id(haui_draw_run_count), id(haui_draw_seq));
+                  # A program held behind this one starts on the fence that was
+                  # just queued, not on its answer: the panel keeps painting
+                  # while the hub hears about this one.
+                  - script.execute: haui_draw_follow
 
   # Re-send the current program once after a buffer overflow: a 0x24 loses the
   # instructions in flight, which would leave half an image on the screen.
@@ -374,32 +449,131 @@ script:
           id(haui_draw_resent) = true;
           ESP_LOGW("haui", "draw_runs: re-sending %d runs after a buffer overflow",
                    id(haui_draw_run_count));
-          id(haui_draw_runs).execute(id(haui_draw_program), true);
+          id(haui_draw_runs).execute(id(haui_draw_program), id(haui_draw_seq), true);
 
-  # Report a finished or refused draw; the hub logs ok and elapsed_ms. Every way
-  # a program ends comes through here, which is why the pacer is restored here
-  # rather than at the end of the stream: a refusal, a stall and a lost display
-  # all leave through this script, and a pacer left off would send page renders
-  # as fast as the UART takes them.
+  # Report a finished or refused draw; the hub logs ok, elapsed_ms and which
+  # program it was. Every way a program ends comes through here, which is why the
+  # pacer is restored here rather than at the end of the stream: a refusal, a
+  # stall and a lost display all leave through this script, and a pacer left off
+  # would send page renders as fast as the UART takes them.
   - id: haui_draw_report
     parameters:
       ok: bool
       elapsed_ms: int
+      runs: int
+      seq: int
     then:
       - lambda: id(haui_disp).set_command_spacing(${command_spacing_ms});
       - lambda: |-
-          const json::json_build_t payload = [ok, elapsed_ms](JsonObject root) {
-            root["runs"] = id(haui_draw_sent);
+          const json::json_build_t payload = [ok, elapsed_ms, runs, seq](JsonObject root) {
+            root["runs"] = runs;
             root["ok"] = ok;
             root["elapsed_ms"] = elapsed_ms;
+            root["seq"] = seq;
           };
-          ESP_LOGD("haui", "draw_runs: %d runs, %d rejected, ok=%d, %d ms", id(haui_draw_sent),
-                   id(haui_draw_rejected), ok ? 1 : 0, elapsed_ms);
+          ESP_LOGD("haui", "draw_runs: %d runs, %d rejected, ok=%d, %d ms, program %d", runs,
+                   id(haui_draw_rejected), ok ? 1 : 0, elapsed_ms, seq);
           std::string body = json::build_json(payload);
           // The program is over: forget it after the payload is built, so a
           // buffer overflow later cannot re-send a band of a finished image and
-          // the staged slice's copy is freed. A retry sets the flag again.
-          id(haui_draw_program) = "";
-          id(haui_draw_ok) = false;
-          id(haui_draw_awaiting) = false;
+          // the staged slice's copy is freed. Only when it is still the program
+          // the panel streams - one that started behind it (``haui_draw_follow``)
+          // owns these fields by the time this answer is parsed, and clearing
+          // them would truncate its runs. A retry sets the flag again.
+          if (seq == id(haui_draw_seq)) {
+            id(haui_draw_program) = "";
+            id(haui_draw_ok) = false;
+          }
+          // A program the display did not take cancels the one held behind it:
+          // painting it would put part of a picture the hub has given up on onto
+          // the display, and the hub repaints whole from here anyway.
+          if (!ok) {
+            id(haui_draw_pending) = "";
+            id(haui_draw_pending_queued) = false;
+          }
           id(publish_event_native).execute("esphome.res_draw", body);
+      # A program the hub handed over while this one was already finishing has no
+      # fence left to start it on: this report is that moment.
+      - if:
+          condition:
+            lambda: return id(haui_draw_pending_queued) && !id(haui_draw_ok);
+          then:
+            - script.execute: haui_draw_follow
+
+  # Take a program while one streams, and start it the moment that one's fence is
+  # queued (``draw_pipeline``). A hub that never calls this keeps the
+  # one-program-at-a-time path above, which is unchanged.
+  - id: haui_draw_queue
+    mode: restart
+    parameters:
+      program: std::string
+      seq: int
+    then:
+      - lambda: |-
+          id(haui_draw_start_now) = false;
+          if (id(haui_draw_ok)) {
+            if (id(haui_draw_pending_queued)) {
+              // Depth 1 replaces: the newer program is the picture the hub wants,
+              // and the one it replaces was never painted.
+              ESP_LOGD("haui", "haui_draw_queue: replacing the held program %d with %d",
+                       id(haui_draw_pending_seq), seq);
+            }
+            id(haui_draw_pending) = program;
+            id(haui_draw_pending_seq) = seq;
+            id(haui_draw_pending_queued) = true;
+            return;
+          }
+          id(haui_draw_start_now) = true;
+      - if:
+          condition:
+            lambda: return id(haui_draw_start_now);
+          then:
+            - script.execute:
+                id: haui_draw_runs
+                program: !lambda 'return program;'
+                seq: !lambda 'return seq;'
+                retry: !lambda 'return false;'
+            - lambda: id(haui_draw_start_now) = false;
+
+  # Start the program held behind the one that just queued its fence. The fence of
+  # the program that ended is already queued ahead of these runs - the display
+  # answers it before it paints any of them - and the slot is freed once the
+  # program is staged, so the hub's next program finds it empty.
+  - id: haui_draw_follow
+    mode: restart
+    then:
+      - lambda: |-
+          id(haui_draw_following) = id(haui_draw_pending_queued);
+          if (!id(haui_draw_following)) return;
+          id(haui_draw_pending_queued) = false;
+      - if:
+          condition:
+            lambda: return id(haui_draw_following);
+          then:
+            - script.execute:
+                id: haui_draw_runs
+                program: !lambda 'return id(haui_draw_pending);'
+                seq: !lambda 'return id(haui_draw_pending_seq);'
+                retry: !lambda 'return false;'
+            - lambda: |-
+                id(haui_draw_pending) = "";
+                id(haui_draw_following) = false;
+
+  # Drop the program in flight and the one held behind it. Every way the hub gives
+  # up on a pass comes here - a page change, a rectangle that is gone, a program
+  # the display refused - because a program nobody owns any more must not start
+  # on the next fence. The pacer is off for the whole time a program streams, so
+  # it is restored here as ``haui_draw_report`` would.
+  - id: haui_draw_cancel
+    mode: restart
+    then:
+      - lambda: |-
+          id(haui_draw_runs).stop();
+          id(haui_draw_enqueue_batch).stop();
+          id(haui_draw_program) = "";
+          id(haui_draw_pending) = "";
+          id(haui_draw_pending_queued) = false;
+          id(haui_draw_ok) = false;
+          id(haui_fences_waiting) = 0;
+          id(haui_disp).set_command_spacing(${command_spacing_ms});
+          ESP_LOGW("haui", "draw_runs: the pass is dropped, its programs with it");

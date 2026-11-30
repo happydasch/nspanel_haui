@@ -1141,13 +1141,20 @@ class HAUINavigationController(HAUIBase):
         ok = bool(payload.get("ok", False))
         runs = int(payload.get("runs", 0) or 0)
         elapsed = int(payload.get("elapsed_ms", 0) or 0)
+        seq = payload.get("seq")
         rate = f", {runs * 1000 // elapsed} runs/s" if elapsed > 0 and runs else ""
         self.log(f"Draw program finished: {runs} runs, ok={ok}, {elapsed} ms{rate}")
         # An image is drawn in slices, and this is the fence that ends one: the
-        # ESPHome controller sends the next slice, or drops the rest.
+        # ESPHome controller sends the next slice, or drops the rest. A panel that
+        # takes one program ahead numbers them, and the number is how the report
+        # finds the program it belongs to.
         esp_ctrl = self.app.controller.get("esphome")
         if esp_ctrl is not None:
-            esp_ctrl.on_draw_report(ok, runs=runs if "runs" in payload else None)
+            esp_ctrl.on_draw_report(
+                ok,
+                runs=runs if "runs" in payload else None,
+                seq=int(seq) if seq is not None else None,
+            )
 
     def _handle_buffer_overflow_event(self, _event: HAUIEvent) -> None:
         """esphome.buffer_overflow — Nextion RX buffer overflowed, commands lost.

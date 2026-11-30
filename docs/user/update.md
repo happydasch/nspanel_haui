@@ -157,7 +157,7 @@ before installing.
 
 | Version | Change |
 |---------|--------|
-| 0.6.1 | `nspanel_haui.start_camera_stream` takes `quality` (`high`, `mid`, `low`) instead of `fps`, `cell`, `band` and `max_runs`; Home Assistant refuses the old fields as unknown. The closest of the old knobs: `cell: 2` with `max_runs: 2400` is `high`, `cell: 3` with `max_runs: 1200` is `mid`, `cell: 6` with `max_runs: 600` is `low`. |
+| 0.6.1 | `nspanel_haui.start_camera_stream` takes `quality` (`high`, `mid`, `low`) instead of `fps`, `cell`, `band` and `max_runs`; Home Assistant refuses the old fields as unknown. The closest of the old knobs: `cell: 2` with `max_runs: 2400` is `high`, `cell: 3` with `max_runs: 1200` is `mid`, `cell: 6` with `max_runs: 600` is `low` — and a quality now also sets the dead band (24, 28, 32 a channel) and the frame it aims for (1, 3, 6 a second). |
 | 0.6.0 | An Info panel's `content` option is `pages`, a list of text and picture pages. A stored text is read as one page, and a line starting with `image:` becomes a picture page. |
 | 0.6.0 | The Media page has no favorites widget, shuffle, repeat or body power button: the favorites star is in the title bar, and the volume keeps − / + beside its slider. |
 | 0.6.0 | Pictures need this release's firmware (`draw_runs`); an uploaded picture is kept in `nspanel_haui/images` and served without credentials, so treat that folder as public read-only content. |

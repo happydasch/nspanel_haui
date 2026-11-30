@@ -652,6 +652,13 @@ class NSPanelHAUI(HAAdapter):
         result["active_timers"] = active_timers
         result["active_timer_count"] = len(active_timers)
 
+        # A camera page's stream, with the numbers its summary line logs: the
+        # editor's Diagnostics card shows them instead of asking for the log
+        # (``camera_stream.stream_snapshot``, which the bug report reads too).
+        from .camera_stream import stream_snapshot
+
+        result["camera_stream"] = stream_snapshot(self)
+
         return result
 
     # callbacks
@@ -756,7 +763,7 @@ class NSPanelHAUI(HAAdapter):
         if event.name in (ESPEvent.DISPLAY_STATE, ESPEvent.PAGE):
             self.publish_preview_state({**self.get_preview_state(), "event": event.name})
         elif event.name in (NotifEvent.NOTIF_ADD, NotifEvent.NOTIF_REMOVE, NotifEvent.NOTIF_CLEAR):
-            # The sandbox preview mirrors the queue (web/preview/virtual_panel.py).
+            # The sandbox preview mirrors the queue (web/preview/panel_follow.py).
             self.publish_preview_state({**self.get_preview_state(), "event": "notifications"})
 
     def callback_connection(self, connected: bool) -> None:

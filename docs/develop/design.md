@@ -170,7 +170,7 @@ A panel type is a physical page in both HMIs, a page class with a `COMPONENTS` r
 | Hooks | `prepare()` for per-panel attribute defaults, `start_panel()` for callbacks and options, `render_panel()` for display commands, `_stop_panel()` for cleanup (never call `super()` there). Hook order: [Hub → panel](hub.md#panel) |
 | Popup variant | `popup_alias_for="<parent type_key>"` for a different class on the same page, or `can_show_popup=True`. Nothing else to register |
 
-Only `page_id` makes the preview work: the editor's panel cards are the hub's own render replayed in the Nextion simulator, so there is nothing to write for a new type. A popup that only opens with context (a notification, choices, a panel to unlock) gets its sample in `web/preview/virtual_panel.py`, never on the page.
+Only `page_id` makes the preview work: the editor's panel cards are the hub's own render replayed in the Nextion simulator, so there is nothing to write for a new type. A popup that only opens with context (a notification, choices, a panel to unlock) gets its sample in `web/preview/preview_kwargs.py`, never on the page.
 
 ### Preview and screens
 
@@ -210,7 +210,7 @@ The script scans the Python and JavaScript sources for string-literal `t()`, `ho
 | 3 | `custom_components/nspanel_haui/haui/page/<type>.py` | **Create** |
 | 4 | `custom_components/nspanel_haui/haui/mapping/panel.py` | Edit: import and append to `_page_classes` |
 | 5 | `scripts/preview_gallery/sample_world.py` | Add the sample panel and its entities |
-| 5 | `web/preview/virtual_panel.py` | Only for a popup that needs context |
+| 5 | `web/preview/preview_kwargs.py` | Only for a popup that needs context |
 | 6 | `docs/user/panels/panel_<type>.md` | **Create** |
 | 6 | `docs/user/panels/README.md` | Edit: add the panel to the overview |
 | 7 | `haui/locale/*.json` | Regenerate, fill in the blanks |

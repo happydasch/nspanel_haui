@@ -19,6 +19,7 @@ them under **Developer Tools → Actions** (older Home Assistant versions call t
 | [`nspanel_haui.show_image`](#nspanel_hauishow_image) | Draw an image on the panel |
 | [`nspanel_haui.clear_image`](#nspanel_hauiclear_image) | Paint an image's rectangle away |
 | [`nspanel_haui.start_camera_stream`](#nspanel_hauistart_camera_stream) | Keep a camera on the panel |
+| [`nspanel_haui.stop_camera_stream`](#nspanel_hauistop_camera_stream) | End that stream |
 | [`nspanel_haui.update_tft`](#nspanel_hauiupdate_tft) | Install a display file (TFT) |
 | [`nspanel_haui.update_firmware`](#nspanel_hauiupdate_firmware) | Install firmware |
 
@@ -150,6 +151,10 @@ video — the display has no framebuffer and no refresh control.
 
 ### `nspanel_haui.start_camera_stream`
 
+Keeps a camera's picture on the page that is showing: a snapshot every interval, and only the blocks
+that changed. The [Camera panel](panels/entities.md#camera) does the same from the editor, so use this
+when the camera belongs to an automation rather than to a page.
+
 | Field | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `camera` | yes | — | The camera entity to draw |
@@ -157,11 +162,11 @@ video — the display has no framebuffer and no refresh control.
 | `w`, `h` | yes | — | Size of the rectangle, in display pixels |
 | `quality` | no | `mid` | `high`, `mid` or `low`: how sharp the picture is and how often it tries for a new one |
 
-| Quality | Block size | Frames a second | Best for |
-|---------|-----------|-----------------|----------|
-| `high` | 2 px | about 1 | a small rectangle, a still camera, the most detail the display can show |
-| `mid` | 3 px | about 3 | the default: a recognisable picture that keeps up |
-| `low` | 6 px | about 6 | a large rectangle, or a camera that pans |
+| Quality | Drawn in | Tries for | Best for |
+|---------|----------|-----------|----------|
+| `high` | 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| `mid` | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
+| `low` | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
 ```yaml
 action: nspanel_haui.start_camera_stream
@@ -175,30 +180,38 @@ data:
   quality: mid
 ```
 
-`nspanel_haui.stop_camera_stream` ends the stream; the last frame stays on the screen.
+Detail and frames are one budget: a 480x268 rectangle is 240x134 blocks at `high` and 160x90 at `mid`,
+so a face is recognisable and a number plate usually is not. A picture the panel cannot afford is
+drawn a block coarser rather than late.
+
+### `nspanel_haui.stop_camera_stream`
+
+Stops the stream; the last frame stays on the screen until something paints over it or the page
+changes. It takes only `device`, and without one it stops the stream on every panel.
 
 ### What to expect
 
-- **Only what changed is painted**, from a model of what the panel shows, and a frame the panel is
-  still drawing is skipped, never queued. Sensor noise is smoothed out of the picture itself, so a
-  dark, grainy camera looks calm instead of striped.
-- **A still scene is free**: no rectangles are sent, and the picture is never redrawn on a timer — a
-  slow drift is corrected cell by cell. The area is painted whole only when it has to be: when the
-  picture first appears, after the display woke up, after something else drew over it, or at a coarser
-  detail than the frame needed. Each of those is logged with its reason.
-- **A camera that moves is expensive.** Pan, tilt or zoom moves every part of the picture; fit a fixed
-  camera, or choose `quality: low`. A 480x268 rectangle is 240x134 blocks at `high` and 160x90 at
-  `mid`: a face is recognisable, a number plate usually is not.
-- **A big change is one picture**: a light switching on or a night-mode change is painted in one pass
-  at the detail you chose, and only a scene that keeps every frame that busy is drawn coarser - a
-  scene that calms down for a few frames gets its detail back, in one paint of the area.
-- **A frame costs its paint**: the next snapshot is fetched while the panel is still drawing the last
-  one, and a display that is busy is looked at again a tenth of a second later instead of a whole
+- **A still scene is free, and a moving one costs its edges.** Only blocks that changed by more than a
+  small tolerance are sent, the picture is never redrawn on a timer, and a slow drift is corrected
+  block by block.
+- **A grainy camera looks calm.** Sensor noise is averaged out of the picture rather than drawn as
+  stripes, so a dark camera holds still instead of shimmering.
+- **A redraw does not flash.** When the picture is painted whole — the first frame, a repair after
+  something drew over it, a finer grid — the panel gets the picture's own blocks, with no background
+  fill in front of them, so the area is never wiped to one colour for a moment.
+- **A big change is one picture.** A light switching on or a night-mode change is drawn in one pass at
+  the quality you chose, and only a scene that stays that busy is drawn coarser — a scene that calms
+  down for a few frames gets its detail back, in one paint of the area.
+- **A frame is dropped, not queued.** The next snapshot is fetched while the panel paints this one,
+  and a display that is still busy is looked at again a tenth of a second later instead of a whole
   frame later.
-- **It draws over the page you are on and stops when you leave.** The stream also ends on its own
-  after a page change, the display going to sleep, a TFT install or five failures in a row; start it
-  again from the new page, or from an automation triggered by `nspanel_haui.page_changed`.
+- **The numbers are in the editor.** While it runs, the device's **Diagnostics** card shows the frames
+  a second it really manages against the `quality` you chose, what a frame costs, and whether the
+  picture is drawn coarser than that quality asks.
 - **It needs firmware 0.5.9 or later**, and one stream per panel: starting a second replaces the first.
+- **It ends on its own** after a page change, the display going to sleep, a TFT install or five
+  failures in a row — start it again from the new page, or from an automation triggered by
+  `nspanel_haui.page_changed`.
 
 ```yaml
 # Draw the doorbell while it rings, and stop a minute later.

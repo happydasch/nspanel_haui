@@ -213,8 +213,9 @@ data:
   picture is drawn in passes, each step half the size of the one before: 16-pixel
   blocks, then 8, then 4, and then the finished picture over them, so the
   rectangle is never empty while the rest of the draw crosses the link and every
-  step is visibly sharper than the last. Only the first pass wipes the rectangle to
-  the picture's own
+  step is visibly sharper than the last. A step is blocks and never stripes — a
+  rectangle of one shade grows down as far as the picture allows instead of
+  stopping at a row. Only the first pass wipes the rectangle to the picture's own
   colour; each pass after it repaints the blocks the one before got wrong, so the
   picture sharpens instead of blinking back to a flat colour between them. The
   layers may only use the rectangles the picture's own plan

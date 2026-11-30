@@ -163,13 +163,19 @@ Two rules keep the merge honest:
 - **`PAINT_TOLERANCE` stays inside `DEAD_BAND`.** The model records the span's colour, so the next update sees a difference the band already hides; a wider merge would repaint the cells it saved.
 - **A span is compared with its own colour, never with its neighbour.** Comparing cell against cell would walk the error across the row, so a ten-cell span could be ten times the tolerance away from where it started.
 
+That neighbour colour is decided in RGB565 here; the covering itself is the shared one a still picture uses ([below](#a-picture-is-not-painted-one-row-at-a-time)).
+
 ### A whole paint says why
 
 A whole paint clears the rectangle before repainting it, so a viewer sees it. `DeltaPlanner.full_reason` names it - `WHOLE_FIRST_FRAME`, `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, or `WHOLE_COARSER` - and `CameraStream._send_on_worker` logs it. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint is only a flash.
 
 ### A picture is not painted one row at a time
 
-The merge grows a rectangle **right, then down over that whole width**, so a flat or similar area becomes one fill instead of one per row. Before the merge, `_denoised` averages each cell with its neighbours within `PAINT_TOLERANCE`; that removes sensor noise while leaving an edge and a one-cell subject where they are, which a 3x3 median would eat.
+Cells become `fill` rectangles in **one place**, `image_program.cover_rectangles()`, and both paths use it: a still picture (`image_program._spans`) and a camera frame (`image_stream._merged`). A rectangle grows **right from an uncovered cell, then down over that whole width**, always compared with its own origin colour, and a caller passes the one thing that differs - `same` (how two colours count as one) and `wanted` (which cells have to be painted: the stream's dead band, or a still pass's painted grid).
+
+That cover is what a picture is **not** drawn row by row: merging within a row and then joining two rows only when they split into the identical columns left a photograph one fill per row per colour change. Measured on a grainy 170 px picture at tolerance 16, 61 % of the painted area came out in line-like runs at 2-pixel cells - the horizontal bands a cover showed - against 1.7 % now, and the cover costs no more fills for it either (1 872 → 1 736 at cell 2, 4 733 → 3 729 at cell 1).
+
+The stream adds one thing in front of it: `_denoised` averages each cell with its neighbours within `PAINT_TOLERANCE`. That removes sensor noise while leaving an edge and a one-cell subject where they are, which a 3x3 median would eat.
 
 ### What a draw program is
 
@@ -181,7 +187,7 @@ Only the **first** pass of a draw clears the rectangle. Every pass after it is p
 
 The layers are a ladder (`PROGRESSIVE_PASSES`): 16-pixel blocks, then 8, then 4, then the picture - each step half the one before. A layer is at its own step or **coarser** (`_compile(min_cell=…)`) and strictly coarser than the pass after it, so each step is visible and the rectangle never sharpens only to blur again. `_progressive_plan()` plans the picture first and keeps its grid; the layers may only spend runs that plan left over, so `progressive` decides when something appears, never how good the picture gets. A budget with no spare run is drawn in one pass. Measured on a photographic sleeve at `COVER_RUN_BUDGET`/tolerance 16: 16-pixel blocks at 0.1 s, 8 at 0.5 s, 4 at 1.4 s, then the picture at 8.3 s (5 477 runs for the whole plan against 5 177 for the two-layer ladder) - without the 4-pixel step the sleeve sat on 8-pixel blocks for the seven seconds the whole paint takes.
 
-Cells become rectangles through `cover_rectangles()` - the **same** function a camera frame is merged with (`image_stream`) - so a still picture and a stream cannot disagree about how cells become runs. The rectangle cover replaced merging within a row and then joining only rows that split into identical columns, which painted a photograph one fill per row: exactly the horizontal lines a camera frame showed before it was fixed the same way.
+Cells become rectangles through `cover_rectangles()` - the same cover a camera frame is merged with, so a still picture and a stream cannot disagree about how cells become runs - and a still pass adds the two drops to it: the cells the canvas colour already covers, and, over the pass before it, every cell within the tolerance of what the panel shows.
 
 The preview replays exactly these runs: the editor's Nextion simulator and the dashboard card paint the hub's program, and `scripts/image_program/gen_image_preview.py` replays it offline in the display's own 65 536 colours.
 
@@ -207,8 +213,11 @@ rules that look unrelated from a distance:
   progressively. Measured over the 12 sample backgrounds on both sleeves: flat art,
   gradients and station logos land on one fill per display pixel within 300-1 500
   runs (the budget is a cap), a photograph reaches it in 6 200-8 000 runs - about
-  9-12 s at a panel's measured 657 fills/s - and the coarse layers in front of it put
-  the picture on the sleeve within half a second. `scripts/image_program/gen_image_preview.py --cover`
+  9-12 s at a panel's measured 657 fills/s - and the layers in front of it put the
+  picture on the sleeve in a tenth of a second, sharpen it at half a second and again
+  at 1.4 s (`PROGRESSIVE_PASSES`). Its cells become rectangles through the merge every
+  picture uses, so a sleeve is drawn in blocks rather than rows.
+  `scripts/image_program/gen_image_preview.py --cover`
   replays exactly that recipe; without the flag it renders `show_image`'s.
 - **Every visit to the page fetches and repaints it once.** `prepare()` clears
   `_cover_url` and `_cover_shown`, so entering the page again refetches the picture

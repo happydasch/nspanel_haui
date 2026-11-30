@@ -54,9 +54,9 @@ COVER_MAX_BYTES: Final = 4 * 1024 * 1024
 #: on a sleeve), which reads as a mosaic. The last step to cell 1 costs 6 200-
 #: 8 000 runs on a sleeve and 5 965-6 153 on the larger info area, so 8 000 is
 #: what buys it; the worst case is then about 12 s at a panel's measured 657
-#: fills/s, while the coarse layers in front of it put the picture on the sleeve
-#: within half a second and a new track replaces a pass in flight instead of
-#: queueing behind this one.
+#: fills/s, while the layers in front of it put the picture on the sleeve in a
+#: tenth of a second (16-pixel blocks, then 8 at half a second, then 4) and a new
+#: track replaces a pass in flight instead of queueing behind this one.
 COVER_RUN_BUDGET: Final = 8000
 #: Per-channel delta that still merges into one run, coarser than the module
 #: default (``image_program.COLOUR_TOLERANCE``) because a cover is small art seen

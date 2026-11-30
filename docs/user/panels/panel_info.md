@@ -78,11 +78,12 @@ page is shown, so a page you leave and return to is drawn again.
   the picture as big blocks, in the first slice of the draw — then finer blocks,
   and the sharp one is painted over both, so the area shows something within a
   fraction of a second instead of staying empty for the two to nine seconds the
-  finished picture takes over the display link. Nothing of the coarse versions
-  survives; each is covered block for block, and they cost the picture nothing
-  because they only use rectangles its own plan leaves over. A media player's
-  cover art is drawn the same way, and a camera's first snapshot in the same
-  kind of layers.
+  finished picture takes over the display link. The area is cleared once, by that
+  first pass: each pass after it repaints the blocks that are visibly off and
+  leaves the rest, so the picture sharpens instead of blinking back to a flat
+  colour in between. The layers cost the picture nothing either, because they
+  only use rectangles its own plan leaves over. A media player's cover art is
+  drawn the same way, and a camera's first snapshot in the same kind of layers.
 - **A picture names itself until it is there.** Fetching takes a moment, and the
   display then paints the picture over that name. A picture that cannot be loaded or
   fetched leaves its name up and logs a warning, so the page never lies about what it

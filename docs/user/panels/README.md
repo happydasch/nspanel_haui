@@ -62,7 +62,7 @@ Popups open on top of the current panel and close again. They are built in; you 
 | <a href="popup_select.md"><img src="../../assets/screens/landscape/popup_select.png" alt="select popup" width="120" height="85"></a> | [Select](popup_select.md) | `popup_select` | You choose from a list, for example a fan speed or a preset |
 | <a href="popup_unlock.md"><img src="../../assets/screens/landscape/popup_unlock.png" alt="unlock popup" width="120" height="85"></a> | [Unlock](popup_unlock.md) | `popup_unlock` | You open a panel that has a PIN |
 
-These popups show one item's full controls in the panel of its type. Tapping a light, media player, vacuum, cover, climate or alarm entity on a grid, row or other panel opens its popup; a timer item opens the timer popup.
+These popups show one item's full controls in the panel of its type. Tapping a light, media player, vacuum, cover, climate, alarm or camera entity on a grid, row or other panel opens its popup; a timer item opens the timer popup.
 
 | Preview | Popup | Key | Controls |
 |---------|-------|-----|----------|
@@ -73,6 +73,7 @@ These popups show one item's full controls in the panel of its type. Tapping a l
 | <a href="panel_climate.md"><img src="../../assets/screens/landscape/popup_climate.png" alt="climate popup" width="120" height="85"></a> | Climate | `popup_climate` | The [Climate](panel_climate.md) panel |
 | <a href="panel_alarm.md"><img src="../../assets/screens/landscape/popup_alarm.png" alt="alarm popup" width="120" height="85"></a> | Alarm | `popup_alarm` | The [Alarm](panel_alarm.md) panel |
 | <a href="panel_timer.md"><img src="../../assets/screens/landscape/popup_timer.png" alt="timer popup" width="120" height="85"></a> | Timer | `popup_timer` | The [Timer](panel_timer.md) panel |
+| <a href="panel_camera.md"><img src="../../assets/screens/landscape/popup_camera.png" alt="camera popup" width="120" height="85"></a> | Camera | `popup_camera` | The [Camera](panel_camera.md) panel |
 
 You can change a popup for a device with **Add panel → Extend a popup**, see [System Panel Overrides](../editor/panels.md#system-panel-overrides). To open one of your own panels on top of another panel, see [Stacked Panels and Popups](../editor/panels.md#stacked-panels-and-popups).
 

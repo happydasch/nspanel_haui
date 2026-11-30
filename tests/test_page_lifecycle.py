@@ -279,6 +279,20 @@ def test_alarm_item_opens_alarm_popup_with_its_entity() -> None:
     assert not item.executed
 
 
+def test_camera_item_opens_the_camera_popup_with_its_entity() -> None:
+    """A camera tile opens the camera page on top of the panel that shows the tile."""
+    page, nav = _executing_page()
+    item = _Item("camera.front_door")
+
+    page.execute_item(item)
+
+    assert [key for key, _ in nav.opened] == ["popup_camera"]
+    kwargs = nav.opened[0][1]
+    assert kwargs["item"] == "camera.front_door"
+    assert kwargs["item_id"] == "camera.front_door"
+    assert not item.executed
+
+
 def test_popup_key_opens_that_popup_for_any_item() -> None:
     """popup_timer has no entity domain; an item reaches it through popup_key."""
     page, nav = _executing_page()

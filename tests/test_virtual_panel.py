@@ -28,6 +28,7 @@ from custom_components.nspanel_haui.haui.page.camera import FULL_RECT, CameraPag
 from custom_components.nspanel_haui.haui.page.clock import ClockPage
 from custom_components.nspanel_haui.haui.page.grid import GridPage
 from custom_components.nspanel_haui.haui.page.light import LightPage
+from custom_components.nspanel_haui.haui.page.media import ICON_RECT
 from custom_components.nspanel_haui.haui.page.unlock import UnlockPage
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
 from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
@@ -1352,6 +1353,79 @@ def test_a_card_render_asks_for_the_picture_it_has_none_of(env):
     assert asked == ["asked"], "and a render that has one asks for nothing"
 
 
+def test_a_media_card_replays_the_cover_the_panel_painted(env):
+    """A card shows the sleeve the wall shows, from the program the panel confirmed.
+
+    A render has neither the network nor the app's worker, so a media card used to
+    show the player's icon where the panel paints the cover. The confirmed program
+    is replayed for the picture it was planned for, and a track the panel never
+    drew keeps the icon - a card fetches nothing.
+    """
+    cover = "http://radio.example/cover.png"
+    env._states["media_player.tv"] = _State(
+        "playing", {"friendly_name": "TV", "entity_picture": cover, "supported_features": 0}
+    )
+    panel = {"type": "media", "key": "media_0", "item": {"item": "media_player.tv"}}
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        program = ["fill 12,76,170,170,16", "fill 40,100,20,20,2016"]
+        _run(
+            env,
+            host.app.async_run_on_worker(
+                lambda: host.app.remember_cover(cover, ICON_RECT["landscape"], program)
+            ),
+        )
+
+        drawn = _run(env, host.async_render(panel))
+
+        assert [cmd for cmd in drawn["commands"] if cmd.startswith("fill ")] == program
+        assert not [cmd for cmd in drawn["commands"] if cmd.startswith("tIcon.txt=")], (
+            "the icon would repaint the sleeve over the cover"
+        )
+
+        env._states["media_player.tv"].attributes["entity_picture"] = (
+            "http://radio.example/other.png"
+        )
+        other = _run(env, host.async_render(panel))
+
+        assert not [cmd for cmd in other["commands"] if cmd.startswith("fill ")]
+        assert [cmd for cmd in other["commands"] if cmd.startswith("tIcon.txt=")]
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_a_card_render_never_writes_the_devices_cover_cache(env):
+    """A render replays the panel's picture; it confirms nothing of its own."""
+    cover = "http://radio.example/cover.png"
+    env._states["media_player.tv"] = _State(
+        "playing", {"friendly_name": "TV", "entity_picture": cover, "supported_features": 0}
+    )
+    panel = {"type": "media", "key": "media_0", "item": {"item": "media_player.tv"}}
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        program = ["fill 12,76,170,170,16"]
+        _run(
+            env,
+            host.app.async_run_on_worker(
+                lambda: host.app.remember_cover(cover, ICON_RECT["landscape"], program)
+            ),
+        )
+
+        _run(env, host.async_render(panel))
+
+        kept = _run(
+            env,
+            host.app.async_run_on_worker(
+                lambda: host.app.cover_program(cover, ICON_RECT["landscape"])
+            ),
+        )
+        assert kept == program
+    finally:
+        _run(env, host.async_stop())
+
+
 def _card_host(env, source=None, *, portrait: bool = False):
     """The host as its camera prefetch reads it: one app, maybe a followed device."""
     host = object.__new__(VirtualPanelHost)
@@ -1427,6 +1501,20 @@ def test_a_card_of_a_camera_no_device_shows_paints_a_planned_picture(env):
         sample_snapshot(item), rect, QUALITY[DEFAULT_QUALITY]
     ), "the card shows the panel's own picture, planned at the panel's quality"
     assert runs[0].startswith(f"fill {rect.x},{rect.y},{rect.w},{rect.h},")
+
+
+def test_a_card_of_the_camera_popup_paints_the_same_picture(env):
+    """The camera popup is a panel type of its own; its card is a camera picture too."""
+    item = "camera.haui_preview_front_door"
+    host = _card_host(env)
+    panel = {"type": "popup_camera", "key": "popup_camera", "item": {"item": item}}
+
+    runs = _run(env, host._async_camera_frame(panel))
+
+    rect = picture_rect(False)
+    assert runs == camera_stream.plan_still_frame(
+        sample_snapshot(item), rect, QUALITY[DEFAULT_QUALITY]
+    ), "a popup card shows the picture, not the page's placeholder"
 
 
 def test_a_card_picture_follows_the_panel_s_quality(env):

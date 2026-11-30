@@ -1408,18 +1408,18 @@ def test_the_stream_schema_takes_its_documented_defaults():
 
     result = SERVICE_START_CAMERA_STREAM_SCHEMA({"camera": "camera.door", "w": 100, "h": 80})
 
-    assert result["fps"] == 2.0
-    assert result["cell"] == 4
-    assert result["band"] == 24
-    assert result["max_runs"] == 1200
+    assert result["quality"] == "mid", "one knob: the quality picks density, rate and budgets"
+    assert set(result) == {"device", "camera", "x", "y", "w", "h", "quality"}
     assert result["x"] == 0 and result["y"] == 0
 
 
-def test_the_stream_schema_refuses_a_rate_the_panel_cannot_draw():
+def test_the_stream_schema_refuses_a_quality_it_does_not_have():
     from custom_components.nspanel_haui.services import SERVICE_START_CAMERA_STREAM_SCHEMA
 
     with pytest.raises(vol.Invalid):
-        SERVICE_START_CAMERA_STREAM_SCHEMA({"camera": "camera.door", "w": 10, "h": 10, "fps": 60})
+        SERVICE_START_CAMERA_STREAM_SCHEMA(
+            {"camera": "camera.door", "w": 10, "h": 10, "quality": "ultra"}
+        )
 
 
 @pytest.mark.asyncio
@@ -1457,10 +1457,7 @@ async def test_start_camera_stream_refuses_a_camera_that_does_not_exist(
         "y": 0,
         "w": 40,
         "h": 40,
-        "fps": 2.0,
-        "cell": 8,
-        "band": 24,
-        "max_runs": 400,
+        "quality": "low",
     }
 
     with pytest.raises(Exception, match="does not exist"):

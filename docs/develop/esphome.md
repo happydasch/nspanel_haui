@@ -150,18 +150,16 @@ An action that hands one of its variables to a script must write `!lambda 'retur
 
 `nspanel_haui.start_camera_stream` sends an ordinary draw program per frame, so the
 firmware's `draw_runs` action, its slicing and its pacing are all it needs: there is
-no stream action, and adding one is a decline until a measurement asks for it
-(`nextion.md#a-delta-pass-is-what-would-make-a-stream-possible`).
+no stream action, and adding one needs a measurement the per-frame draw cannot meet
+(`nextion.md#a-delta-compares-against-what-the-panel-shows`).
 
 What the hub does per frame, and why:
 
 - `haui/utils/image_stream.py` plans it off the worker: the frame is decoded and
   fitted exactly as `show_image` fits it (`image_program.fit_image`), reduced to a
-  cell grid, and compared against **the grid the panel is showing** - not against
-  the previous frame. A cell is repainted only when it has moved further than the
-  dead band (24 per channel by default), which is what makes camera noise and a
-  flickering light cost nothing. Frame-to-frame diffing was measured at 293 runs
-  per frame on the same sequence where the painted model needs 12.
+  cell grid, and compared against **the grid the panel is showing**. A cell is
+  repainted only when it moved further than the dead band (24 per channel), so
+  camera noise and flicker cost nothing.
 - `hub/camera_stream.py` owns the loop: one `asyncio` task per panel that fetches
   the snapshot (`camera.async_get_image`, scaled by the camera when it can),
   decodes and plans it in the executor, and sends on the app's worker.
@@ -195,9 +193,13 @@ What the hub does per frame, and why:
   produces would stay in the replay for the length of the stream. Attaching or
   stopping a stream needs no extra draw and cannot replace the current picture with
   its original baseline.
-- **After startup, a full paint is only for a new grid or recovery.** A page's
-  stream is built with `refresh_every=0` (`start_page_stream` fixes it), so it
-  does not schedule periodic full paints.
+- **After startup, a full paint is only for a new grid or recovery.** No stream
+  schedules periodic full paints: `REFRESH_EVERY` is 0 and `start_page_stream`
+  passes 0 as well, because a whole paint clears the rectangle first and reads as
+  the picture being redrawn while the dead band already catches drift cell by cell.
+  Every whole paint names its reason (`DeltaPlanner.full_reason`, the `WHOLE_*`
+  constants) and the stream logs one line for it, so "it redraws every so often"
+  arrives with an answer instead of a guess.
   A delta is
   only true while the panel still shows the picture the planner painted, so the
   rectangle is painted whole again when it may not: a render that drew the page's
@@ -273,9 +275,9 @@ page rather than by a service:
 - **The quality is the whole of the panel's tuning.** The page's `quality` option
   resolves through `image_stream.QUALITY` to a cell size, a rate and two run
   budgets, so the editor never offers a frame rate the display cannot paint: the
-  stream is started at the quality's density and `min_cell` pins it there, so a
-  calm scene cannot sharpen past what the panel was set to (the service's `cell`
-  is a mere starting point and still refines to `MIN_CELL_PX`).
+  stream is started at the quality's density and the cell only ever coarsens, so a
+  calm scene cannot sharpen past what the panel was set to. `start_camera_stream`
+  takes the same three qualities and nothing else.
 - **The area is the page's to change, and a rectangle is a stream's.** The header's
   zoom button (the QR page's magnifier, `FNC_ZOOM`) swaps `PICTURE_RECT` for
   `FULL_RECT` - the whole content below the header - and back, hiding the page's
@@ -286,7 +288,9 @@ page rather than by a service:
   content area to its background colour first, since the layout it came from owned
   pixels the new one does not. A card of the panel plans its picture in the same
   area (`picture_rect(portrait, enlarged)`). An enlarged page also holds off the
-  idle page (`suspends_auto_page`), like the QR page's big code.
+  idle page (`suspends_auto_page`), like the QR page's big code, and keeps the
+  display lit (`suspends_auto_dimming`): the firmware's interaction clock is
+  rewound every second, so the picture never dims while it is being watched.
 
 ## Page
 

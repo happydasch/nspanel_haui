@@ -36,6 +36,19 @@ Requires Home Assistant 2026.11 or later.
    open the sidebar editor to add panels.
    ([Editor guide](https://happydasch.github.io/nspanel_haui/user/editor/index.html))
 
+## Camera and images
+
+<img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/camera.png" alt="The camera panel on the landscape and the portrait display, showing a camera's picture that keeps itself current" width="100%">
+
+A picture on the panel is not a widget, and it never needs a page of its own: a **camera panel**
+keeps one camera's picture current, `nspanel_haui.start_camera_stream` puts a camera into a
+rectangle of any page, and `nspanel_haui.show_image` draws a logo, icon or QR code there. A still
+scene costs nothing; a photo comes out as a coarse mosaic. Both need firmware 0.5.9 or later.
+
+[Camera panel](https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html) ·
+[A camera on the panel](https://happydasch.github.io/nspanel_haui/user/actions.html#a-camera-on-the-panel) ·
+[Images on the panel](https://happydasch.github.io/nspanel_haui/user/actions.html#images-on-the-panel)
+
 ## Editor
 
 <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor.png" alt="Editor workflow: open the Home Assistant editor, select a device, edit panels and use the live preview" width="100%">
@@ -339,41 +352,6 @@ A panel is one screen on the display. Add as many as you like and swipe between 
 
 Browse [all panel types](https://happydasch.github.io/nspanel_haui/user/panels/index.html) or see
 [every screen in both layouts](https://happydasch.github.io/nspanel_haui/user/screens.html).
-
-## Camera and images
-
-<img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/camera.png" alt="The camera panel on the landscape and the portrait display, showing a camera's picture that keeps itself current" width="100%">
-
-A picture on the panel is not a widget, and it never needs a page of its own:
-
-- **Camera panel**: one camera's picture, kept current — the hub paints only what changed in the
-  snapshot, so a still scene costs nothing and a person walking through the frame costs a handful of
-  small rectangles. **Picture quality** (High, Medium, Low) sets the detail and the frame rate
-  together, and the magnifier in the header shows the picture over the whole content.
-- **Camera on any page**: `nspanel_haui.start_camera_stream` draws a camera into a rectangle of the
-  page that is showing and `nspanel_haui.stop_camera_stream` ends it — for example the doorbell
-  while it rings.
-- **Images**: `nspanel_haui.show_image` draws a logo, an icon, a QR code or a chart into a
-  rectangle, from a `url` or a file in the `www` folder of your configuration, and
-  `nspanel_haui.clear_image` paints the rectangle back. An Info panel draws a picture the same way.
-
-```yaml
-action: nspanel_haui.show_image
-data:
-  path: "logo.png"   # www/logo.png, or url: "https://example.com/logo.png"
-  x: 20
-  y: 60
-  w: 120
-  h: 120
-```
-
-Both need firmware 0.5.9 or later. The picture is rebuilt from a few hundred rectangles in the
-display's own 65 536 colours: a logo, an icon or a QR code comes out crisp, a photograph as a coarse
-mosaic. Read on:
-
-[Camera panel](https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html) ·
-[A camera on the panel](https://happydasch.github.io/nspanel_haui/user/actions.html#a-camera-on-the-panel) ·
-[Images on the panel](https://happydasch.github.io/nspanel_haui/user/actions.html#images-on-the-panel)
 
 ## Documentation
 

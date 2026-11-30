@@ -4,14 +4,14 @@
  * Each exported function takes the component instance (`host`) as its first
  * parameter.
  */
-import { clone, POPUP_TO_USER_TYPE } from './constants.js';
+import { clone, panelPageType } from './constants.js';
 import { t } from './localize.js';
 import { openPanelDialog } from './crud.js';
 
 export function openSysPanelEdit(host, sysPanel) {
   const panels = host._devicePanels();
   const existingIdx = panels.findIndex(p => p.key === sysPanel.key);
-  const resolvedType = POPUP_TO_USER_TYPE[sysPanel.type] || sysPanel.type;
+  const resolvedType = panelPageType(sysPanel.type);
 
   if (existingIdx >= 0) {
     const existingData = clone(panels[existingIdx]);

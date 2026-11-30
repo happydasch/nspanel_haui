@@ -132,6 +132,45 @@ def test_noise_and_flicker_inside_the_dead_band_never_reach_the_display():
     assert len(jittered) <= 4, f"{len(jittered)} runs for a flickering, noisy subject"
 
 
+def test_a_picture_that_changed_everywhere_is_painted_whole_at_its_own_detail():
+    """One big change is a whole paint, not a permanent step down in density.
+
+    A light switching on, a camera's night mode changing: the frame is over an
+    update's budget everywhere, and answering that with a coarser grid for the rest
+    of the stream is how a picture ends up a mosaic because of one moment.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import WHOLE_EVERYWHERE
+
+    rect = Rect(0, 0, 240, 160)
+    calm = _photograph(rect)
+    # A light comes on: every pixel of the scene moves, so an update - which merges
+    # only cells of the very same colour - would paint every cell on its own, while
+    # a whole paint of the same picture merges within the paint tolerance.
+    brighter = calm.point(lambda value: min(255, value + 40))
+    planner = DeltaPlanner(rect, cell=4, max_runs=600, first_runs=FIRST_FRAME_RUNS)
+    planner.plan(calm)
+    settled = planner.cell
+
+    runs = planner.plan(brighter)
+
+    assert planner.cell == settled, "one busy frame must not coarsen the stream"
+    assert planner.full_reason == WHOLE_EVERYWHERE
+    assert len(runs) <= planner.first_runs
+    assert planner.plan(brighter) == [], "and the picture is current again"
+
+
+def test_a_scene_that_is_simply_too_busy_still_coarsens():
+    """A frame too big even as a whole paint is what a coarser grid is for."""
+    from custom_components.nspanel_haui.haui.utils.image_stream import WHOLE_COARSER
+
+    planner = DeltaPlanner(RECT, cell=2, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS)
+
+    planner.plan(_scene())
+
+    assert planner.cell > 2
+    assert planner.full_reason == WHOLE_COARSER
+
+
 def test_a_frame_over_the_budget_is_replanned_coarser_before_it_is_sent():
     """A stream never spends more than its budget; it loses detail instead."""
     planner = DeltaPlanner(RECT, cell=4, max_runs=300, first_runs=300, refresh_every=0)
@@ -211,7 +250,7 @@ def test_a_repaint_during_startup_repeats_the_current_layer():
     panel that has just shown it cannot keep up with a coarse one.
     """
     image = _scene()
-    planner = DeltaPlanner(RECT, cell=4, min_cell=4, refresh_every=0, progressive=True)
+    planner = DeltaPlanner(RECT, cell=4, refresh_every=0, progressive=True)
     first = planner.plan(image)
     assert planner.starting_up
 
@@ -237,7 +276,7 @@ def _coverage(runs: list[str], rect: Rect) -> Image.Image:
 @pytest.mark.parametrize("rect", [Rect(0, 52, 480, 268), Rect(0, 52, 320, 428)])
 def test_progressive_start_covers_the_panel_and_keeps_the_requested_detail(rect):
     image = _scene()
-    settings = dict(cell=4, min_cell=4, refresh_every=0, cover=True)
+    settings = dict(cell=4, refresh_every=0, cover=True)
     planner = DeltaPlanner(rect, **settings, progressive=True)
     normal = DeltaPlanner(rect, **settings)
 
@@ -333,25 +372,12 @@ def test_a_pinned_density_is_the_finest_the_picture_gets():
     asked for a coarse picture must not spend that on detail nobody chose. The
     service's ``cell`` is a starting point; a panel's quality is not.
     """
-    planner = DeltaPlanner(
-        RECT, cell=6, min_cell=6, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
-    )
-
-    for x in range(0, 40, 2):
-        planner.plan(_dot(x))
-
-    assert planner.cell == 6
-
-
-def test_a_stream_that_chose_its_own_density_sharpens_while_it_is_cheap():
-    """Without a pinned density the stream finds the detail the budget allows."""
     planner = DeltaPlanner(RECT, cell=6, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS)
 
     for x in range(0, 40, 2):
         planner.plan(_dot(x))
 
-    assert planner.cell < 6, "a calm scene is painted finer than it started"
-    assert planner.cell >= MIN_CELL_PX
+    assert planner.cell == 6
 
 
 def test_a_finer_grid_that_cannot_fit_keeps_the_current_picture():
@@ -364,7 +390,7 @@ def test_a_finer_grid_that_cannot_fit_keeps_the_current_picture():
                 (x, y, x + 3, y + 3),
                 fill=((41 * x + 17 * y) % 256, (23 * x + 43 * y) % 256, 112),
             )
-    planner = DeltaPlanner(rect, cell=8, min_cell=7, max_runs=64, first_runs=110, refresh_every=0)
+    planner = DeltaPlanner(rect, cell=8, max_runs=64, first_runs=110, refresh_every=0)
     planner.plan(background)
 
     for x in range(0, 80, 8):
@@ -452,28 +478,6 @@ def test_a_clone_plans_without_touching_the_planner_it_came_from():
     assert planner.frames + 1 == copy.frames
 
 
-def test_a_refinement_waits_before_sharpening_again():
-    """Two whole paints within a few frames is a visible flash, so a refine buys a pause.
-
-    A scene that keeps a cheap patch moving produced exactly that: cell 4 to cell 2
-    within a handful of frames, two full repaints, for detail nobody had time to
-    see. Sharpening has to wait for a pause of its own.
-    """
-    planner = DeltaPlanner(RECT, cell=4, min_cell=MIN_CELL_PX, refresh_every=0)
-    planner.plan(_scene())
-    paints: list[int] = []
-    for step, x in enumerate(range(0, 80, 2)):
-        before = planner.full_paints
-        planner.plan(_dot(x))
-        if planner.full_paints > before:
-            paints.append(step)
-
-    assert len(paints) > 1, f"the fixture has to sharpen twice to mean anything ({paints})"
-    assert all(later - earlier >= 5 for earlier, later in zip(paints, paints[1:], strict=False)), (
-        f"refinements at frames {paints} are back to back"
-    )
-
-
 def test_an_update_merge_never_mixes_two_display_colours():
     """An update's merge is exact, and that is what keeps its model true.
 
@@ -552,7 +556,6 @@ def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
     planner = DeltaPlanner(
         plane,
         cell=profile.cell,
-        min_cell=profile.cell,
         max_runs=profile.max_runs,
         first_runs=profile.first_runs,
         cover=True,
@@ -567,3 +570,147 @@ def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
 
     assert planner.cell == profile.cell, "the picture is coarser than the quality asked for"
     assert len(runs) <= profile.first_runs
+
+
+def _room(rect: Rect) -> Image.Image:
+    """A calm camera view: a dim, smooth wall, a dark floor, one bright window.
+
+    Smooth on purpose - the stripes were never the picture, they were the sensor.
+    """
+    image = Image.new("RGB", (rect.w * 2, rect.h * 2))
+    pixels = image.load()
+    for y in range(image.height):
+        for x in range(image.width):
+            level = 30 + 18 * (image.height - y) // image.height
+            pixels[x, y] = (level, level + 4, level + 12)
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([0, rect.h * 2 * 3 // 4, image.width, image.height], fill=(28, 30, 34))
+    draw.rectangle([40, 70, 70, 100], fill=(190, 190, 180))
+    return image
+
+
+def _column_noise(image: Image.Image, sigma: float, seed: int) -> Image.Image:
+    """Sensor noise a camera really has: per pixel, plus a per-column offset.
+
+    The column offset is what a cheap IR sensor and a rolling shutter give you -
+    the same shift down a whole column - so it survives the cell's BOX averaging
+    and reaches the grid as a real colour difference. That is what the panel then
+    draws, one row at a time.
+    """
+    rnd = random.Random(seed)
+    offsets = [rnd.gauss(0, sigma * 1.4) for _ in range(image.width)]
+    noisy = image.copy()
+    pixels = noisy.load()
+    for y in range(image.height):
+        for x in range(image.width):
+            red, green, blue = pixels[x, y]
+            shift = offsets[x] + rnd.gauss(0, sigma * 2)
+            pixels[x, y] = (
+                max(0, min(255, int(red + shift))),
+                max(0, min(255, int(green + shift))),
+                max(0, min(255, int(blue + shift))),
+            )
+    return noisy
+
+
+def test_a_noisy_frame_is_not_painted_as_one_row_per_stripe():
+    """The picture a camera sends must not come out as horizontal bands.
+
+    A photograph's neighbouring cells differ slightly, so merging within a row and
+    then requiring the next row to split identically left one fill per cell per
+    row: 266 of the 305 fills of a noisy night frame were a single row high, and
+    that is what the panel showed as stripes. Rectangles grow down as well as
+    right now, and the sensor noise is averaged out of the cells before the merge.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_program import cover_image
+    from custom_components.nspanel_haui.haui.utils.image_stream import (
+        PAINT_TOLERANCE,
+        _grid,
+        _merged,
+    )
+
+    rect = Rect(0, 0, 240, 160)
+    frame = _column_noise(_room(rect), sigma=6, seed=3)
+    grid = _grid(cover_image(frame, rect, resample=Image.Resampling.BOX), rect, 4)
+
+    spans = _merged(grid, tolerance=PAINT_TOLERANCE)
+
+    rows = math.ceil(rect.h / 4)
+    stripes = sum(1 for span in spans if span.h == 1)
+    assert len(spans) < rows, (
+        f"{len(spans)} fills for {rows} rows: a picture painted row by row is exactly "
+        "what showed as horizontal lines"
+    )
+    assert stripes < len(spans) / 2, f"{stripes} of {len(spans)} fills are one row high"
+
+
+def test_the_smoothing_keeps_a_subject_one_cell_across():
+    """Noise is averaged away, a small subject is not: that is why it filters by tolerance.
+
+    A plain 3x3 median cannot tell a one-cell noise spike from a one-cell subject
+    and eats both, which would take the rings and the birds out of a picture.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import _denoised
+
+    grid = [[rgb_to_rgb565((40, 44, 48)) for _ in range(9)] for _ in range(7)]
+    subject = rgb_to_rgb565((236, 236, 236))
+    grid[3][4] = subject
+
+    smoothed = _denoised(grid)
+
+    assert smoothed[3][4] == subject
+    assert smoothed[0][0] == grid[0][0], "the flat background is unchanged"
+
+
+def test_a_whole_paint_says_why_it_is_one():
+    """A redraw stops being a mystery: the program names its own reason.
+
+    A whole paint is the only thing a stream cannot make invisible - it clears the
+    rectangle before repainting it - so every path that decides on one has to be
+    distinguishable in the log, and a delta has to say nothing at all.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import (
+        WHOLE_COARSER,
+        WHOLE_FIRST_FRAME,
+        WHOLE_REFRESH,
+        WHOLE_REPAIR,
+    )
+
+    planner = DeltaPlanner(RECT, cell=8, refresh_every=3)
+    assert planner.plan(_scene()), "the first frame paints"
+    assert planner.full_reason == WHOLE_FIRST_FRAME
+
+    planner.plan(_scene(subject_x=140))
+    assert planner.full_reason is None, "a delta is not a whole paint"
+
+    planner.repaint()
+    planner.plan(_scene(subject_x=140))
+    assert planner.full_reason == WHOLE_REPAIR
+
+    while planner.full_reason != WHOLE_REFRESH:  # the timer comes round on its own
+        planner.plan(_scene(subject_x=140))
+        assert planner.full_reason in (None, WHOLE_REFRESH)
+
+    coarse = DeltaPlanner(RECT, cell=4, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS)
+    coarse.plan(_scene())
+    assert coarse.full_reason == WHOLE_COARSER, "the cell was coarsened to fit the budget"
+
+
+def test_a_stream_never_paints_its_rectangle_whole_on_a_timer():
+    """A camera page must never flash its area: no stream sets ``refresh_every``.
+
+    A whole paint clears the rectangle first, which reads as the picture being
+    redrawn. The dead band is what keeps a drifting scene true, cell by cell, and a
+    stream that really lost its picture asks for a repaint
+    (``DeltaPlanner.repaint``).
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import REFRESH_EVERY
+
+    assert REFRESH_EVERY == 0
+    planner = DeltaPlanner(RECT, cell=8)
+
+    planner.plan(_scene())
+    for step in range(1, 30):
+        planner.plan(_scene(subject_x=100 + step, flicker=step / 400))
+
+    assert planner.full_paints == 1, "only the first frame painted the rectangle whole"

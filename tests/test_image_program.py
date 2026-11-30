@@ -279,8 +279,16 @@ def test_a_real_difference_is_kept_as_two_runs():
     assert len(program) == 2
 
 
-def test_the_progressive_pass_is_coarse_first_and_within_the_total_budget():
-    """Each layer appears in a fraction of a second; the picture then paints over it."""
+def test_the_progressive_plan_clears_the_rectangle_once():
+    """The first pass covers the sleeve; the picture then paints over it.
+
+    Only the first pass wipes the rectangle to the canvas colour, and everything
+    after it corrects the blocks the pass before got wrong: a draw carried in
+    passes never blinks back to the background in between, which on a sleeve is
+    the flat colour of the album art's dominant tone for as long as the finer pass
+    takes to cross the link. The passes together still cover the rectangle - the
+    clear is what makes an overlay safe.
+    """
     rect = Rect(0, 0, 200, 150)
     programs = image_runs(_logo(), rect, progressive=True)
     picture = programs[-1]
@@ -289,9 +297,13 @@ def test_the_progressive_pass_is_coarse_first_and_within_the_total_budget():
     # ``quality`` is the whole draw: the layers' runs come out of the picture's
     # share instead of being extra.
     assert sum(len(program) for program in programs) <= RUN_BUDGET
-    # Each pass covers the rectangle on its own (it starts with its own clearing
-    # fill), so the next one paints over it and the picture never blinks out.
-    assert all(_painted(program, rect) == _painted(picture, rect) for program in programs)
+    whole = f"fill {rect.x},{rect.y},{rect.w},{rect.h},"
+    clears = [run for program in programs for run in program if run.startswith(whole)]
+    assert len(clears) == 1, "the rectangle is cleared once per draw, not once per pass"
+    assert programs[0][0] == clears[0], "the clear comes before anything else"
+    assert _painted(programs[0], rect) == {
+        (x, y) for y in range(rect.y, rect.bottom) for x in range(rect.x, rect.right)
+    }
     assert all(run.startswith("fill ") for run in [*programs[0], *picture])
 
 
@@ -300,7 +312,7 @@ def test_a_second_coarse_pass_is_finer_than_the_first():
 
     The layers are drawn at their own cell or coarser (``PROGRESSIVE_PASSES``), so
     the blocks of each one are that big even where the budget would buy a finer
-    grid - a picture that arrives in 32-pixel blocks and then jumps straight to one
+    grid - a picture that arrives in 16-pixel blocks and then jumps straight to one
     fill per pixel never shows anything but a colour wash in between. The rectangle
     is a multiple of both cells, so every block is a whole number of them.
     """
@@ -311,10 +323,10 @@ def test_a_second_coarse_pass_is_finer_than_the_first():
     assert len(programs) == len(PROGRESSIVE_PASSES) + 1
     for program, (cell, _runs) in zip(programs, PROGRESSIVE_PASSES, strict=False):
         assert min(min(block) for block in _blocks(program, rect)) >= cell
-    # Finer blocks are more of them: every pass costs more runs than the one before.
-    counts = [len(program) for program in programs]
-    assert counts == sorted(counts)
-    assert len(set(counts)) == len(counts)
+    # A layer spends only its own share of the budget, whatever the pass before it
+    # got wrong: the picture's detail is not what pays for the correction.
+    for program, (_cell, runs) in zip(programs[:-1], PROGRESSIVE_PASSES, strict=False):
+        assert 0 < len(program) <= runs
 
 
 def test_a_coarse_pass_already_at_the_finest_grid_is_the_only_pass():
@@ -327,14 +339,14 @@ def test_a_coarse_pass_already_at_the_finest_grid_is_the_only_pass():
     assert cell == 1
 
 
-def test_the_progressive_full_pass_repaints_every_block():
-    """Nothing of the coarse approximation survives: every block is repainted.
+def test_the_coarse_approximation_is_corrected_where_it_is_wrong():
+    """Nothing wrong of the coarse pass survives, and the clear is not what fixes it.
 
-    The full pass starts with its own clearing fill, so the coarse pass's colour
-    is wiped from the whole rectangle before the finer blocks go down - a grey
-    halo around a logo drawn on black cannot be left behind. A checkerboard makes
-    the difference visible at every pixel: one coarse cell averages mid-grey
-    while the one-pixel grid keeps black and white.
+    The picture pass has no clearing fill of its own: it corrects the blocks the
+    coarse pass got wrong, so a grey halo around a logo drawn on black cannot be
+    left behind. A checkerboard makes the difference visible at every pixel - one
+    coarse cell averages mid-grey while the one-pixel grid keeps black and white -
+    and it is that difference, not a wipe, that makes every block be repainted.
     """
     image = Image.new("RGB", (32, 32), (0, 0, 0))
     drawing = ImageDraw.Draw(image)
@@ -386,6 +398,10 @@ def test_a_preview_never_costs_the_picture_detail():
     only spend what that plan left over - so at ``quality: 300`` a full-page
     background is cell 8 with the layers and without them, and a budget with no
     spare run is drawn in one pass.
+
+    The picture's own pass is what goes over the last layer instead of over a
+    cleared rectangle, so it is not the plain program with a clear missing: it is
+    the blocks that layer got wrong, at the grid the whole budget buys.
     """
     rect = Rect(0, 0, 120, 120)
     photo = _photo(120)
@@ -395,7 +411,12 @@ def test_a_preview_never_costs_the_picture_detail():
         (plain,), plain_cell = image_plan(photo, rect, budget=budget, progressive=False)
 
         assert sum(len(program) for program in programs) <= budget
-        assert programs[-1] == plain
+        assert cell == plain_cell
+        if len(programs) == 1:
+            # No spare run, so nothing goes in front of it: the plain program.
+            assert programs[0] == plain
+        else:
+            assert programs[-1][0] != plain[0], "the picture does not clear what it paints over"
         assert cell == plain_cell
 
 

@@ -226,6 +226,7 @@ def test_the_zoom_button_enlarges_the_picture_over_the_whole_content():
         "the stream was asked for the enlarged rectangle"
     )
     assert page.suspends_auto_page() is True, "the enlarged picture does not time out"
+    assert page.suspends_auto_dimming() is True, "and it stays lit while it is watched"
 
 
 def test_an_enlarged_picture_hides_the_page_buttons_and_gives_them_back():
@@ -244,6 +245,7 @@ def test_an_enlarged_picture_hides_the_page_buttons_and_gives_them_back():
     assert _visible(app, "bEntity1"), "and comes back with the page"
     assert page.picture_rect == PICTURE_RECT["landscape"], "the page is its old self"
     assert page.suspends_auto_page() is False
+    assert page.suspends_auto_dimming() is False, "and it dims like any other page again"
 
 
 def test_starting_enlarged_needs_no_press():
@@ -251,6 +253,7 @@ def test_starting_enlarged_needs_no_press():
 
     assert app.camera_streams[0]["rect"] == FULL_RECT["landscape"]
     assert page.suspends_auto_page() is True
+    assert page.suspends_auto_dimming() is True, "the option holds the display lit too"
 
 
 def test_a_render_while_enlarged_leaves_the_button_row_out():
@@ -418,6 +421,27 @@ def test_page_descriptor_claims_the_camera_page():
     assert CameraPage.DESCRIPTOR.page_name == "camera"
     assert CameraPage.DESCRIPTOR.page_id == 20
     assert CameraPage.DESCRIPTOR.type_key == "camera"
+    assert CameraPage.DESCRIPTOR.can_show_popup, "a camera tile opens the picture as a popup"
+
+
+def test_a_popup_streams_the_camera_that_opened_it():
+    """A camera popup takes its camera from the item, not from its own config."""
+    app = PageApp({CAMERA: Entity("streaming", {"friendly_name": "Front Door"})})
+    panel = HAUIPanel(
+        app,
+        {
+            "type": "camera",
+            "key": "popup_camera",
+            "item_id": CAMERA,
+            "show_in_navigation": False,
+        },
+    )
+    page = CameraPage(app, {"page_id": 20})
+    page.set_panel(panel)
+
+    assert app.camera_streams[0]["entity_id"] == CAMERA
+    assert page.entity_id == CAMERA
+    assert 'tView.txt="No camera selected"' not in app.cmds, "the popup knows its camera"
 
 
 def test_the_picture_rectangle_is_the_text_area_both_hmis_compile():

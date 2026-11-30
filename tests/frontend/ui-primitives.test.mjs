@@ -222,9 +222,13 @@ test('a settings tile is one button naming its group and what the group holds', 
     }),
     settingsTile({ key: 'advanced', iconName: 'tuneVariant', label: 'Advanced',
       onClick: () => opened.push('advanced') }),
+    settingsTile({
+      key: 'screen', iconName: 'dimming', label: 'Screen', summary: 'Full 100% · off after 120 s',
+      nameOnly: true, onClick: () => opened.push('screen'),
+    }),
   ]);
   const tiles = [...root.querySelectorAll('[data-settings-tile]')];
-  assert.deepEqual(tiles.map((tile) => tile.dataset.settingsTile), ['schedule', 'advanced']);
+  assert.deepEqual(tiles.map((tile) => tile.dataset.settingsTile), ['schedule', 'advanced', 'screen']);
 
   // The accessible name is the group plus its value line, on the button itself.
   const schedule = byRole(root, 'button', { name: 'Schedule', exact: false });
@@ -232,6 +236,19 @@ test('a settings tile is one button naming its group and what the group holds', 
   assert.equal(accessibleName(schedule).replace(/\s+/g, ' ').trim(), 'Schedule 3 entries');
   schedule.dispatchEvent(new Event('click', { bubbles: true }));
   assert.deepEqual(opened, ['schedule']);
+
+  // The values follow the name on the same line, so a tile stays one row.
+  const line = tiles[0].querySelector('.haui-settings-tile-text');
+  assert.deepEqual([...line.children].map((child) => child.className),
+    ['haui-settings-tile-name', 'haui-settings-tile-value']);
+  assert.equal(tiles[1].querySelector('.haui-settings-tile-value'), null);
+
+  // A tile with no room beside its name shows the name alone and keeps the values
+  // in its tooltip, so nothing the group holds is lost.
+  const crowded = tiles[2];
+  assert.ok(crowded.classList.contains('is-name-only'));
+  assert.equal(crowded.getAttribute('title'), 'Screen · Full 100% · off after 120 s');
+  assert.equal(crowded.textContent.replace(/\s+/g, ' ').trim(), 'Screen Full 100% · off after 120 s');
 
   // No nested control: the whole tile is the button.
   assert.equal(root.querySelector('button button, button a, button [role="button"]'), null);

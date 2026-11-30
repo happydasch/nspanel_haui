@@ -31,4 +31,6 @@ WIFI:S:<SSID>;T:WPA;P:<PASSWORD>;;
 
 - **Tap the code** to switch between the large and the small size. The zoom button in the header does the same.
 - **The idle page waits** while the large code is shown, whether it was opened with a tap on the code or with the zoom button: it does not open, so guests have time to scan it.
+- **The display stays lit** while the large code is shown: it does not dim or turn off
+  underneath the phone that is scanning it. The small code dims like any other panel.
 - An item value longer than 19 characters continues on a second line.

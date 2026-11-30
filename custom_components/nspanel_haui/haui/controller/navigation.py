@@ -568,7 +568,8 @@ class HAUINavigationController(HAUIBase):
         self._cancel_timer("_buffer_overflow_timer")
         self._cancel_timer("_close_timeout")
 
-    # inactivity: one level-triggered check for auto-navigate-home and the idle page
+    # inactivity: one level-triggered check for auto-navigate-home, the idle
+    # page and a page that holds the display lit
 
     def prepare_resume(self) -> None:
         """Start the inactivity clock again after a (re)connect.
@@ -598,9 +599,25 @@ class HAUINavigationController(HAUIBase):
             return
         if self.panel is None or self.page is None:
             return
+        self._hold_display()
         age = time.monotonic() - self._activity_ts
         self._check_nav_home(age)
         self._maybe_open_idle(age)
+
+    def _hold_display(self) -> None:
+        """Keep the display lit while the current page suspends auto dimming.
+
+        Dimming and display-off belong to the firmware and follow its
+        interaction clock, so rewinding that clock every second is the only
+        lever the hub has - and all it needs: an enlarged QR code or camera
+        picture stays readable for as long as it is on. A dark display is left
+        dark, and never woken by the hold.
+        """
+        if self.page is None or not self.page.suspends_auto_dimming():
+            return
+        if not self.app.device.display_visible:
+            return
+        self.app.device.reset_interaction_timer()
 
     def _maybe_open_idle(self, age: float) -> None:
         """Open the idle page when every condition holds, else do nothing."""

@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 from PIL import Image, ImageDraw
 
+from custom_components.nspanel_haui.haui.page.media import ICON_RECT
 from custom_components.nspanel_haui.haui.utils.image_program import Rect, display_size
+from custom_components.nspanel_haui.hub.media_cover import COVER_RUN_BUDGET, COVER_TOLERANCE
 from scripts.image_program.gen_image_preview import (
     load_image,
     main,
@@ -93,10 +95,11 @@ def test_a_render_writes_the_reference_and_one_tile_per_pass(tmp_path):
 
 
 def test_a_progressive_render_draws_the_coarse_layers_first(tmp_path):
+    rect = Rect(10, 10, 120, 120)
     passes = _render(
         tmp_path,
         data=_detail_png(),
-        rect=Rect(10, 10, 120, 120),
+        rect=rect,
         progressive=True,
         budget=600,
     )
@@ -110,10 +113,18 @@ def test_a_progressive_render_draws_the_coarse_layers_first(tmp_path):
     layers = [runs for _name, runs in passes[:-1]]
     assert layers
     assert all(0 < len(layer) < len(picture) for layer in layers)
-    # Each pass starts with its own clearing fill of the whole rectangle, so the
-    # picture paints over the layers and the tile never blanks out.
+    # Only the first pass clears the rectangle (``image_program``): the picture
+    # paints over the layers instead of blanking them, which is why its runs start
+    # with a block rather than a whole-rectangle fill.
+    clear = f"{rect.x},{rect.y},{rect.w},{rect.h}"
+    clears = [
+        run
+        for _name, runs in passes
+        for run in runs
+        if run.split(" ")[1].rsplit(",", 1)[0] == clear
+    ]
+    assert clears == [layers[0][0]]
     assert all(run.startswith("fill ") for run in [*layers[0], *picture])
-    assert layers[0][0].split(",")[2:4] == picture[0].split(",")[2:4]
 
 
 def test_the_pass_tile_is_the_picture_the_panel_would_paint(tmp_path):
@@ -174,6 +185,68 @@ def test_the_command_line_fails_on_a_file_that_is_no_image(tmp_path, capsys):
 
     # The reason is the whole point of the exit status being 1, not a traceback.
     assert "could not be decoded" in capsys.readouterr().err
+
+
+def test_the_cover_recipe_is_the_sleeve_the_panel_draws_a_cover_in(tmp_path, capsys):
+    """``--cover`` draws the media page's sleeve, with the numbers the page uses.
+
+    A cover is planned with its own budget and tolerance (``hub/media_cover.py``),
+    so a sheet rendered with ``show_image``'s defaults understates how far the
+    sleeve's picture collapses. The summary line names what was drawn with.
+    """
+    source = tmp_path / "cover.png"
+    source.write_bytes(_png_bytes())
+
+    assert main([str(source), "--cover", "--portrait", "--out", str(tmp_path / "c.png")]) == 0
+
+    sleeve = ICON_RECT["portrait"]
+    out = capsys.readouterr().out
+    assert f"rect at ({sleeve.x}, {sleeve.y}) {sleeve.w}x{sleeve.h}" in out
+    assert f"{COVER_RUN_BUDGET} runs at tolerance {COVER_TOLERANCE}" in out
+
+
+def test_a_cover_sheet_follows_the_orientation_and_the_flags_beside_it(tmp_path, capsys):
+    source = tmp_path / "cover.png"
+    source.write_bytes(_png_bytes())
+
+    assert main([str(source), "--cover", "--out", str(tmp_path / "c.png")]) == 0
+    sleeve = ICON_RECT["landscape"]
+    assert f"rect at ({sleeve.x}, {sleeve.y}) {sleeve.w}x{sleeve.h}" in capsys.readouterr().out
+
+    assert (
+        main(
+            [
+                str(source),
+                "--cover",
+                "--tolerance",
+                "0",
+                "--budget",
+                "120",
+                "--w",
+                "40",
+                "--out",
+                str(tmp_path / "d.png"),
+            ]
+        )
+        == 0
+    )
+    out = capsys.readouterr().out
+    assert "120 runs at tolerance 0" in out, "a flag named beside --cover still wins"
+    assert f"rect at ({sleeve.x}, {sleeve.y}) 40x{sleeve.h}" in out
+
+
+def test_a_render_merges_within_the_tolerance_it_is_given(tmp_path):
+    """The tolerance is a knob here, not the module's default: a wider one merges more.
+
+    ``show_image`` uses ``COLOUR_TOLERANCE`` and a cover the wider
+    ``COVER_TOLERANCE``; a sheet rendered with the wrong one shows a picture the
+    panel does not draw.
+    """
+    data = _detail_png()
+    exact = _render(tmp_path, data=data, rect=Rect(10, 10, 120, 120), budget=800, tolerance=0)
+    merged = _render(tmp_path, data=data, rect=Rect(10, 10, 120, 120), budget=800, tolerance=40)
+
+    assert len(merged[-1][1]) < len(exact[-1][1])
 
 
 def test_a_local_file_is_read_from_disk(tmp_path):

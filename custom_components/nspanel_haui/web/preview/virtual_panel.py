@@ -45,7 +45,7 @@ from ...haui.mapping.const import (
 )
 from ...haui.mapping.descriptor import _
 from ...haui.mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING
-from ...haui.page.camera import picture_rect, quality_profile
+from ...haui.page.camera import CameraPage, picture_rect, quality_profile
 from ...haui.utils.draw_wire import DRAW_FORMAT_PACKED, decode_program
 from ...haui.utils.image_stream import ImageStreamError
 from ...haui.utils.page import get_page_class_for_panel, get_page_id_for_panel
@@ -988,13 +988,21 @@ class _RenderApp:
         """Nothing was started, so nothing is stopped."""
 
     def request_picture(self, url: str, rect: Any, on_done: Any) -> None:
-        """A render never fetches a picture: the card would wait for a download.
+        """Replay the program the panel drew for this picture; never fetch one.
 
         A card repaints from the page's own commands, and nothing here may reach
-        the network or the app's worker - the player's icon and the info page's
-        picture name stand in for the picture, as they do on a panel that is still
-        waiting for it.
+        the network or the app's worker: the cover the device drew whole for this
+        very picture is replayed as it was painted (``CoverPrograms``), so a card
+        of a media page shows the sleeve the panel shows. A picture the device has
+        not drawn is no picture here either - the player's icon and the info
+        page's picture name stand in for it, as on a panel still waiting.
         """
+        runs = self._app.cover_program(url, rect)
+        if runs:
+            on_done(runs, None)
+
+    def remember_cover(self, url: str, rect: Any, runs: list[str]) -> None:
+        """A render confirms nothing: the device's own cache is not its to write."""
 
 
 class _StreamApp(_RenderApp):
@@ -1449,7 +1457,9 @@ class VirtualPanelHost:
           device is showing still previews the picture, at the quality the panel
           is set to. A camera that does not answer keeps the page's placeholder.
         """
-        if panel_config.get("type") != "camera":
+        if get_page_class_for_panel(str(panel_config.get("type", ""))) is not CameraPage:
+            # Matched by page, not by type: the camera popup's key is a panel type
+            # of its own (``popup_camera``), and its card is a camera picture too.
             return []
         entity_id = _panel_entity(panel_config)
         if self._panel_source is not None:

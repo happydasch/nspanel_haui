@@ -40,7 +40,8 @@ is two and a quarter times as many rectangles as *Medium* makes of it. *Low* is 
 coarse mosaic that keeps moving scenes honest at four frames a second. Whatever
 you pick, an update only ever pays for the cells that actually changed, and
 neighbouring cells of almost the same shade share one rectangle, so a photograph
-does not cost the picture a step of detail.
+does not cost the picture a step of detail — and a picture is painted in blocks of
+several rows, never as one line per row.
 
 ## How it behaves
 
@@ -54,11 +55,15 @@ does not cost the picture a step of detail.
 - **An enlarged picture does not time out.** For as long as it is on, the page stays
   where it is instead of returning to the idle page — the same hold the QR panel's big
   code has, since nobody wants a full-screen view to disappear while they watch it.
+  The display also stays at full brightness instead of dimming out, so the picture is
+  never shown dimmed; normal dimming and display-off return with the small layout or
+  when the page is left.
 - **The picture starts after the page is up.** Until the first snapshot arrives the panel shows *Waiting for the camera*; a panel without a camera entity shows *No camera selected* and never fetches one.
 - **The first snapshot sharpens in stages.** One fill sets the background, large blocks show the scene quickly, then smaller blocks paint over it until the selected quality is reached. How long that takes depends on the camera, the scene and the display.
 - **Only what changed is painted.** The hub compares each snapshot with what the display is showing; a scene that has not changed sends no display commands at all.
 - **Each update takes as long as it takes.** A frame that arrives while the display is still painting the previous one is dropped rather than queued, so the panel always shows the newest picture it could paint instead of falling behind.
-- **A busy scene is painted coarser rather than slower.** When an update would cost more rectangles than its share of the frame budget — a scene in motion, a very detailed picture — the hub uses larger cells for it, so the frames keep coming. The picture returns to the quality you picked as soon as the scene calms down.
+- **One big change is a single picture.** When the whole scene changes at once — the camera's night mode switches, a light comes on — the picture is repainted in one pass at the quality you chose, in about the time the first snapshot takes. A scene that keeps every frame that busy is what gets drawn with larger cells, so the frames keep coming; it never gets finer than the quality you picked.
+- **A dark, grainy camera is smoothed, not striped.** A camera's sensor noise would otherwise reach the display as rows of slightly different shade, which reads as horizontal lines across the picture. The hub averages that noise out of the picture before it plans the rectangles, and it keeps edges and small details such as a lit window or a bird, so the picture stays calm and recognisable instead of costing a whole rectangle per row.
 - **A sleeping display pauses the picture, it does not end it.** The stream stops asking for snapshots while the panel is dark and paints the whole area again as soon as it wakes, so the picture is never a stale one from hours ago and nothing keeps running into a dark display.
 - **A camera that stops answering keeps its last picture.** The stream retries, slows down to an attempt every thirty seconds once it has missed a handful in a row, and carries on by itself when the camera comes back — you do not have to leave the page and return.
 - **Leaving the page ends the stream.** So does a TFT install — before the display refuses the next frame. Nothing keeps running in the background.
@@ -85,3 +90,16 @@ does not cost the picture a step of detail.
   it recorded, and the stream then paints it whole for the viewer instead.
 
 The picture is drawn over the page, so the stream ends the moment any other panel opens on top of it — a notification popup included — and it starts again when the camera page is shown again. Closing a popup therefore brings the picture back with a full frame. The magnifier's other area is a different rectangle, so it is a different stream: the old one ends, the picture it was still painting into the area it gives up is dropped at once instead of finishing, and the new one paints its whole area, which is also why the area the old layout left goes back to the page's background colour first.
+
+## Popup
+
+Tapping a camera on another panel — a tile on a grid, a button in a row — opens the same
+picture as a popup (`popup_camera`) on top of it, and closing the popup returns to the
+panel you came from. The camera comes from the item that opened the popup, so one popup
+follows whichever camera you tapped; everything else — the quality, **Start enlarged** and
+the shortcuts — belongs to the popup, and is set once in **Add panel → Extend a popup**.
+The popup starts its stream when it opens and ends it when it closes, exactly as the full
+page does.
+
+<img src="../../assets/screens/landscape/popup_camera.png" alt="camera popup, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/popup_camera.png" alt="camera popup, portrait" width="142" height="213">
+

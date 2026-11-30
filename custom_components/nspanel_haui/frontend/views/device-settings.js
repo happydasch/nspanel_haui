@@ -19,7 +19,7 @@ import { idlePanelConfig, idlePanelKeys, resolveIdleKeys } from '../panel-roles.
 import { panelPills } from '../ui/panel-pills.js';
 import { gestureSection } from '../ui/gesture-section.js';
 import { scheduleSection } from '../ui/schedule-section.js';
-import { settingsTile } from '../ui/settings-tile.js';
+import { settingsTile, tileValuesOverflow } from '../ui/settings-tile.js';
 
 /**
  * The CLDR names of the weekday-only layouts, stored before they became the
@@ -235,6 +235,8 @@ class DeviceSettings extends HauiDialog {
     /** Which schedule entry and gesture are unfolded: view state, not config. */
     this._expanded = { schedule: null, gestures: null };
     this._deviceConfigForm = null;
+    /** Whether the tiles show their name alone: measured, never stored config. */
+    this._valuesHidden = false;
   }
 
   willUpdate(changed) {
@@ -248,6 +250,53 @@ class DeviceSettings extends HauiDialog {
         JSON.stringify(value) !== JSON.stringify(previous[key])))
       : {};
     this._deviceConfigForm = this.config ? { ...this.config, ...edits } : null;
+  }
+
+  updated() {
+    this._watchTileFit();
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    // A sidebar that is put back after being taken out measures its grid again; Lit does
+    // not update a re-attached element by itself.
+    if (this.hasUpdated) this._watchTileFit();
+  }
+
+  disconnectedCallback() {
+    this.__tileObserver?.disconnect();
+    this.__tileObserver = null;
+    this.__tileGrid = null;
+    super.disconnectedCallback();
+  }
+
+  /**
+   * Keep the tiles' values beside their names only while every one of them fits. The
+   * sidebar is drag-resizable, so the landing is measured again whenever the grid
+   * changes width.
+   */
+  _watchTileFit() {
+    const grid = this.renderRoot?.querySelector?.(".haui-settings-grid");
+    if (grid !== this.__tileGrid) {
+      this.__tileObserver?.disconnect();
+      this.__tileObserver = null;
+      this.__tileGrid = grid || null;
+      if (grid && typeof ResizeObserver === "function") {
+        this.__tileObserver = new ResizeObserver(() => this._fitTiles());
+        this.__tileObserver.observe(grid);
+      }
+    }
+    this._fitTiles();
+  }
+
+  _fitTiles() {
+    // Only the landing has tiles; an open group's page leaves the flag as it was.
+    if (!this.__tileGrid) return;
+    const hidden = tileValuesOverflow(this.renderRoot);
+    // Only a change re-renders, so the measurement cannot feed itself.
+    if (hidden === this._valuesHidden) return;
+    this._valuesHidden = hidden;
+    this.requestUpdate();
   }
 
   /** Open one group, replacing the grid (or the group before it). @param {string} key */
@@ -297,6 +346,7 @@ class DeviceSettings extends HauiDialog {
           iconName: entry.iconName,
           label: entry.label(),
           summary: entry.summary(cfg, context),
+          nameOnly: this._valuesHidden,
           onClick: () => this._openSection(entry.key),
         }))}
       </div>`;

@@ -37,8 +37,7 @@ wrote .dev/image-preview.png — tiles: ideal fit | layer 1 | layer 2 | full
 A progressive draw is three passes: two coarse layers (32-pixel blocks, then 8)
 and the picture over them, so the sheet gets a tile per pass. The layers may only
 use the runs the picture's own plan leaves over, so they never cost it detail —
-`full` above is 252 runs at cell 3, where sharing its budget with a preview drew
-it at cell 4.
+`full` above is 252 runs at cell 3.
 
 | Option | Default | Meaning |
 |--------|---------|---------|

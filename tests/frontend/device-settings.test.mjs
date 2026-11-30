@@ -8,7 +8,7 @@ import { DEVICE_CONFIG_DEFAULTS } from '../../custom_components/nspanel_haui/fro
 import {
   SETTINGS_SECTIONS, settingsSection,
 } from '../../custom_components/nspanel_haui/frontend/device-settings-sections.js';
-import { render } from './support/render.mjs';
+import { mount, render } from './support/render.mjs';
 
 /** A settings instance without Lit's update cycle, rendered on demand. */
 function settings(props = {}) {
@@ -37,6 +37,80 @@ test('the landing shows one tile per settings group and no field', () => {
   // Only the grid is on the landing: no group's fields are in the form.
   assert.equal(root.querySelector('#device-config-form input, #device-config-form select'), null);
   assert.equal(root.querySelector('#dc-brightness'), null);
+});
+
+test('the landing shows the values on every tile or on none of them', () => {
+  const config = { ...DEVICE_CONFIG_DEFAULTS };
+  const tiles = (props) => [...render(settings({ config, _deviceConfigForm: config, ...props }).dlg.render())
+    .querySelectorAll('[data-settings-tile]')];
+
+  // One flag for the whole landing: a group never decides for itself.
+  assert.deepEqual(tiles({ _valuesHidden: false }).map((tile) => tile.classList.contains('is-name-only')),
+    SETTINGS_SECTIONS.map(() => false));
+  const hidden = tiles({ _valuesHidden: true });
+  assert.deepEqual(hidden.map((tile) => tile.classList.contains('is-name-only')),
+    SETTINGS_SECTIONS.map(() => true));
+  // What a name-only tile no longer shows stays reachable in its tooltip.
+  const hardware = SETTINGS_SECTIONS.find((entry) => entry.key === 'hardware');
+  const tile = hidden.find((entry) => entry.dataset.settingsTile === 'hardware');
+  assert.equal(tile.getAttribute('title'), `${hardware.label()} · ${hardware.summary(config, {})}`);
+});
+
+test('one group whose values do not fit takes them off the whole landing, and back', async () => {
+  const config = { ...DEVICE_CONFIG_DEFAULTS };
+  // happy-dom has no layout, so the resize signal is the only way to drive the measurement.
+  const observers = [];
+  const RealResizeObserver = globalThis.ResizeObserver;
+  globalThis.ResizeObserver = class {
+    constructor(callback) { this.callback = callback; observers.push(this); }
+    observe() {}
+    disconnect() {}
+  };
+  try {
+    const element = await mount('nspanel-device-settings', { config, _deviceConfigForm: config });
+    const line = (key) => element.shadowRoot
+      .querySelector(`[data-settings-tile="${key}"] .haui-settings-tile-text`);
+    const tile = (key) => element.shadowRoot.querySelector(`[data-settings-tile="${key}"]`);
+    const widths = (values) => {
+      for (const [width, key] of values) {
+        Object.defineProperty(line(key), 'scrollWidth', { value: width, configurable: true });
+        Object.defineProperty(line(key), 'clientWidth', { value: 320, configurable: true });
+      }
+      observers.at(-1).callback();
+    };
+
+    // The hardware tile's line needs more room than the sidebar holds: no tile keeps its
+    // values, not even the ones that would have fitted.
+    widths([[420, 'hardware'], [220, 'general']]);
+    await element.updateComplete;
+    assert.ok(tile('hardware').classList.contains('is-name-only'));
+    assert.ok(tile('general').classList.contains('is-name-only'));
+    // A wider sidebar fits them all again.
+    widths([[220, 'hardware']]);
+    await element.updateComplete;
+    assert.equal(tile('hardware').classList.contains('is-name-only'), false);
+    assert.equal(tile('general').classList.contains('is-name-only'), false);
+    element.remove();
+  } finally {
+    globalThis.ResizeObserver = RealResizeObserver;
+  }
+});
+
+test('one crowded tile means the landing has no room for any group values', async () => {
+  const { tileValuesOverflow } = await import('../../custom_components/nspanel_haui/frontend/ui/settings-tile.js');
+  const tile = (key, scrollWidth, clientWidth) => ({
+    dataset: { settingsTile: key },
+    querySelector: (selector) => (selector === '.haui-settings-tile-text' ? { scrollWidth, clientWidth } : null),
+  });
+  const root = (tiles) => ({ querySelectorAll: (selector) => (selector === '[data-settings-tile]' ? tiles : []) });
+
+  // Room for every line keeps the values; a single line that needs more takes them off all.
+  assert.equal(tileValuesOverflow(root([tile('general', 220, 320), tile('hardware', 318, 320)])), false);
+  assert.equal(tileValuesOverflow(root([tile('general', 220, 320), tile('hardware', 420, 320)])), true);
+  // A tile without a value line is never crowded, and neither is one that is not rendered.
+  assert.equal(tileValuesOverflow(root([{ dataset: { settingsTile: 'screen' }, querySelector: () => null }])), false);
+  assert.equal(tileValuesOverflow({ querySelectorAll: () => [] }), false);
+  assert.equal(tileValuesOverflow(null), false);
 });
 
 test('a tile click asks the shell for that group', () => {

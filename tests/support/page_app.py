@@ -145,6 +145,8 @@ class PageApp:
         self.camera_paints: list[list[str]] = []
         # covers the page asked the hub to fetch, in order
         self.cover_requests: list[dict[str, Any]] = []
+        # the cover programs the page confirmed, as a card would replay them
+        self.covers: list[dict[str, Any]] = []
         # the areas another program painted, which their owner has to repaint
         self.painted_rects: list[Any] = []
 
@@ -219,3 +221,7 @@ class PageApp:
     def cover(self, runs: list[str] | None, error: BaseException | None = None) -> None:
         """Answer the last picture request, the way the hub answers it on the worker."""
         self.cover_requests[-1]["on_done"](runs, error)
+
+    def remember_cover(self, url: str, rect: Any, runs: list[str]) -> None:
+        """Record a cover program the page painted whole, as ``CoverPrograms`` would."""
+        self.covers.append({"url": url, "rect": rect, "runs": list(runs)})

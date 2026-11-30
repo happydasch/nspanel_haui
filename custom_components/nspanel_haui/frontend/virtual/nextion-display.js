@@ -4,7 +4,7 @@
  * Holds what a Nextion display holds: the current page, every widget's
  * attributes, the `sysN` globals, global-scope widgets (which keep their
  * values across page changes), running timers and shapes drawn with
- * `xpic`/`cirs`/`cls`. The hub's commands and the HMI's own event code both
+ * `xpic`/`cirs`. The hub's commands and the HMI's own event code both
  * run through nextion-script.js against this model; nextion-view.js renders it.
  *
  * The layout comes from `layout_<orientation>.json`, written by

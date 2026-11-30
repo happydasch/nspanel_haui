@@ -112,6 +112,41 @@ def _stream(app: Any, **kwargs: Any) -> CameraStream:
     return stream
 
 
+def test_a_whole_paint_is_logged_with_its_reason():
+    """A repaint of the whole rectangle says why it happened.
+
+    A whole paint clears the area first, so a viewer sees the picture redrawn. The
+    only way to tell a repair from the first frame - or from a stream that keeps
+    losing its picture - is the line the stream writes when it sends one.
+    """
+    from custom_components.nspanel_haui.haui.utils import image_stream
+
+    app = _app()
+    stream = _stream(app)
+    planner = stream.planner.clone()
+    planner.full_reason = image_stream.WHOLE_REPAIR
+
+    stream._send_on_worker(["fill 0,0,64,48,1024"], planner=planner)
+
+    assert any(image_stream.WHOLE_REPAIR in str(call.args[0]) for call in app.log.call_args_list), (
+        app.log.call_args_list
+    )
+
+
+def test_a_delta_is_not_logged_as_a_whole_paint():
+    """An update is the stream working; only a whole paint is worth a line."""
+    app = _app()
+    stream = _stream(app)
+    planner = stream.planner.clone()
+    assert planner.full_reason is None
+
+    stream._send_on_worker(["fill 0,0,8,8,1024"], planner=planner)
+
+    assert not any("whole paint" in str(call.args[0]) for call in app.log.call_args_list), (
+        app.log.call_args_list
+    )
+
+
 def test_a_frame_is_drawn_once_and_remembered_for_the_last_record():
     """The stream hands its program to the panel, and keeps it for the replay."""
     app = _app()
@@ -443,7 +478,6 @@ async def test_a_page_start_is_scheduled_on_the_loop_not_run_on_the_worker(monke
     assert made[0]["rect"] == RECT
     # the quality is the whole picture: density, both budgets and the rate
     assert made[0]["cell"] == 3
-    assert made[0]["min_cell"] == 3, "the stream never sharpens past the chosen density"
     assert made[0]["max_runs"] == 900
     assert made[0]["first_runs"] == 4000
     assert made[0]["fps"] == 3.0
@@ -461,9 +495,7 @@ def test_a_page_that_asks_for_the_picture_already_running_keeps_it():
     quality = PictureQuality(
         cell=4, fps=4.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
     )
-    running = _stream(
-        app, fps=4.0, cell=4, min_cell=4, cover=True, progressive=True, external=False
-    )
+    running = _stream(app, fps=4.0, cell=4, cover=True, progressive=True, external=False)
 
     camera_stream.start_page_stream(app, entity_id="camera.front_door", rect=RECT, quality=quality)
 
@@ -488,7 +520,7 @@ def test_another_rectangle_drops_the_pass_the_old_one_still_painted():
     quality = PictureQuality(
         cell=4, fps=4.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
     )
-    _stream(app, fps=4.0, cell=4, min_cell=4, cover=True, progressive=True, external=False)
+    _stream(app, fps=4.0, cell=4, cover=True, progressive=True, external=False)
 
     camera_stream.start_page_stream(
         app, entity_id="camera.front_door", rect=Rect(0, 0, 32, 24), quality=quality
@@ -512,9 +544,7 @@ async def test_a_page_that_keeps_its_stream_survives_the_stop_it_scheduled():
     quality = PictureQuality(
         cell=4, fps=4.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
     )
-    running = _stream(
-        app, fps=4.0, cell=4, min_cell=4, cover=True, progressive=True, external=False
-    )
+    running = _stream(app, fps=4.0, cell=4, cover=True, progressive=True, external=False)
 
     camera_stream.stop_page_stream(app)
     camera_stream.start_page_stream(app, entity_id="camera.front_door", rect=RECT, quality=quality)
@@ -558,7 +588,6 @@ async def test_a_start_stops_the_stream_it_replaces_once(monkeypatch):
     "change",
     [
         {"cell": 3},
-        {"min_cell": 2},
         {"max_runs": 900},
         {"first_runs": 4000},
         {"fps": 2.0},
@@ -574,13 +603,13 @@ def test_anything_that_changes_the_picture_starts_the_stream_again(change):
     new stream, started from a full paint.
     """
     app = _app()
-    running = _stream(app, fps=4.0, cell=4, min_cell=4)
+    running = _stream(app, fps=4.0, cell=4)
     wanted = CameraStream(
         _hass(),
         app,
         entity_id="camera.front_door",
         rect=RECT,
-        **{"fps": 4.0, "cell": 4, "min_cell": 4, **change},
+        **{"fps": 4.0, "cell": 4, **change},
     )
 
     assert wanted.signature != running.signature
@@ -595,7 +624,7 @@ def test_a_stream_that_had_to_coarsen_still_draws_what_the_page_asked_for():
     clears the area first) for a picture the display already shows.
     """
     app = _app()
-    running = _stream(app, fps=4.0, cell=4, min_cell=4)
+    running = _stream(app, fps=4.0, cell=4)
     running.planner.cell = 6
 
     wanted = CameraStream(
@@ -605,7 +634,6 @@ def test_a_stream_that_had_to_coarsen_still_draws_what_the_page_asked_for():
         rect=RECT,
         fps=4.0,
         cell=4,
-        min_cell=4,
         refresh_every=0,
     )
 
@@ -845,7 +873,7 @@ async def test_a_frame_the_decoder_cannot_read_does_not_end_the_stream():
 def test_the_signature_covers_the_dead_band_and_the_sandbox_flag(change):
     """Both decide what reaches the display, so a stream that differs is another."""
     app = _app()
-    running = _stream(app, fps=4.0, cell=4, min_cell=4, external=False)
+    running = _stream(app, fps=4.0, cell=4, external=False)
     wanted = CameraStream(
         _hass(),
         app,
@@ -853,7 +881,6 @@ def test_the_signature_covers_the_dead_band_and_the_sandbox_flag(change):
         rect=RECT,
         fps=4.0,
         cell=4,
-        min_cell=4,
         refresh_every=0,
         **change,
     )

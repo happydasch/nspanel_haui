@@ -229,12 +229,16 @@ class UiPrimitivesPreview extends LitElement {
             ${valueTile({ label: 'Auto dimming', iconName: 'dimming', value: 'Off', muted: true })}
           </dl>
         </section>
-        <section class="gallery-card"><h2>Settings tiles: a group, its name and one value line</h2>
+        <section class="gallery-card"><h2>Settings tiles: the values beside the name, or — with one group too wide — on none of the tiles</h2>
           <div class="haui-settings-grid">
             ${settingsTile({ key: 'general', iconName: 'settings', label: 'General', summary: 'EU (landscape) · English · Dark', onClick() {} })}
             ${settingsTile({ key: 'screen', iconName: 'dimming', label: 'Screen', summary: 'Full 100% · dimmed 15% · off after 120 s', onClick() {} })}
             ${settingsTile({ key: 'sounds', iconName: 'sound', label: 'Sounds', summary: 'Startup on · notifications off', onClick() {} })}
-            ${settingsTile({ key: 'advanced', iconName: 'tuneVariant', label: 'Advanced', summary: 'Log level: INFO · page settle 0.3 s', onClick() {} })}
+          </div>
+          <div class="haui-settings-grid">
+            ${settingsTile({ key: 'general', iconName: 'settings', label: 'General', summary: 'EU (landscape) · English · Dark', nameOnly: true, onClick() {} })}
+            ${settingsTile({ key: 'screen', iconName: 'dimming', label: 'Screen', summary: 'Full 100% · dimmed 15% · off after 120 s', nameOnly: true, onClick() {} })}
+            ${settingsTile({ key: 'sounds', iconName: 'sound', label: 'Sounds', summary: 'Startup on · notifications off', nameOnly: true, onClick() {} })}
           </div>
         </section>
         <section class="gallery-card"><h2>Update progress: transferring, past its estimate, failed</h2>

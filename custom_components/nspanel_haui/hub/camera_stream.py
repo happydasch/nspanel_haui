@@ -52,7 +52,6 @@ from ..haui.utils.image_stream import (
     DEFAULT_FRAME_RUNS,
     FIRST_FRAME_RUNS,
     MAX_FPS,
-    MIN_CELL_PX,
     MIN_FPS,
     REFRESH_EVERY,
     DeltaPlanner,
@@ -114,7 +113,6 @@ class CameraStream:
         rect: Rect,
         fps: float,
         cell: int = DEFAULT_CELL_PX,
-        min_cell: int = MIN_CELL_PX,
         band: int = DEAD_BAND,
         max_runs: int = DEFAULT_FRAME_RUNS,
         first_runs: int = FIRST_FRAME_RUNS,
@@ -132,8 +130,7 @@ class CameraStream:
             entity_id: The camera entity to draw.
             rect: Where to draw, in display pixels.
             fps: Frames per second to aim for.
-            cell: Starting cell size in display pixels.
-            min_cell: The finest cell size this stream sharpens to.
+            cell: Cell size in display pixels; a stream only ever coarsens it.
             band: Per-channel dead band before a cell is repainted.
             max_runs: Runs one update may cost.
             first_runs: Runs a full paint may cost; the detail of the picture is
@@ -154,7 +151,6 @@ class CameraStream:
         self.planner = DeltaPlanner(
             rect,
             cell=cell,
-            min_cell=min_cell,
             band=band,
             max_runs=max_runs,
             first_runs=first_runs,
@@ -234,7 +230,6 @@ class CameraStream:
             self._progressive,
             self.planner.refresh_every,
             self.cell,
-            self.planner.min_cell,
             self.planner.max_runs,
             self.planner.first_runs,
         )
@@ -632,6 +627,15 @@ class CameraStream:
                 self.planner = planner
             return "ok"
 
+        if planner is not None and planner.full_reason is not None:
+            # The one event a viewer cannot miss: a whole paint clears the area
+            # before it repaints it. Naming the reason is what tells "it redraws
+            # every so often" apart from "it repaints when something changed".
+            self.app.log(
+                f"camera stream from {self.entity_id}: whole paint "
+                f"({planner.full_reason}), {len(runs)} fills"
+            )
+
         if not self._picture_started and self._on_first_frame is not None:
             # A widget visibility command can repaint the area under it, so it
             # has to precede the fills, not the final acknowledgement.
@@ -786,7 +790,6 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
     planner = DeltaPlanner(
         rect,
         cell=quality.cell,
-        min_cell=quality.cell,
         max_runs=quality.max_runs,
         first_runs=quality.first_runs,
         refresh_every=0,
@@ -870,10 +873,9 @@ def start_page_stream(
             entity_id=entity_id,
             rect=rect,
             fps=quality.fps,
-            cell=quality.cell,
             # The quality is the density the page asked for: the stream may
             # coarsen when the display cannot keep up, never sharpen past it.
-            min_cell=quality.cell,
+            cell=quality.cell,
             max_runs=quality.max_runs,
             first_runs=quality.first_runs,
             # The page hands over an area, not a presentation, so the two things

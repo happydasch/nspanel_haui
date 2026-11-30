@@ -30,15 +30,8 @@ from .haui.utils.image_program import (
     image_plan,
 )
 from .haui.utils.image_stream import (
-    DEAD_BAND,
-    DEFAULT_CELL_PX,
-    DEFAULT_FRAME_RUNS,
-    MAX_CELL_PX,
-    MAX_FPS,
-    MAX_FRAME_RUNS,
-    MIN_CELL_PX,
-    MIN_FPS,
-    MIN_FRAME_RUNS,
+    DEFAULT_QUALITY,
+    QUALITY,
     ImageStreamError,
 )
 from .haui.version import DRAW_RUNS_FIRMWARE_VERSION, firmware_supports_draw_runs
@@ -47,12 +40,6 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, ServiceCall
 
     from .hub.app import NSPanelHAUI
-
-#: Frames per second a camera stream asks for unless the caller picks one. Two is
-#: what a full-page rectangle on this display sustains while a subject moves; a
-#: smaller rectangle or a stiller scene does better, and the stream drops frames
-#: rather than queueing them, so a higher value is safe to try.
-DEFAULT_STREAM_FPS = 2.0
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -215,18 +202,7 @@ SERVICE_START_CAMERA_STREAM_SCHEMA = vol.Schema(
         vol.Optional("y", default=0): vol.All(vol.Coerce(int), vol.Range(min=0)),
         vol.Required("w"): vol.All(vol.Coerce(int), vol.Range(min=1)),
         vol.Required("h"): vol.All(vol.Coerce(int), vol.Range(min=1)),
-        vol.Optional("fps", default=DEFAULT_STREAM_FPS): vol.All(
-            vol.Coerce(float), vol.Range(min=MIN_FPS, max=MAX_FPS)
-        ),
-        vol.Optional("cell", default=DEFAULT_CELL_PX): vol.All(
-            vol.Coerce(int), vol.Range(min=MIN_CELL_PX, max=MAX_CELL_PX)
-        ),
-        vol.Optional("band", default=DEAD_BAND): vol.All(
-            vol.Coerce(int), vol.Range(min=0, max=255)
-        ),
-        vol.Optional("max_runs", default=DEFAULT_FRAME_RUNS): vol.All(
-            vol.Coerce(int), vol.Range(min=MIN_FRAME_RUNS, max=MAX_FRAME_RUNS)
-        ),
+        vol.Optional("quality", default=DEFAULT_QUALITY): vol.In(list(QUALITY)),
     }
 )
 SERVICE_STOP_CAMERA_STREAM_SCHEMA = vol.Schema(
@@ -881,15 +857,16 @@ async def _handle_start_camera_stream(hass: HomeAssistant, call: ServiceCall) ->
         )
     try:
         for dev_name, app in targets:
+            quality = QUALITY[str(call.data["quality"])]
             stream = CameraStream(
                 hass,
                 app,
                 entity_id=camera,
                 rect=rects[dev_name],
-                fps=float(call.data["fps"]),
-                cell=int(call.data["cell"]),
-                band=int(call.data["band"]),
-                max_runs=int(call.data["max_runs"]),
+                fps=quality.fps,
+                cell=quality.cell,
+                max_runs=quality.max_runs,
+                first_runs=quality.first_runs,
                 progressive=True,
             )
             await stream.async_start()

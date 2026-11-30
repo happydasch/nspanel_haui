@@ -104,6 +104,7 @@ class PopupPanelKey(StrEnum):
     POPUP_UNLOCK = "popup_unlock"
     POPUP_ALARM = "popup_alarm"
     POPUP_TIMER = "popup_timer"
+    POPUP_CAMERA = "popup_camera"
 
 
 # Hub-driven popups: an edited copy keeps no PIN or auto-close.

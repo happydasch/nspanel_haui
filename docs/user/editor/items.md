@@ -111,6 +111,7 @@ Tapping an item opens the popup for its entity type:
 | `cover` | `popup_cover` |
 | `climate` | `popup_climate` |
 | `alarm_control_panel` | `popup_alarm` |
+| `camera` | `popup_camera` |
 
 Other types run their normal action, such as toggle or press.
 

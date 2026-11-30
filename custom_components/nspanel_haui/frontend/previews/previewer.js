@@ -1,6 +1,7 @@
 // Panel thumbnails replay the hub's virtual_panel/render commands in the
 // real display layout. A remembered render fills in until the hub responds.
 import { readStorage, writeStorage } from '../dom-helpers.js';
+import { panelPageType } from '../constants.js';
 import { NextionDisplay } from '../virtual/nextion-display.js';
 import { noopScheduler } from './simulator.js';
 
@@ -79,7 +80,7 @@ export function loadPanelRender(context, panel, byKey) {
   // A camera card carries the picture the hub planned for it, and a picture is out
   // of date by the next mount: it is shown when it arrives, never kept for a later
   // one - and it is far too big to hold in localStorage beside the other renders.
-  const keep = panel.type !== 'camera';
+  const keep = panelPageType(panel.type) !== 'camera';
   const promise = api.preview.render(context.entryId, device, target).then((render) => {
     // The mounted frame has its own guard; a late response must not replace
     // the thumbnail the next mount will read from the shared cache.

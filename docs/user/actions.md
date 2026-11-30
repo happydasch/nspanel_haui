@@ -213,7 +213,10 @@ data:
   picture is drawn in three passes: big blocks first (32 pixels), then finer ones
   (8), and then the finished picture over them, so the rectangle is never empty
   while the rest of the draw crosses the link and every step is visibly sharper
-  than the last. The layers may only use the rectangles the picture's own plan
+  than the last. Only the first pass wipes the rectangle to the picture's own
+  colour; each pass after it repaints the blocks the one before got wrong, so the
+  picture sharpens instead of blinking back to a flat colour between them. The
+  layers may only use the rectangles the picture's own plan
   left over — `quality` is the whole draw, not the picture plus a preview — so
   they never cost it detail: a budget with nothing to spare is drawn in one pass,
   and a picture already at one block per display pixel is drawn once rather than
@@ -280,10 +283,16 @@ what changed.
 | `camera` | yes | — | The camera entity to draw |
 | `x`, `y` | no | `0` | Top-left corner of the rectangle, in display pixels |
 | `w`, `h` | yes | — | Size of the rectangle, in display pixels |
-| `fps` | no | `2` | How often to try for a new frame, 0.1–10 |
-| `cell` | no | `4` | Size of one rectangle in pixels, 2–24 (smaller is sharper, slower) |
-| `band` | no | `24` | How far a colour must move before it is repainted, per channel |
-| `max_runs` | no | `1200` | The most rectangles one *update* may cost, 40–2400 |
+| `quality` | no | `mid` | `high`, `mid` or `low`: how sharp the picture is and how often it tries for a new one |
+
+The three qualities are the ones the camera panel offers, and each is a whole
+setting rather than a knob to tune:
+
+| Quality | Block size | Frames a second | Best for |
+|---------|-----------|-----------------|----------|
+| `high` | 2 px | about 1 | a small rectangle, a still camera, the most detail the display can show |
+| `mid` | 3 px | about 2 | the default: a recognisable picture that keeps up |
+| `low` | 6 px | about 4 | a large rectangle, or a camera that pans |
 
 ```yaml
 action: nspanel_haui.start_camera_stream
@@ -294,7 +303,7 @@ data:
   y: 40
   w: 240
   h: 160
-  fps: 2
+  quality: mid
 ```
 
 ```yaml
@@ -312,30 +321,33 @@ data:
   stops answering (five failures in a row).
 - **Only what changed is painted.** The hub keeps a model of what the panel is
   showing and repaints a rectangle only when the picture has really moved away
-  from it — by more than `band` per colour channel. That threshold is what makes a
-  camera usable at all: without it, sensor noise and a flickering lamp would
-  repaint the whole picture every frame. Raise `band` on a noisy camera that
-  repaints too much; lower it if a slow gradient looks patchy.
+  from it. That threshold is what makes a camera usable at all: without it, sensor
+  noise and a flickering lamp would repaint the whole picture every frame. Sensor
+  noise is smoothed out of the picture itself as well, so a dark, grainy camera
+  looks calm instead of striped — nothing to tune.
 - **A still scene is free.** With nothing moving, no rectangles are sent — the
-  panel and the camera keep running for nothing. A full repaint comes round every
-  60 frames anyway, so a slow drift (a wall darkening through the evening) cannot
-  stay wrong. The camera **panel** turns that timer off: its picture is painted
-  whole once, when it appears, and a drift is corrected cell by cell.
+  panel and the camera keep running for nothing — and the picture is never
+  redrawn on a timer: a slow drift (a wall darkening through the evening) is
+  corrected cell by cell as it crosses the threshold. The area is painted whole
+  only when it really has to be: when the picture first appears, after the
+  display woke up, after something else drew over it, or at a coarser detail than
+  the frame needed. Each of those is logged with its reason.
 - **A camera that moves is expensive.** Pan, tilt or zoom moves every part of the
-  picture, so a full-page rectangle at `cell: 4` costs several thousand rectangles
-  a frame — a second or more per frame. Fit a fixed camera; if the picture must
-  move, coarsen `cell` and lower `fps` until the log is quiet.
-- **It is a mosaic, but a fine one.** The picture is a grid of `cell`-pixel
-  rectangles: a 480x268 rectangle at `cell: 4` is 120x67 blocks. A face is
-  recognisable at that size; a number plate usually is not. `cell: 2` is the finest
-  the display can take and costs four times the runs.
-- **The paint that shows the picture is the sharp one.** The first frame may spend
-  up to six times `max_runs` — a few thousand rectangles, about a second on the
-  wire — because that paint is where the detail comes from; the updates after it pay
-  only for what changed.
-- **The stream coarsens itself.** An update that would cost more than `max_runs` is
-  drawn with bigger rectangles instead of taking longer, and the cell size stays
-  there while the scene stays busy, so `cell` is a starting point.
+  picture, so a full-page rectangle costs several thousand rectangles a frame — a
+  second or more per frame. Fit a fixed camera; if the picture must move, choose
+  `quality: low`.
+- **It is a mosaic, but a fine one.** The picture is a grid of blocks: a 480x268
+  rectangle is 240x134 blocks at `high` and 160x90 at `mid`. A face is recognisable
+  at that size; a number plate usually is not.
+- **The paint that shows the picture is the sharp one.** The first frame spends
+  several times what an update does — a few thousand rectangles, about a second on
+  the wire — because that paint is where the detail comes from; the updates after it
+  pay only for what changed.
+- **A big change is one picture, not a step down in detail.** When a whole scene
+  changes at once — a light switches on, the camera's night mode changes — the hub
+  paints the rectangle in one pass at the detail you chose instead of a thousand
+  small rectangles. Only a scene that keeps every frame that busy is drawn coarser,
+  and the picture never gets sharper than the quality you picked.
 - **It draws over the page you are on, and stops when you leave.** The rectangle
   covers whatever the page had there; the widgets of other panels are untouched.
   Surviving a page change would mean repainting a page the stream was never meant
@@ -364,7 +376,7 @@ automation:
           y: 40
           w: 240
           h: 160
-          fps: 2
+          quality: mid
       - delay: "00:01:00"
       - action: nspanel_haui.stop_camera_stream
         data:

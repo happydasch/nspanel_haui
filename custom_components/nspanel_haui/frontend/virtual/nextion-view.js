@@ -108,10 +108,24 @@ function box(attrs) {
   return `left:${attrs.x}px;top:${attrs.y}px;width:${attrs.w}px;height:${attrs.h}px;`;
 }
 
+/**
+ * The radius a widget paints its own area with, as the panel draws it.
+ *
+ * `dis` is a percentage of half the widget's shorter side: 0 is square, 100
+ * rounds the box into a pill (every slider here), and a bar takes a share of
+ * its height (the media progress bar's 25 %). Everything else keeps 0.
+ */
+export function cornerStyle(attrs) {
+  const percent = Math.min(Math.max(Number(attrs.dis) || 0, 0), 100);
+  const radius = (Math.min(attrs.w, attrs.h) * percent) / 200;
+  return radius > 0 ? `border-radius:${radius}px;` : '';
+}
+
 function renderTextWidget(comp, layout, ctx, text) {
   const a = comp.attrs;
   const fill = fillAttrs(comp);
-  const style = box(a) + backgroundStyle(fill, a, ctx.pictureUrl) + fontStyle(layout, a.font)
+  const style = box(a) + backgroundStyle(fill, a, ctx.pictureUrl) + cornerStyle(a)
+    + fontStyle(layout, a.font)
     + `color:${color(fill.pco)};justify-content:${ALIGN_X[a.xcen] || 'flex-start'};`
     + `align-items:${ALIGN_Y[a.ycen] || 'flex-start'};text-align:${TEXT_ALIGN[a.xcen] || 'left'};`
     + `white-space:${a.isbr ? 'pre-wrap' : 'pre'};`
@@ -124,6 +138,7 @@ function renderSlider(comp, ctx) {
   const span = Math.max(a.maxval - a.minval, 1);
   const pct = Math.min(100, Math.max(0, ((a.val - a.minval) / span) * 100));
   const vertical = a.mode === 1;
+  const corner = cornerStyle(a);
   const track = backgroundStyle({ sta: a.sta, bco: a.bco, pic: a.pic, picc: a.picc }, a, ctx.pictureUrl);
   const fillColor = a.bco1 !== undefined ? `background:${color(a.bco1)};` : '';
   const fill = vertical
@@ -134,22 +149,29 @@ function renderSlider(comp, ctx) {
     const pos = vertical
       ? `left:calc(50% - ${a.wid / 2}px);bottom:calc(${pct}% - ${a.hig / 2}px);`
       : `top:calc(50% - ${a.hig / 2}px);left:calc(${pct}% - ${a.wid / 2}px);`;
-    cursor = html`<div class="vp-slider-cursor" style="${pos}width:${a.wid}px;height:${a.hig}px;background:${color(a.pco)};"></div>`;
+    // `psta` is the cursor's fill: 0 circular (every slider here), 2 square, 1 an
+    // image the HMI does not use - the box stands in for it.
+    const shape = a.psta === 0 ? 'border-radius:50%;' : '';
+    cursor = html`<div class="vp-slider-cursor" style="${pos}width:${a.wid}px;height:${a.hig}px;${shape}background:${color(a.pco)};"></div>`;
   }
-  return html`<div class="vp-widget vp-slider" data-comp=${comp.id} style="${box(a)}${track}"><div class="vp-slider-fill" style=${fill}></div>${cursor}</div>`;
+  // The slid part and the cursor stay inside the rounded area the panel paints.
+  const clip = corner ? 'overflow:hidden;' : '';
+  return html`<div class="vp-widget vp-slider" data-comp=${comp.id} style="${box(a)}${corner}${clip}${track}"><div class="vp-slider-fill" style=${fill}></div>${cursor}</div>`;
 }
 
 function renderProgress(comp) {
   const a = comp.attrs;
   const pct = Math.min(100, Math.max(0, a.val));
   const fill = a.dez ? `bottom:0;left:0;width:100%;height:${pct}%;` : `top:0;left:0;height:100%;width:${pct}%;`;
-  return html`<div class="vp-widget" data-comp=${comp.id} style="${box(a)}background:${color(a.bco)};"><div class="vp-slider-fill" style="${fill}background:${color(a.pco)};"></div></div>`;
+  const corner = cornerStyle(a);
+  const clip = corner ? 'overflow:hidden;' : '';
+  return html`<div class="vp-widget" data-comp=${comp.id} style="${box(a)}${corner}${clip}background:${color(a.bco)};"><div class="vp-slider-fill" style="${fill}background:${color(a.pco)};"></div></div>`;
 }
 
 function renderPicture(comp, ctx) {
   const a = comp.attrs;
   if (a.pic === undefined || a.pic === NO_PICTURE) return nothing;
-  return html`<div class="vp-widget" data-comp=${comp.id} style="${box(a)}background:url(${ctx.pictureUrl(a.pic)}) 0 0 no-repeat;"></div>`;
+  return html`<div class="vp-widget" data-comp=${comp.id} style="${box(a)}${cornerStyle(a)}background:url(${ctx.pictureUrl(a.pic)}) 0 0 no-repeat;"></div>`;
 }
 
 const qrPathCache = new Map();
@@ -170,7 +192,10 @@ export function qrPath(text) {
 
 function renderQr(comp) {
   const a = comp.attrs;
-  const style = `${box(a)}background:${color(a.bco)};`;
+  const corner = cornerStyle(a);
+  // A rounded box clips the modules it holds, as the panel does.
+  const clip = corner ? 'overflow:hidden;' : '';
+  const style = `${box(a)}${corner}${clip}background:${color(a.bco)};`;
   if (!a.txt) return html`<div class="vp-widget" data-comp=${comp.id} style=${style}></div>`;
   const { d, size } = qrPath(a.txt);
   // One module of quiet zone, like the display draws.

@@ -122,7 +122,7 @@ A panel with **Show in navigation** off opens *on top of* the current panel; clo
 
 The built-in popups open the same way:
 
-- entity popups: `popup_light`, `popup_media_player`, `popup_vacuum`, `popup_climate`, `popup_cover`, `popup_timer`, `popup_alarm`
+- entity popups: `popup_light`, `popup_media_player`, `popup_vacuum`, `popup_climate`, `popup_cover`, `popup_timer`, `popup_alarm`, `popup_camera`
 - `popup_notify`, `popup_select`, `popup_unlock`
 - Settings and About
 
@@ -156,7 +156,7 @@ You can change the built-in **popups**, not the other built-in panels.
 
 | Popup | What you can edit |
 |-------|-------------------|
-| Entity popups (`popup_light`, `popup_climate`, `popup_media_player`, `popup_cover`, `popup_vacuum`, `popup_timer`, `popup_alarm`) | Everything the panel type offers. The entity still comes from the item that opens the popup. |
+| Entity popups (`popup_light`, `popup_climate`, `popup_media_player`, `popup_cover`, `popup_vacuum`, `popup_timer`, `popup_alarm`, `popup_camera`) | Everything the panel type offers. The entity still comes from the item that opens the popup. |
 | **Notify**, **Select**, **Unlock** | Title and **Color theme**. A PIN or auto-close would get in the way, so they are not offered. |
 
 A changed popup keeps the built-in value for everything you leave unset. Its key and **Show in navigation** cannot be changed; it stays a popup. **System**, **Blank**, **Settings** and **About** cannot be changed and are not listed.

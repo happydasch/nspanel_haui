@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import io
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, NamedTuple
 
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
@@ -42,10 +42,12 @@ COLOUR_TOLERANCE: Final = 8
 # full-page photograph is supported.
 MAX_RECOMMENDED_CELL_PX: Final = 12
 # Coarse layers a progressive draw paints before the picture, as ``(cell, runs)``,
-# coarsest first. A layer spends only runs the picture's plan left over. The first
-# step is what a sleeve or an info picture shows for the first second: 32 pixels
-# is a handful of blocks on a 170 px rectangle, 16 reads as the picture (< 0.1 s).
-PROGRESSIVE_PASSES: Final = ((16, 320), (8, 1200))
+# coarsest first. A layer spends only runs the picture's plan left over. The steps
+# halve, so the picture sharpens in even jumps whatever it is: on a media sleeve a
+# photograph shows 16-pixel blocks after 0.1 s, 8 after 0.5 s, 4 after 1.4 s, and
+# then itself - where two steps left it on 8-pixel blocks for the seven or more
+# seconds the whole paint takes.
+PROGRESSIVE_PASSES: Final = ((16, 320), (8, 1200), (4, 2600))
 # The canvas is the picture's most common colour (``_dominant_colour``), counted
 # on a sample of at most this many pixels a side.
 CANVAS_SAMPLE: Final = 64
@@ -107,25 +109,101 @@ def display_size(portrait: bool) -> tuple[int, int]:
 
 @dataclass(slots=True)
 class _Span:
-    """A rectangle of one colour, grown as rows repeat it."""
+    """A rectangle of one colour, in display pixels."""
 
     x: int
     y: int
     w: int
     h: int
     rgb: tuple[int, int, int]
-    #: Whether some cell in it is beyond the tolerance from what the panel shows,
-    #: so a pass over an earlier one has to paint it (``_spans``).
-    fresh: bool = True
 
 
-def _close(a: tuple[int, int, int], b: tuple[int, int, int], tolerance: int) -> bool:
-    """Whether two colours may become one run."""
+class CellRect(NamedTuple):
+    """A rectangle of one colour in grid coordinates, measured in cells.
+
+    Attributes:
+        top: First row of the rectangle.
+        left: First column of the rectangle.
+        height: Rows the rectangle spans.
+        width: Columns the rectangle spans.
+    """
+
+    top: int
+    left: int
+    height: int
+    width: int
+
+
+def close_colours(a: tuple[int, int, int], b: tuple[int, int, int], tolerance: int) -> bool:
+    """Whether two colours may become one run.
+
+    The one definition of "the same colour" for everything that merges cells into
+    ``fill`` rectangles - this module's passes and a camera stream's frames
+    (``image_stream``), which work in RGB565 and decode first.
+    """
     return (
         abs(a[0] - b[0]) <= tolerance
         and abs(a[1] - b[1]) <= tolerance
         and abs(a[2] - b[2]) <= tolerance
     )
+
+
+def cover_rectangles(
+    rows: int,
+    cols: int,
+    *,
+    same: Callable[[int, int, int, int], bool],
+    wanted: Callable[[int, int], bool] | None = None,
+) -> list[CellRect]:
+    """Cover the cells of a grid with rectangles of one colour, top to bottom.
+
+    A rectangle grows right from an uncovered cell, then down over that whole width,
+    and every cell it grows over is compared with the rectangle's **own** starting
+    colour - never with the cell before it, which would let the error walk across
+    the picture. A flat area therefore costs one run, and a photograph comes out as
+    blocks rather than stripes: joining a row to the one above only where it split
+    into the very same columns strips a picture into one run per row wherever
+    neighbouring cells differ slightly, and the display shows that as horizontal
+    lines.
+
+    Args:
+        rows: Rows in the grid.
+        cols: Columns in the grid.
+        same: Whether the cell at ``(row, col)`` may join a rectangle whose first
+            cell is ``(origin_row, origin_col)``.
+        wanted: Whether a cell has to be painted at all; ``None`` covers the whole
+            grid. A rectangle only ever covers cells this allows, so an area the
+            display already shows costs no run.
+
+    Returns:
+        The rectangles, top to bottom and left to right.
+    """
+    covered = [bytearray(cols) for _ in range(rows)]
+    rects: list[CellRect] = []
+    for row in range(rows):
+        for col in range(cols):
+            if covered[row][col] or (wanted is not None and not wanted(row, col)):
+                continue
+            width = 1
+            while (
+                col + width < cols
+                and not covered[row][col + width]
+                and (wanted is None or wanted(row, col + width))
+                and same(row, col + width, row, col)
+            ):
+                width += 1
+            height = 1
+            while row + height < rows and all(
+                not covered[row + height][col + i]
+                and (wanted is None or wanted(row + height, col + i))
+                and same(row + height, col + i, row, col)
+                for i in range(width)
+            ):
+                height += 1
+            for filled in covered[row : row + height]:
+                filled[col : col + width] = b"\x01" * width
+            rects.append(CellRect(row, col, height, width))
+    return rects
 
 
 def decode_image(data: bytes) -> Image.Image:
@@ -284,55 +362,49 @@ def _spans(
     canvas: tuple[int, int, int],
     painted: list[list[tuple[int, int, int]]] | None = None,
 ) -> list[_Span]:
-    """Merge the cell grid into rectangles, top to bottom.
+    """The grid as display-pixel rectangles, drops included (``cover_rectangles``).
 
-    Cells merge right within ``tolerance``, then down while the row above has a
-    span of the same x and width; a flat block costs one run, not one per cell or
-    row.
+    The covering itself is the shared helper, so a still picture and a camera
+    frame never disagree about how cells become runs; this adds what only the
+    still side has - the rectangle's place on the display, and the two drops.
 
-    Without ``painted`` the spans the canvas colour already covers are dropped:
-    the clearing fill in front of the program paints them. With ``painted`` - the
-    cell grid an earlier pass of the same draw left on the display - a span
-    survives only if some cell in it is beyond the tolerance from that state.
-    Nothing is cleared in front of such a pass, so a dropped span stays as it is.
+    Without ``painted`` the spans the canvas colour already covers are dropped: the
+    clearing fill in front of the program paints them. With ``painted`` - the cell
+    grid an earlier pass of the same draw left on the display - only cells beyond
+    the tolerance from that state are merged at all, so a pass never repaints a cell
+    that is already right. Nothing is cleared in front of such a pass, so a cell it
+    leaves alone stays as it is.
     """
-    spans: list[_Span] = []
-    previous: dict[tuple[int, int], _Span] = {}
-    for row, row_cells in enumerate(cells):
-        y = rect.y + row * cell
-        if y >= rect.bottom:
-            break
-        height = min(cell, rect.bottom - y)
-        current: list[_Span] = []
-        for col, rgb in enumerate(row_cells):
-            x = rect.x + col * cell
-            if x >= rect.right:
-                break
-            width = min(cell, rect.right - x)
-            fresh = painted is None or not _close(rgb, painted[row][col], tolerance)
-            if current and _close(current[-1].rgb, rgb, tolerance):
-                current[-1].w += width
-                current[-1].fresh = current[-1].fresh or fresh
-                continue
-            current.append(_Span(x, y, width, height, rgb, fresh))
-        # A span grows down into the row above it when that row has one with the
-        # same width and a colour within tolerance: a flat block is then one run.
-        merged: dict[tuple[int, int], _Span] = {}
-        for span in current:
-            above = previous.get((span.x, span.w))
-            if above is not None and _close(above.rgb, span.rgb, tolerance):
-                above.h += span.h
-                above.fresh = above.fresh or span.fresh
-                merged[(above.x, above.w)] = above
-                continue
-            merged[(span.x, span.w)] = span
-            spans.append(span)
-        # Grown spans are already in ``spans``; only new ones are appended.
-        previous = merged
-    spans.sort(key=lambda span: (span.y, span.x))
+    rows = len(cells)
+    cols = len(cells[0]) if rows else 0
+    wanted: Callable[[int, int], bool] | None = None
     if painted is not None:
-        return [span for span in spans if span.fresh]
-    return [span for span in spans if not _close(span.rgb, canvas, tolerance)]
+        shown = painted
+
+        def wanted(row: int, col: int) -> bool:
+            """Whether that cell is off from what the panel shows."""
+            return not close_colours(cells[row][col], shown[row][col], tolerance)
+
+    spans = [
+        _Span(
+            rect.x + cover.left * cell,
+            rect.y + cover.top * cell,
+            min(cover.width * cell, rect.right - (rect.x + cover.left * cell)),
+            min(cover.height * cell, rect.bottom - (rect.y + cover.top * cell)),
+            cells[cover.top][cover.left],
+        )
+        for cover in cover_rectangles(
+            rows,
+            cols,
+            same=lambda row, col, origin_row, origin_col: close_colours(
+                cells[row][col], cells[origin_row][origin_col], tolerance
+            ),
+            wanted=None if painted is None else wanted,
+        )
+    ]
+    if painted is not None:
+        return spans
+    return [span for span in spans if not close_colours(span.rgb, canvas, tolerance)]
 
 
 def fill_run(x: int, y: int, w: int, h: int, colour: int) -> str:

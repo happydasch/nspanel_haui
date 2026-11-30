@@ -131,7 +131,7 @@ Two actions do this:
 | `y` | yes | — | Top edge of the rectangle, in display pixels |
 | `w` | yes | — | Width of the rectangle, in display pixels |
 | `h` | yes | — | Height of the rectangle, in display pixels |
-| `progressive` | no | `true` | Draw it in three passes — big blocks, finer blocks, then the picture — so it appears at once and sharpens; the passes use only what `quality` leaves over, so they never cost it detail |
+| `progressive` | no | `true` | Draw it in passes — 16-pixel blocks, then 8, then 4, then the picture — so it appears at once and sharpens; the passes use only what `quality` leaves over, so they never cost it detail |
 | `quality` | no | `300` | How many rectangles the whole draw may use, 60–12000; more is sharper and slower; a small rectangle reaches one rectangle per display pixel. |
 
 ```yaml
@@ -210,10 +210,11 @@ data:
   so the cell size is whatever the budget allows, which is what a page background
   picture is for.
 - **`progressive` shows something at once, and costs the picture nothing.** The
-  picture is drawn in three passes: big blocks first (32 pixels), then finer ones
-  (8), and then the finished picture over them, so the rectangle is never empty
-  while the rest of the draw crosses the link and every step is visibly sharper
-  than the last. Only the first pass wipes the rectangle to the picture's own
+  picture is drawn in passes, each step half the size of the one before: 16-pixel
+  blocks, then 8, then 4, and then the finished picture over them, so the
+  rectangle is never empty while the rest of the draw crosses the link and every
+  step is visibly sharper than the last. Only the first pass wipes the rectangle to
+  the picture's own
   colour; each pass after it repaints the blocks the one before got wrong, so the
   picture sharpens instead of blinking back to a flat colour between them. The
   layers may only use the rectangles the picture's own plan

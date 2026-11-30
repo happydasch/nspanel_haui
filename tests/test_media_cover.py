@@ -14,6 +14,7 @@ from custom_components.nspanel_haui.haui.utils.image_program import (
     PROGRESSIVE_PASSES,
     Rect,
     image_plan,
+    image_runs,
 )
 from custom_components.nspanel_haui.hub import media_cover
 from custom_components.nspanel_haui.hub.media_cover import (
@@ -77,14 +78,19 @@ def _photograph(size=(170, 170)):
     return buffer.getvalue()
 
 
-def _fills(rect, *args, **kwargs):
-    """The ``(x, y, w, h)`` each run of a program paints."""
+def _boxes(runs):
+    """The ``(x, y, w, h)`` each ``fill`` of a program paints."""
     boxes = []
-    for run in cover_runs(*args, **kwargs):
+    for run in runs:
         assert run.startswith("fill "), run
         x, y, w, h, _colour = run.removeprefix("fill ").split(",")
         boxes.append((int(x), int(y), int(w), int(h)))
     return boxes
+
+
+def _fills(rect, *args, **kwargs):
+    """The ``(x, y, w, h)`` each run of a program paints."""
+    return _boxes(cover_runs(*args, **kwargs))
 
 
 def test_a_full_url_is_fetched_as_it_is():
@@ -143,6 +149,30 @@ def test_a_cover_appears_whole_before_it_sharpens(monkeypatch):
     assert boxes.count(whole) == 1, "the sleeve is cleared once per draw, not per pass"
     # The layers and the picture still paint their blocks after it.
     assert len(boxes) > len(PROGRESSIVE_PASSES)
+
+
+@pytest.mark.parametrize("rect", _SLEEVES, ids=("landscape", "portrait"))
+def test_the_first_pass_is_the_picture_and_not_a_wash(rect):
+    """The first layer is what a sleeve shows until the sharper passes arrive.
+
+    A sleeve is 166-170 px, so the ladder's first step (``PROGRESSIVE_PASSES``) is
+    a tenth of it: 16-pixel blocks read as the picture, where 32-pixel ones are a
+    wash of five or six. A photograph's first layer starts a block in each of the
+    sleeve's eleven columns and rows - a 32-pixel one only in six - so the blocks
+    are measured off the runs instead of the constant.
+    """
+    programs = image_runs(
+        _photograph((rect.w, rect.h)),
+        rect,
+        budget=media_cover.COVER_RUN_BUDGET,
+        progressive=True,
+        tolerance=media_cover.COVER_TOLERANCE,
+    )
+
+    assert len(programs) > 1, "nothing sharpens the first layer"
+    boxes = _boxes(programs[0])[1:]  # the clearing fill covers the whole sleeve
+    assert len({x for x, _y, _w, _h in boxes}) >= 8
+    assert len({y for _x, y, _w, _h in boxes}) >= 8
 
 
 def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):

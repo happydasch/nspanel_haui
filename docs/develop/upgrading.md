@@ -146,6 +146,12 @@ web_server:
 | The display ships as TFT **1.1.7** and the hub keeps no page layouts for older displays, so a panel shows the page its TFT compiles. Pictures — `show_image`, `clear_image`, a camera stream, a media cover, an info picture — need this release's firmware, which gains the `draw_runs` action and the `draw_format` handshake field. | Install the firmware and the display update together, as [Updating](../user/update.md) says. |
 | A picture the editor uploads is kept in `nspanel_haui/images` in the configuration directory and served back at `/api/nspanel_haui/image/<name>` *without* Home Assistant's credentials, because the hub fetches what a panel names and has no token to send. The upload itself is admin-only and only decodable pictures are stored. | Nothing; treat that folder as public read-only content, the way `www` is. |
 
+### 0.6.1
+
+| Changed | What to do |
+|---------|------------|
+| `nspanel_haui.start_camera_stream` takes `quality` — `high`, `mid` or `low` — instead of `fps`, `cell`, `band` and `max_runs` (`SERVICE_START_CAMERA_STREAM_SCHEMA` lists only the one), so Home Assistant refuses a call that still passes an old field as unknown. A stream never gets sharper than its quality names, and the change threshold and noise smoothing are no longer knobs. | Set `quality` in the automation or script: 2-pixel blocks are `high` (about one frame a second), 3 are `mid` (the default, about two) and 6 are `low` (about four) ([A camera stream takes a quality](../user/update.md#a-camera-stream-takes-a-quality-not-four-knobs)). |
+
 ## Older firmware
 
 Panels below 0.4.4 need one manual flash before the hub can update them:

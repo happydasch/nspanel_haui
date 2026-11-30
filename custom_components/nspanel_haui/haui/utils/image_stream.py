@@ -24,13 +24,14 @@ from __future__ import annotations
 
 import copy
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
 from PIL import Image
 
 from .color import rgb565_to_rgb, rgb_to_rgb565
-from .image_program import Rect, cover_image, fill_run, fit_image
+from .image_program import Rect, close_colours, cover_image, cover_rectangles, fill_run, fit_image
 
 #: Per-channel distance a cell must move beyond before it is repainted. Larger
 #: than the merge tolerance, so noise and flicker inside the band cost nothing,
@@ -439,13 +440,7 @@ def _denoised(grid: list[list[int]]) -> list[list[int]]:
 
 def _far(a: int, b: int, band: int) -> bool:
     """Whether two RGB565 colours differ by more than ``band`` on any channel."""
-    red, green, blue = rgb565_to_rgb(a)
-    other_red, other_green, other_blue = rgb565_to_rgb(b)
-    return (
-        abs(red - other_red) > band
-        or abs(green - other_green) > band
-        or abs(blue - other_blue) > band
-    )
+    return not close_colours(rgb565_to_rgb(a), rgb565_to_rgb(b), band)
 
 
 def _within(a: int, b: int, tolerance: int) -> bool:
@@ -464,9 +459,9 @@ def _merged(
 ) -> list[_Span]:
     """Merge ``grid`` into rectangles, skipping what ``painted`` already covers.
 
-    A span grows right from a cell, then down over that whole width, and every cell
-    it grows over is compared with the span's own starting colour - never with the
-    cell above it, which would walk the error across the rectangle.
+    The covering is ``image_program.cover_rectangles``, the same one a still
+    picture is drawn with - a stream frame and a cover must not disagree about how
+    cells become runs. What a span may absorb is decided here, in RGB565.
 
     ``painted`` is ``None`` for a whole paint. Otherwise only cells ``_far`` from
     their painted colour are candidates, and an unchanged neighbour never joins a
@@ -478,38 +473,25 @@ def _merged(
     """
     rows = len(grid)
     cols = len(grid[0]) if rows else 0
-    covered = [[False] * cols for _ in range(rows)]
-    spans: list[_Span] = []
+    wanted: Callable[[int, int], bool] | None = None
+    if painted is not None:
+        shown = painted
 
-    def wanted(row: int, col: int) -> bool:
-        """Whether that cell has to be painted at all."""
-        return painted is None or _far(painted[row][col], grid[row][col], band)
+        def wanted(row: int, col: int) -> bool:
+            """Whether that cell has to be painted at all."""
+            return _far(shown[row][col], grid[row][col], band)
 
-    for row in range(rows):
-        for col in range(cols):
-            if covered[row][col] or not wanted(row, col):
-                continue
-            colour = grid[row][col]
-            width = 1
-            while (
-                col + width < cols
-                and not covered[row][col + width]
-                and wanted(row, col + width)
-                and _within(grid[row][col + width], colour, tolerance)
-            ):
-                width += 1
-            height = 1
-            while row + height < rows and all(
-                not covered[row + height][col + i]
-                and wanted(row + height, col + i)
-                and _within(grid[row + height][col + i], colour, tolerance)
-                for i in range(width)
-            ):
-                height += 1
-            for filled in covered[row : row + height]:
-                filled[col : col + width] = [True] * width
-            spans.append(_Span(col, row, width, height, colour))
-    return spans
+    return [
+        _Span(cover.left, cover.top, cover.width, cover.height, grid[cover.top][cover.left])
+        for cover in cover_rectangles(
+            rows,
+            cols,
+            same=lambda row, col, origin_row, origin_col: _within(
+                grid[row][col], grid[origin_row][origin_col], tolerance
+            ),
+            wanted=None if painted is None else wanted,
+        )
+    ]
 
 
 def _full_spans(grid: list[list[int]], tolerance: int = PAINT_TOLERANCE) -> list[_Span]:

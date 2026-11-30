@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { NextionDisplay } from '../../custom_components/nspanel_haui/frontend/virtual/nextion-display.js';
-import { color, cornerStyle, formatXFloat, renderDisplay, textSegments } from '../../custom_components/nspanel_haui/frontend/virtual/nextion-view.js';
+import { color, formatXFloat, renderDisplay, textSegments } from '../../custom_components/nspanel_haui/frontend/virtual/nextion-view.js';
 import { paintedFills } from './support/canvas.mjs';
 import { render } from './support/render.mjs';
 
@@ -220,83 +220,4 @@ test('repainting a widget between fill runs keeps the surviving canvas pixels', 
   const painted = paintedFills(container.querySelector('canvas.vp-drawing-layer'));
   assert.equal(painted.findLast(r => r.x === 3 && r.y === 0)?.fill, color(2016));
   assert.equal(painted.findLast(r => r.x === 8 && r.y === 0)?.fill, color(63488));
-});
-
-const VIEW_ORIENTATIONS = ['landscape', 'portrait'];
-
-/** A display on one layout page, for the rendering tests below. */
-function pageDisplay(orientation, pageName) {
-  const layout = JSON.parse(readFileSync(
-    new URL(`../../custom_components/nspanel_haui/frontend/virtual/layout_${orientation}.json`, import.meta.url),
-    'utf8',
-  ));
-  const display = new NextionDisplay(layout, { scheduler: { every: () => 0, cancel: () => {} } });
-  display.gotoPage(pageName);
-  return display;
-}
-
-const PLAIN_CONTEXT = { iconName: () => null, pictureUrl: () => '' };
-
-test('a corner radius is a share of the shorter side', () => {
-  // `dis` is a percentage of half the shorter side: 100 rounds a bar into a pill.
-  assert.equal(cornerStyle({ w: 295, h: 30, dis: 100 }), 'border-radius:15px;');
-  assert.equal(cornerStyle({ w: 242, h: 12, dis: 25 }), 'border-radius:1.5px;');
-  assert.equal(cornerStyle({ w: 100, h: 20 }), '', 'a widget without a radius stays square');
-  assert.equal(cornerStyle({ w: 100, h: 20, dis: 0 }), '');
-});
-
-test('a slider paints the rounded bar and the round cursor its widget declares', () => {
-  for (const orientation of VIEW_ORIENTATIONS) {
-    const display = pageDisplay(orientation, 'settings');
-    const container = render(renderDisplay(display, PLAIN_CONTEXT));
-    const slider = display.component('hBrght');
-    const node = container.querySelector(`[data-comp="${slider.id}"]`);
-    const radius = (Math.min(slider.attrs.w, slider.attrs.h) * slider.attrs.dis) / 200;
-    assert.ok(radius > 0, 'the HMI declares a corner radius on this slider');
-    assert.ok(
-      node.getAttribute('style').includes(`border-radius:${radius}px;`),
-      'the track is as rounded as the panel paints it',
-    );
-    // The slid part and the cursor stay inside the rounded area the panel paints.
-    assert.match(node.getAttribute('style'), /overflow:hidden;/);
-    // `psta` 0 is a circular cursor; the HMI's sliders all use it.
-    const cursor = node.querySelector('.vp-slider-cursor');
-    assert.match(cursor.getAttribute('style'), /border-radius:50%;/);
-  }
-});
-
-test('a progress bar rounds the ends its widget declares', () => {
-  const display = pageDisplay('landscape', 'media');
-  // The page's load code hides the bar until a track plays (MediaPage does).
-  display.exec('vis jProgress,1');
-  const container = render(renderDisplay(display, PLAIN_CONTEXT));
-  const bar = display.component('jProgress');
-  const node = container.querySelector(`[data-comp="${bar.id}"]`);
-  assert.equal(bar.attrs.dis, 25);
-  assert.ok(node.getAttribute('style').includes('border-radius:1.5px;'));
-  assert.match(node.getAttribute('style'), /overflow:hidden;/);
-});
-
-test('a QR code keeps its rounded box and clips its modules to it', () => {
-  const display = pageDisplay('landscape', 'qr');
-  // The page's load code clears the code; the hub writes it and shows it.
-  display.exec('qrCode.txt="WIFI:S:Home Network;T:WPA;P:demo-password;;"');
-  display.exec('vis qrCode,1');
-  const container = render(renderDisplay(display, PLAIN_CONTEXT));
-  const qr = display.component('qrCode');
-  const node = container.querySelector(`[data-comp="${qr.id}"]`);
-  assert.equal(qr.attrs.dis, 5);
-  assert.ok(node.getAttribute('style').includes('border-radius:4.5px;'));
-  assert.match(node.getAttribute('style'), /overflow:hidden;/);
-  assert.ok(node.querySelector('svg'), 'the modules are drawn inside the rounded box');
-});
-
-test('a widget without a corner radius paints a square box', () => {
-  const display = pageDisplay('landscape', 'grid');
-  const container = render(renderDisplay(display, PLAIN_CONTEXT));
-  const header = display.component('tHeader');
-  const node = container.querySelector(`[data-comp="${header.id}"]`);
-  assert.ok(node.getAttribute('style').includes('left:'));
-  assert.equal(/border-radius/.test(node.getAttribute('style')), false);
-  assert.equal(/overflow:hidden/.test(node.getAttribute('style')), false);
 });

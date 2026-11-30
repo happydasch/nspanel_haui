@@ -79,6 +79,21 @@ def _photo(size: int = 96) -> bytes:
     return _png(image)
 
 
+def _grainy(size: int = 160) -> bytes:
+    """A photograph's shape: fine noise over a smooth ramp, so no two rows split alike."""
+    rnd = random.Random(7)
+    image = Image.new("RGB", (size, size))
+    pixels = image.load()
+    assert pixels is not None
+    for y in range(size):
+        for x in range(size):
+            base = (x * 200 // size + 40, y * 200 // size + 30, 128)
+            pixels[x, y] = tuple(
+                max(0, min(255, channel + rnd.randint(-11, 11))) for channel in base
+            )
+    return _png(image)
+
+
 def _row_baseline(data: bytes) -> int:
     """Runs a per-row rasteriser would emit: one per colour change in every row."""
     image = Image.open(io.BytesIO(data)).convert("RGB")
@@ -305,6 +320,31 @@ def test_the_progressive_plan_clears_the_rectangle_once():
         (x, y) for y in range(rect.y, rect.bottom) for x in range(rect.x, rect.right)
     }
     assert all(run.startswith("fill ") for run in [*programs[0], *picture])
+
+
+def test_a_photograph_is_merged_into_blocks_not_one_line_per_row():
+    """A picture whose rows differ slightly must not be painted row by row.
+
+    A photograph's neighbouring cells differ a little, so merging within a row and
+    then joining only rows that split into the identical columns leaves one fill
+    per row wherever that happens - which the display shows as horizontal lines
+    across the picture (the camera stream was fixed the same way, and both merge
+    through ``image_program.cover_rectangles``). Rectangles grow down as well as
+    right, so a run is as tall as the picture allows.
+    """
+    rect = Rect(0, 0, 160, 160)
+    canvas, colour = image_program.fit_image(image_program.decode_image(_grainy(160)), rect)
+    cell = 2
+    cells = image_program._cells(canvas, rect.w // cell, rect.h // cell)
+
+    # The cover's tolerance: the band a still picture is drawn within.
+    spans = image_program._spans(cells, rect, cell, 16, rgb565_to_rgb(colour))
+
+    painted = sum(span.w * span.h for span in spans)
+    stripes = [span for span in spans if span.h <= 2 * cell and span.w >= 8 * span.h]
+    striped = sum(span.w * span.h for span in stripes)
+    assert striped / painted < 0.1, f"{striped / painted:.0%} of the picture is drawn as lines"
+    assert max(span.h for span in spans) > 8 * cell, "no run spans more than eight cells"
 
 
 def test_a_second_coarse_pass_is_finer_than_the_first():

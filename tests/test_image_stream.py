@@ -15,7 +15,7 @@ import random
 import pytest
 from PIL import Image, ImageDraw
 
-from custom_components.nspanel_haui.haui.utils.color import rgb_to_rgb565
+from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
 from custom_components.nspanel_haui.haui.utils.image_program import Rect, fit_image
 from custom_components.nspanel_haui.haui.utils.image_stream import (
     DEAD_BAND,
@@ -642,6 +642,42 @@ def test_a_noisy_frame_is_not_painted_as_one_row_per_stripe():
         "what showed as horizontal lines"
     )
     assert stripes < len(spans) / 2, f"{stripes} of {len(spans)} fills are one row high"
+
+
+def test_a_frame_and_a_still_picture_are_merged_by_the_same_cover():
+    """One rectangle cover for both, so a cover and a camera frame cannot disagree.
+
+    A still picture and a stream frame both turn a cell grid into ``fill``
+    rectangles, and the merge that fixed the camera's horizontal lines is the one
+    a media sleeve or an info picture is drawn with
+    (``image_program.cover_rectangles``). Same grid in, same rectangles out - only
+    the colour the two sides speak differs.
+    """
+    from custom_components.nspanel_haui.haui.utils import image_program
+    from custom_components.nspanel_haui.haui.utils.image_stream import (
+        PAINT_TOLERANCE,
+        _merged,
+    )
+
+    rnd = random.Random(13)
+    grid = [
+        [
+            rgb_to_rgb565((rnd.randrange(20, 200, 4), rnd.randrange(20, 200, 4), 96))
+            for _ in range(12)
+        ]
+        for _ in range(9)
+    ]
+    rect = Rect(0, 0, 12, 9)
+    # A canvas no cell is within the tolerance of, so the still side drops nothing.
+    canvas = (255, 0, 255)
+
+    cells = [[rgb565_to_rgb(colour) for colour in row] for row in grid]
+    still = image_program._spans(cells, rect, 1, PAINT_TOLERANCE, canvas)
+    frame = _merged(grid, tolerance=PAINT_TOLERANCE)
+
+    assert {(span.x, span.y, span.w, span.h) for span in still} == {
+        (span.x, span.y, span.w, span.h) for span in frame
+    }
 
 
 def test_the_smoothing_keeps_a_subject_one_cell_across():

@@ -11,6 +11,10 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Hub: `nspanel_haui.start_camera_stream` no longer accepts `fps`, `cell`, `band` or `max_runs` — Home Assistant refuses a call that still passes one, so an automation or script that tuned them stops with a validation error; set `quality` (`high`, `mid` or `low`) instead ([Upgrading](docs/user/update.md#a-camera-stream-takes-a-quality-not-four-knobs)).
+
 ### Added
 
 - Panel: the **Camera** panel opens as a popup (`popup_camera`) — tapping a camera on a grid, a row or any other panel shows the picture on top of it and closing the popup returns to where you came from; the camera comes from the item that opened the popup, everything else is the popup's own, it is edited like the other entity popups in **Add panel → Extend a popup**, and its card previews the picture instead of the placeholder ([Panel Camera](docs/user/panels/panel_camera.md#popup)).
@@ -18,17 +22,16 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 ### Changed
 
 - Panel: the **Media** panel says **Nothing playing** with the source the player is set to — otherwise its channel, otherwise its name — while no track plays, instead of leaving the rail empty, and a player that still publishes its last track keeps showing it ([Panel Media](docs/user/panels/panel_media.md#how-it-behaves)).
-- Editor: every tile of the device settings shows what its group currently holds after the group's name, on the tile's one line — the landing shows those values on every tile or, while one group's values would not fit, on none of them, so the list never mixes the two (the values then stay in the tiles' tooltips).
-- Hub: a camera stream is **smoother and much cheaper** — a picture is no longer painted one line per row (266 of a night frame's 305 rectangles were a single row high, which is what showed as horizontal lines across the picture) and the sensor noise is averaged out of the cells before the rectangles are planned, so the same frame costs 305 → 54 rectangles at the same detail
-- Hub: `nspanel_haui.start_camera_stream` takes one setting instead of four — `quality` (`high`, `mid` or `low`, the same three the camera panel offers) replaces `fps`, `cell`, `band` and `max_runs`; a stream never sharpens past its quality, so the sharpening pass went with them
-- Hub: a camera stream no longer repaints its whole rectangle on a timer — `REFRESH_EVERY` is 0, so the picture is painted whole only when it has to be (the first frame, a repair after the display woke up or something else drew over the area, a coarser grid), and each of those logs one line naming its reason
+- Editor: every tile of the device settings shows what its group currently holds after the group's name, on the tile's one line — the landing shows those values on every tile or, while one group's values would not fit, on none of them, so the list never mixes the two (the values then stay in the tiles' tooltips) ([Device Settings](docs/user/editor/device.md)).
+- Hub: a camera stream is **smoother and much cheaper** — a picture is no longer painted one line per row (266 of a night frame's 305 rectangles were a single row high, which is what showed as horizontal lines across the picture) and the sensor noise is averaged out of the cells before the rectangles are planned, so the same frame costs 305 → 54 rectangles at the same detail ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: `nspanel_haui.start_camera_stream` takes one setting instead of four — `quality` (`high`, `mid` or `low`, the same three the camera panel offers) replaces `fps`, `cell`, `band` and `max_runs`; a stream never sharpens past its quality, so the sharpening pass went with them ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: a camera stream no longer repaints its whole rectangle on a timer — `REFRESH_EVERY` is 0, so the picture is painted whole only when it has to be (the first frame, a repair after the display woke up or something else drew over the area, a coarser grid), and each of those logs one line naming its reason ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Panel: the **QR** panel's big code and the **Camera** panel's enlarged picture keep the display at **full brightness** — a page that already holds the idle page off now holds automatic dimming and display-off too, so a code or a picture is never dimmed while it is being scanned or watched ([Panel QR](docs/user/panels/panel_qr.md), [Panel Camera](docs/user/panels/panel_camera.md)).
 - Panel: a **Media** panel's card and thumbnail show the album cover the panel is showing — the program the panel confirmed for that very picture is replayed (`hub/media_cover.py`'s `CoverPrograms`), so the sleeve is no longer a player icon on the cards; a track the device has not drawn keeps the icon ([Panel Media](docs/user/panels/panel_media.md))
 - Hub: a picture drawn in passes **clears its rectangle once** — the first pass paints the whole area in the picture's own dominant colour and every pass after it repaints only the blocks that are visibly off, so a cover or an info panel's picture sharpens in place instead of blinking back to a flat colour between passes, at no cost to its detail (`show_image`, a media player's cover art and an info panel's picture alike)
+- Hub: a picture drawn in passes **sharpens in even steps** — the layers are 16-pixel blocks, then 8, then 4, then the picture (they were 32 then 8), so a media panel's sleeve and an info panel's picture are recognisable within a fraction of a second and never sit on a coarse grid for the seconds the whole paint takes; the picture's own grid is unchanged in every case, because a layer still spends only what its plan leaves over ([Panel Media](docs/user/panels/panel_media.md#how-it-behaves), [Images on the panel](docs/user/actions.md#images-on-the-panel))
+- Hub: a still picture is **no longer painted one line per row** — cells are merged into rectangles that grow down as well as right, the same way a camera frame is (one shared helper for both), so a cover or an info panel's photo shows blocks instead of the horizontal lines it had ([Images on the panel](docs/user/actions.md#images-on-the-panel), [Panel Media](docs/user/panels/panel_media.md#how-it-behaves))
 
-### Fixed
-
-- Editor: a preview draws the display's **rounded** widgets — every slider as the pill its HMI declares (`dis` 100 %), the media progress bar with its ends and a QR code with its corners rounded, and a slider's cursor in the shape its widget declares (`psta`) instead of always as a square — so a card no longer shows square bars where the panel draws rounded ones ([Live preview and cards](docs/develop/preview.md)).
 
 ## [0.6.0] — 2026-11-29
 

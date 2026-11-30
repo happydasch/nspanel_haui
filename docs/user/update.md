@@ -112,6 +112,18 @@ The hub validates the file before installing it. Choosing a file names it under 
 
 Breaking changes since 0.4.5, newest first. The full history, the 0.3.x migration and old-firmware steps are in [Upgrading](../develop/upgrading.md#upgrading).
 
+### A camera stream takes a quality, not four knobs
+
+`nspanel_haui.start_camera_stream` takes `quality` instead of `fps`, `cell`, `band` and `max_runs`. Home Assistant refuses the old fields as unknown, so an automation or a script that still passes one stops with a validation error; there is no migration, only the one field.
+
+| `quality` | Block size | Frames a second | The closest of the old knobs |
+|---|---|---|---|
+| `high` | 2 px | about 1 | `cell: 2`, `max_runs: 2400` |
+| `mid` (default) | 3 px | about 2 | `cell: 3`, `max_runs: 1200` |
+| `low` | 6 px | about 4 | `cell: 6`, `max_runs: 600` |
+
+The three are what the camera panel's **Picture quality** offers, and each is a whole setting: a stream never gets sharper than its quality names, and a panel that cannot keep up draws the picture coarser instead. The change threshold and the noise smoothing are no longer knobs — a stream no longer repaints its rectangle on a timer, so a picture that drifts (a wall darkening through the evening) is corrected cell by cell against a fixed threshold ([A camera on the panel](actions.md#a-camera-on-the-panel)).
+
 ### Display Model is a dropdown
 
 The firmware's **Display Model** config entity is now a `select` with **Landscape** and **Portrait**, so the panel's device page in Home Assistant offers a dropdown instead of the number `0` (landscape) or `1` (portrait). `number.<device>_display_model` becomes `select.<device>_display_model`.

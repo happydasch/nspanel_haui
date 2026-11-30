@@ -16,6 +16,9 @@ Three consequences shape the design:
   rectangle is painted whole again when the grid changes, when ``repaint`` says
   another program touched the area (or a pass was dropped, or the display was
   dark), and, if a caller asks for it, every ``refresh_every`` frames.
+* A frame over the budget coarsens the cell, which is cheap for every frame after
+  it - so the cell only comes back when the caller says the scene has calmed
+  (``refine``), never on its own.
 
 ``plan`` is pure and synchronous: the caller fetches and decodes frames.
 """
@@ -37,6 +40,11 @@ from .image_program import Rect, close_colours, cover_image, cover_rectangles, f
 #: than the merge tolerance, so noise and flicker inside the band cost nothing,
 #: and small enough to stay invisible on the panel.
 DEAD_BAND: Final = 24
+#: The dead band of the two coarser presets. A bigger cell averages more of the
+#: scene, so its colour swings further between frames; the band grows with the
+#: cell instead of the picture paying for noise it does not show.
+MID_BAND: Final = 28
+LOW_BAND: Final = 32
 #: Per-channel distance two neighbouring cells may differ by and still share one
 #: fill in a whole paint. Must stay inside ``DEAD_BAND``: the model records the
 #: span's colour, so a wider merge would be repainted by the next update.
@@ -66,6 +74,7 @@ WHOLE_REPAIR: Final = "the rectangle may no longer show the picture"
 WHOLE_REFRESH: Final = "the periodic refresh"
 WHOLE_EVERYWHERE: Final = "the whole picture changed"
 WHOLE_COARSER: Final = "a coarser cell"
+WHOLE_REFINE: Final = "the scene calmed down and the picture is drawn finer"
 #: Startup layers as ``(cell, run budget)``, coarse to fine.
 _STARTUP_PASSES: Final = ((32, 160), (16, 400), (8, 1200))
 
@@ -79,23 +88,32 @@ class PictureQuality:
         fps: Frames a second the stream aims for.
         max_runs: Runs one update may cost before it is painted coarser.
         first_runs: Runs the paint that shows the picture may cost.
+        band: Per-channel dead band before a cell is repainted. A coarser cell
+            covers more of the scene, so its colour moves further between frames;
+            the band is what keeps that movement off the display.
     """
 
     cell: int
     fps: float
     max_runs: int
     first_runs: int
+    band: int = DEAD_BAND
 
 
-#: The three quality presets; work limits, not throughput guarantees.
+#: The three quality presets; work limits, not throughput guarantees. High keeps
+#: the band the display was tuned at; the coarser presets widen it with their cell.
 QUALITY: dict[str, PictureQuality] = {
     "high": PictureQuality(
         cell=2, fps=1.0, max_runs=MAX_FRAME_RUNS, first_runs=MAX_FIRST_FRAME_RUNS
     ),
     "mid": PictureQuality(
-        cell=3, fps=2.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
+        cell=3,
+        fps=3.0,
+        max_runs=DEFAULT_FRAME_RUNS,
+        first_runs=FIRST_FRAME_RUNS,
+        band=MID_BAND,
     ),
-    "low": PictureQuality(cell=6, fps=4.0, max_runs=600, first_runs=3000),
+    "low": PictureQuality(cell=6, fps=6.0, max_runs=600, first_runs=3000, band=LOW_BAND),
 }
 #: The quality a panel uses when it has none stored.
 DEFAULT_QUALITY: Final = "mid"
@@ -204,6 +222,8 @@ class DeltaPlanner:
         self._painted: list[list[int]] | None = None
         #: Set when the panel may no longer show the painted model (``repaint``).
         self._repaint = False
+        #: Set by ``refine``: the next paint is the whole rectangle at a finer cell.
+        self._refine = False
         #: Frames left before a whole repaint; 0 means "the next one is whole".
         self._until_refresh = 0
 
@@ -246,6 +266,26 @@ class DeltaPlanner:
             self._startup_pass = max(0, self._startup_pass - 1)
             self._startup_cell = None
 
+    def refine(self, cell: int) -> None:
+        """Paint the whole rectangle again at ``cell``: the scene has calmed down.
+
+        ``plan`` coarsens the cell when an update does not fit its budget and never
+        comes back - right for a scene that keeps moving, wrong for one that moved
+        once. The caller that sees the stream sending nothing asks for the picture
+        at the cell the page gave it: the next frame paints the rectangle whole,
+        and on an idle scene that paint replaces nothing, because nothing else was
+        going to be sent.
+
+        Args:
+            cell: The cell to draw at, clamped to ``MIN_CELL_PX``-``MAX_CELL_PX``.
+                A request that is not finer than the current cell does nothing.
+        """
+        cell = min(MAX_CELL_PX, max(MIN_CELL_PX, cell))
+        if cell >= self.cell:
+            return
+        self.cell = cell
+        self._refine = True
+
     def plan(self, image: Image.Image) -> list[str]:
         """The program that shows ``image``, and the painted model updated to it.
 
@@ -274,7 +314,9 @@ class DeltaPlanner:
         # whole repaint of the same picture. A whole paint gets the larger budget -
         # it is the picture and it happens rarely - while an update pays only for
         # what changed and must leave room for the next one.
-        if self._painted is None:
+        if self._refine:
+            reason = WHOLE_REFINE
+        elif self._painted is None:
             reason = WHOLE_FIRST_FRAME
         elif self._repaint:
             reason = WHOLE_REPAIR
@@ -307,6 +349,9 @@ class DeltaPlanner:
         if whole:
             self._startup_cell = None
             self._repaint = False
+            # One paint at the requested cell is all a refine asks for: a paint that
+            # did not fit coarsened the cell again and must not keep trying.
+            self._refine = False
             self.full_paints += 1
             self._until_refresh = self.refresh_every
         else:

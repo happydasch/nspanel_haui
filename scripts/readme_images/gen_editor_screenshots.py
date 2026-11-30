@@ -276,10 +276,11 @@ def select(selector: str) -> Step:
     return Step("select", selector)
 
 
-# The panel editor's sections all start folded: the two panel-editor shots open the list of
-# tiles, which their picture and their alt text show.
+# The panel editor's sections all start folded: the two panel-editor shots open the section of
+# tiles, which their picture and their alt text show. A tile row is a ``.haui-item-list-row``
+# inside the section's ``.haui-item-list``.
 ITEMS_OPEN = select(
-    ".haui-panel-editor-sidebar details.haui-config-section:has(.haui-entry) > summary"
+    ".haui-panel-editor-sidebar details.haui-config-section:has(.haui-item-list) > summary"
 )
 
 SHOTS: list[Shot] = [

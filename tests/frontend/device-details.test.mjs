@@ -183,7 +183,7 @@ test('A collapsed Connection card shows only its heading', () => {
   assert.match(root.querySelector('.haui-details-actions button').textContent, /Themes/);
 });
 
-test('The side stack opens Themes, Logs, Updates and Backups below its cards', () => {
+test('The dock heads the side stack and opens Themes, Logs, Updates and Backups', () => {
   const opened = [];
   const view = deviceDetails({
     name: 'kitchen', device: { friendlyName: 'Kitchen' },
@@ -197,22 +197,24 @@ test('The side stack opens Themes, Logs, Updates and Backups below its cards', (
   const actions = root.querySelector('.haui-details-actions');
   const [themes, logs, updates, backups] = [...actions.querySelectorAll('button')];
 
-  // Plain content at the end of the stack: no card or heading of its own, after the Connection and
-  // Diagnostics cards.
+  // One dock above the cards: the tools come first in the stack, then Connection, then Diagnostics.
   const sideStack = [...root.children];
-  assert.equal(sideStack.at(-1), actions);
-  assert.equal(sideStack[0].classList.contains('haui-device-details'), true);
-  assert.equal(sideStack[1].classList.contains('haui-diagnostics-card'), true);
+  assert.equal(sideStack[0], actions);
+  assert.equal(sideStack[1].classList.contains('haui-device-details'), true);
+  assert.equal(sideStack[2].classList.contains('haui-diagnostics-card'), true);
   assert.equal(sideStack.length, 3);
 
-  // Themes and Updates follow, each naming what its sidebar holds on their trailing edge; Logs sits
-  // between them, opening the log lines on this device; Backups closes the column, as the device's
-  // own export and import.
+  // Each cell is a native button, and what it opens stays in its name and its hover title even
+  // though a cell has no room for the value: Logs sits between Themes and Updates, and Backups
+  // closes the dock as the device's own export and import.
   assert.match(themes.textContent, /Themes/);
   assert.match(themes.textContent, /Dark/);
+  assert.equal(themes.title, 'Themes – Dark');
   assert.match(logs.textContent, /Logs/);
+  assert.equal(logs.title, 'Logs');
   assert.match(updates.textContent, /Updates/);
   assert.match(updates.textContent, /Stable · Manual/);
+  assert.equal(updates.title, 'Updates – Stable · Manual');
   assert.match(backups.textContent, /Backups/);
   // The YAML buttons are not in the side stack any more: the Backups sidebar carries them.
   assert.equal(actions.querySelector('.haui-yaml-actions'), null);
@@ -222,6 +224,32 @@ test('The side stack opens Themes, Logs, Updates and Backups below its cards', (
   updates.click();
   backups.click();
   assert.deepEqual(opened, ['theme', 'logs', 'updates', 'backups']);
+});
+
+test('The dock wears the theme colour and an update mark only when it knows them', () => {
+  const plain = render(deviceDetails({
+    name: 'kitchen', status: { connected: true, device_info: {} },
+    onUpdates() {}, onEditTheme() {}, themeDetail: 'Ocean',
+  }));
+  const plainDock = plain.querySelector('.haui-details-actions');
+  const plainThemes = plainDock.querySelectorAll('button')[0];
+  // No reading, no mark: an unknown theme colour paints nothing rather than guessing one.
+  assert.equal(plainThemes.classList.contains('is-theme'), false);
+  assert.equal(plainDock.getAttribute('style'), null);
+
+  const marked = render(deviceDetails({
+    name: 'kitchen',
+    status: { connected: true, device_info: {}, update: { firmware_update_available: true } },
+    onUpdates() {}, onEditTheme() {}, onLogs() {}, onBackups() {},
+    themeDetail: 'Ocean', themeColor: '#001b2e', updatesDetail: 'Stable · Auto',
+  }));
+  const dock = marked.querySelector('.haui-details-actions');
+  const [themes, , updates] = dock.querySelectorAll('button');
+  assert.equal(themes.classList.contains('is-theme'), true);
+  assert.match(dock.getAttribute('style'), /--haui-theme-swatch: #001b2e/);
+  // An update waiting outranks the settings summary, so the cell says it is there.
+  assert.equal(updates.classList.contains('is-pending'), true);
+  assert.match(updates.textContent, /Update available/);
 });
 
 test('Device details mark reported values as stale while the device is offline', () => {

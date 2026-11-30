@@ -21,13 +21,17 @@ from ..mapping.icons import (
 from ..utils.icon import get_icon
 
 BATTERY_ICON_STEP = 10
+# MDI has no ``battery-0`` and no ``battery-100``: the ends of the scale are the
+# outline and the full battery, the same pair Home Assistant's own icon uses.
+BATTERY_ICON_EMPTY = "mdi:battery-outline"
+BATTERY_ICON_FULL = "mdi:battery"
 
 
 def _battery_icon_name(level: Any) -> str:
     """MDI battery icon name for a level in percent.
 
     Home Assistant computes the icon at display time, so map the level onto
-    the MDI 10 % steps.
+    the MDI 10 % steps, whose ends are the outline and the full icon.
 
     Args:
         level (Any): Battery level in percent (number or numeric string)
@@ -38,8 +42,12 @@ def _battery_icon_name(level: Any) -> str:
     try:
         pct = max(0.0, min(100.0, float(level)))
     except TypeError, ValueError:
-        return "mdi:battery"
+        return BATTERY_ICON_FULL
     step = int(round(pct / BATTERY_ICON_STEP)) * BATTERY_ICON_STEP
+    if step <= 0:
+        return BATTERY_ICON_EMPTY
+    if step >= 100:
+        return BATTERY_ICON_FULL
     return f"mdi:battery-{step}"
 
 
@@ -116,6 +124,10 @@ class VacuumPage(HAUIPage):
         # set function buttons
         vacuum_battery = {
             "fnc_component": self.COMPONENTS.fnc_right_sec,
+            # A slot with no function of its own is a free slot to the
+            # auto-assignment, which hands it to the notification badge: that
+            # then hides the battery on every notification event.
+            "fnc_name": "battery",
             "fnc_args": {
                 "icon": ICO_BATTERY,
                 "visible": False,

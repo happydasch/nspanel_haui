@@ -49,9 +49,11 @@ substitutions:
   # display's queue. The pacer is off for a draw, so this is what bounds it - a
   # run only goes out once an acknowledgement freed a place, which makes the
   # display's own rate the rate of the draw. In bytes it is ``draw_window`` times
-  # the 40-byte run buffer, a fifth of the display's 1 KB receive buffer even
-  # with page commands interleaved.
-  draw_window: '12'
+  # the 40-byte run buffer - 960 of the display's 1 024-byte receive buffer in the
+  # worst case, and about 600 for the ~25-byte fills a picture is made of. 25 is
+  # the ceiling the buffer leaves; a render's own commands queue behind the draw,
+  # so every byte over that is a band of the picture the display drops.
+  draw_window: '24'
   # How often a full window is looked at again: one component phase
   # (``loop_interval`` in base.yaml), so a freed place is taken at once and the
   # stream never idles behind a poll.
@@ -73,8 +75,8 @@ substitutions:
   # argument and the staged copy are two of it while it moves into place, and the
   # run queue, the report and the API's own buffers come on top. The queue's own
   # entries carry a pending command string each while a run waits; ``draw_window``
-  # bounds those to twelve, well inside this reserve. A slice that would not leave
-  # this much is refused by name instead of aborting the panel on a failed
+  # bounds those to twenty-four, well inside this reserve. A slice that would not
+  # leave this much is refused by name instead of aborting the panel on a failed
   # allocation.
   draw_heap_reserve: '10000'
   # Marker written into the Nextion's ``system.resVal`` as the fence that ends a

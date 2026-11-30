@@ -17,7 +17,7 @@ Requires Home Assistant 2026.11 or later.
 [Installation](https://happydasch.github.io/nspanel_haui/user/install.html) ·
 [Panels](https://happydasch.github.io/nspanel_haui/user/panels/index.html) ·
 [Screens](https://happydasch.github.io/nspanel_haui/user/screens.html) ·
-[FAQ](https://happydasch.github.io/nspanel_haui/user/faq.html) ·
+[FAQ](https://happydasch.github.io/nspanel_haui/user/troubleshooting.html) ·
 [Changelog](https://github.com/happydasch/nspanel_haui/blob/master/CHANGELOG.md)
 
 [![Open NSPanel HAUI in the Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=happydasch&repository=nspanel_haui&category=integration)
@@ -31,10 +31,10 @@ Requires Home Assistant 2026.11 or later.
 - **Cameras and images**: a **Camera** panel keeps a camera's picture current;
   `start_camera_stream` paints a camera into a rectangle of any page, and `show_image` draws a
   logo, icon or QR code there.
-  ([Camera panel](https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html) ·
+  ([Camera panel](https://happydasch.github.io/nspanel_haui/user/panels/entities.html#camera) ·
   [Actions](https://happydasch.github.io/nspanel_haui/user/actions.html#a-camera-on-the-panel))
 - **Media cover art**: the **Media** panel draws the player's album cover or station logo beside its
-  controls. ([Media panel](https://happydasch.github.io/nspanel_haui/user/panels/panel_media.html))
+  controls. ([Media panel](https://happydasch.github.io/nspanel_haui/user/panels/entities.html#media))
 - **Updates from Home Assistant**: firmware and display are update entities, and **Install updates**
   rolls a release out to the fleet; the hub installs the display file the firmware needs by itself.
   ([Updating](https://happydasch.github.io/nspanel_haui/user/update.html))
@@ -264,84 +264,84 @@ A panel is one screen on the display. Add as many as you like and swipe between 
 <table>
   <tr>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_clock.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/clock.png" alt="Clock on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_clock.html"><b>Clock</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/backgrounds.html#clock"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/clock.png" alt="Clock on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/backgrounds.html#clock"><b>Clock</b></a><br>
       <sub>Time, date and weather, with quick buttons</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_clocktwo.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/clocktwo.png" alt="ClockTwo on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_clocktwo.html"><b>ClockTwo</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/backgrounds.html#clocktwo"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/clocktwo.png" alt="ClockTwo on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/backgrounds.html#clocktwo"><b>ClockTwo</b></a><br>
       <sub>The time in words</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_weather.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/weather.png" alt="Weather on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_weather.html"><b>Weather</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/backgrounds.html#weather"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/weather.png" alt="Weather on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/backgrounds.html#weather"><b>Weather</b></a><br>
       <sub>Current weather and forecast</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_grid.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/grid.png" alt="Grid on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_grid.html"><b>Grid</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/grouping.html#grid"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/grid.png" alt="Grid on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/grouping.html#grid"><b>Grid</b></a><br>
       <sub>Six entities as tiles</sub>
     </td>
   </tr>
   <tr>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_row.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/row.png" alt="Row on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_row.html"><b>Row</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/grouping.html#row"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/row.png" alt="Row on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/grouping.html#row"><b>Row</b></a><br>
       <sub>Five entities as rows with toggles and sliders</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_light.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/light.png" alt="Light on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_light.html"><b>Light</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#light"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/light.png" alt="Light on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#light"><b>Light</b></a><br>
       <sub>Brightness, color temperature, color, effects</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_media.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/media.png" alt="Media on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_media.html"><b>Media</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#media"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/media.png" alt="Media on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#media"><b>Media</b></a><br>
       <sub>Playback, volume, sources, album cover</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_climate.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/climate.png" alt="Climate on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_climate.html"><b>Climate</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#climate"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/climate.png" alt="Climate on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#climate"><b>Climate</b></a><br>
       <sub>Target temperature, modes, fan, presets</sub>
     </td>
   </tr>
   <tr>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_cover.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/cover.png" alt="Cover on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_cover.html"><b>Cover</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#cover"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/cover.png" alt="Cover on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#cover"><b>Cover</b></a><br>
       <sub>Open, stop, close and position</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_vacuum.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/vacuum.png" alt="Vacuum on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_vacuum.html"><b>Vacuum</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#vacuum"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/vacuum.png" alt="Vacuum on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#vacuum"><b>Vacuum</b></a><br>
       <sub>Start, dock, fan speed, locate</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/camera.png" alt="Camera on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_camera.html"><b>Camera</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#camera"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/camera.png" alt="Camera on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#camera"><b>Camera</b></a><br>
       <sub>A camera's picture, kept current</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_info.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/info.png" alt="Info on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_info.html"><b>Info</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#info"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/info.png" alt="Info on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#info"><b>Info</b></a><br>
       <sub>Your own text, or a picture you draw, with shortcuts</sub>
     </td>
   </tr>
   <tr>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_timer.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/timer.png" alt="Timer on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_timer.html"><b>Timer</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#timer"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/timer.png" alt="Timer on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#timer"><b>Timer</b></a><br>
       <sub>Countdown timer and stopwatch</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_alarm.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/alarm.png" alt="Alarm on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_alarm.html"><b>Alarm</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#alarm"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/alarm.png" alt="Alarm on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#alarm"><b>Alarm</b></a><br>
       <sub>Keypad to arm and disarm</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_qr.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/qr.png" alt="QR Code on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/panel_qr.html"><b>QR Code</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#qr-code"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/qr.png" alt="QR Code on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#qr-code"><b>QR Code</b></a><br>
       <sub>Guest Wi-Fi as a QR code</sub>
     </td>
     <td align="center" valign="top" width="25%">
@@ -380,8 +380,8 @@ Browse [all panel types](https://happydasch.github.io/nspanel_haui/user/panels/i
 
 The full documentation is at **[happydasch.github.io/nspanel_haui](https://happydasch.github.io/nspanel_haui/)**.
 
-- **Start**: [Installation](https://happydasch.github.io/nspanel_haui/user/install.html) · [Quick start](https://happydasch.github.io/nspanel_haui/user/get-started.html) · [Updating](https://happydasch.github.io/nspanel_haui/user/update.html) · [Version compatibility](https://happydasch.github.io/nspanel_haui/user/version-compatibility.html) · [FAQ](https://happydasch.github.io/nspanel_haui/user/faq.html) · [Troubleshooting](https://happydasch.github.io/nspanel_haui/user/troubleshooting.html)
-- **Editor**: [Overview](https://happydasch.github.io/nspanel_haui/user/editor/index.html) · [Device settings](https://happydasch.github.io/nspanel_haui/user/editor/device.html) · [Display models](https://happydasch.github.io/nspanel_haui/user/editor/display-models.html) · [Panels](https://happydasch.github.io/nspanel_haui/user/editor/panels.html) · [Items](https://happydasch.github.io/nspanel_haui/user/editor/items.html)
+- **Start**: [Installation](https://happydasch.github.io/nspanel_haui/user/install.html) · [Quick start](https://happydasch.github.io/nspanel_haui/user/get-started.html) · [Updating](https://happydasch.github.io/nspanel_haui/user/update.html) · [Troubleshooting](https://happydasch.github.io/nspanel_haui/user/troubleshooting.html)
+- **Editor**: [Overview](https://happydasch.github.io/nspanel_haui/user/editor/index.html) · [Device settings](https://happydasch.github.io/nspanel_haui/user/editor/device.html) · [Panels](https://happydasch.github.io/nspanel_haui/user/editor/panels.html) · [Items](https://happydasch.github.io/nspanel_haui/user/editor/items.html) · [Themes](https://happydasch.github.io/nspanel_haui/user/editor/themes.html)
 - **Use**: [Gestures and display states](https://happydasch.github.io/nspanel_haui/user/editor/device.html#gestures) · [Actions](https://happydasch.github.io/nspanel_haui/user/actions.html) · [Dashboard card](https://happydasch.github.io/nspanel_haui/user/dashboard-card.html) · [Icons](https://happydasch.github.io/nspanel_haui/user/icons.html) · [Screens](https://happydasch.github.io/nspanel_haui/user/screens.html)
 - **Develop**: [Development](https://happydasch.github.io/nspanel_haui/develop/development.html) · [Design](https://happydasch.github.io/nspanel_haui/develop/design.html) · [Communication](https://happydasch.github.io/nspanel_haui/develop/communication.html) · [ESPHome](https://happydasch.github.io/nspanel_haui/develop/esphome.html) · [Hub](https://happydasch.github.io/nspanel_haui/develop/hub.html) · [Nextion](https://happydasch.github.io/nspanel_haui/develop/nextion.html)
 

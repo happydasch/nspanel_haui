@@ -37,6 +37,7 @@ from custom_components.nspanel_haui.haui.utils.image_stream import (  # noqa: E4
 from custom_components.nspanel_haui.hub import camera_stream  # noqa: E402
 from custom_components.nspanel_haui.hub.camera_stream import (  # noqa: E402
     MAX_CAMERA_FAILURES,
+    REFINE_AFTER_CALM_FRAMES,
     CameraStream,
 )
 
@@ -431,6 +432,7 @@ async def test_the_page_stream_fixes_its_own_presentation(monkeypatch):
 
     assert made[0]["cover"] is True
     assert made[0]["refresh_every"] == 0
+    assert made[0]["band"] == QUALITY[DEFAULT_QUALITY].band, "the quality's own dead band"
 
 
 def _loop_hass() -> tuple[Any, list[Any]]:
@@ -716,14 +718,16 @@ async def test_the_loop_sends_only_what_changed():
     stream._snapshot = AsyncMock(side_effect=[_frame(), _frame(), _frame((200, 40, 40))])
 
     task = asyncio.create_task(stream._run())
+    esp = app.controller["esphome"]
+    # Two draws, not three snapshots: the loop asks for the next frame while the
+    # panel paints the last one, so a snapshot no draw follows is normal.
     for _ in range(200):
         await asyncio.sleep(0.01)
-        if stream._snapshot.await_count >= 3:
+        if esp.draw_stream_frame.call_count >= 2:
             break
     stream._stopped.set()
     await task
 
-    esp = app.controller["esphome"]
     assert esp.draw_stream_frame.call_count == 2, "one full paint, then only the change"
     assert stream.frames == 3, "the unchanged frame still counted as a frame, but sent nothing"
 
@@ -935,6 +939,187 @@ async def test_an_unexpected_error_ends_the_stream_and_says_so():
     error = [call for call in app.log.call_args_list if call.kwargs.get("level") == "ERROR"]
     assert error, "the reason reaches the log"
     assert "boom" in error[0].args[0]
+
+
+# the loop's own numbers: what a frame costs, and what a calm scene buys
+
+
+def _summaries(app: Any) -> list[str]:
+    """The lines a stream writes about how it is doing, not about one frame."""
+    return [call.args[0] for call in app.log.call_args_list if " fps," in call.args[0]]
+
+
+@pytest.mark.asyncio
+async def test_a_running_stream_says_what_a_frame_costs(monkeypatch):
+    """The numbers a quality is tuned against, on one line per window.
+
+    A frame's cost is the panel's: its fills at the rate the display takes them,
+    plus a snapshot, a plan and a fence. Which of them dominates is what decides
+    whether a preset is worth changing, so the stream measures all four and says
+    so - nothing else in the hub sees them.
+    """
+    monkeypatch.setattr(camera_stream, "STREAM_SUMMARY_INTERVAL", 0.05)
+    app = _app()
+    stream = _stream(app, fps=50)
+    stream._snapshot = AsyncMock(return_value=_frame())
+
+    task = asyncio.create_task(stream._run())
+    try:
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            if _summaries(app):
+                break
+    finally:
+        stream._stopped.set()
+        await task
+
+    line = _summaries(app)[0]
+    assert " fps," in line and " fills," in line
+    assert "snapshot " in line and "plan " in line and "ack " in line
+    assert "cell " in line, "and the density the picture is drawn at"
+
+
+@pytest.mark.asyncio
+async def test_the_line_counts_the_frames_a_painting_panel_cost(monkeypatch):
+    """A panel that is painting costs a window's frames, and the line says so.
+
+    A skip is invisible otherwise: the picture simply does not move, and nothing
+    says whether that was the scene, the camera or the display.
+    """
+    monkeypatch.setattr(camera_stream, "STREAM_SUMMARY_INTERVAL", 0.05)
+    app = _app(drawing=True)
+    stream = _stream(app, fps=50)
+
+    task = asyncio.create_task(stream._run())
+    try:
+        for _ in range(300):
+            await asyncio.sleep(0.01)
+            if _summaries(app):
+                break
+    finally:
+        stream._stopped.set()
+        await task
+
+    line = _summaries(app)[0]
+    busy = int(line.split(" busy,")[0].split()[-1])
+    assert busy >= 1, line
+
+
+@pytest.mark.asyncio
+async def test_a_painting_panel_is_looked_at_again_within_the_interval(monkeypatch):
+    """A slot frees the moment the pass ends, not one interval later.
+
+    At High an interval is a second, so a pass that ended a tenth of one into it
+    left the next frame asleep for the rest - late for nothing.
+    """
+    monkeypatch.setattr(camera_stream, "BUSY_RETRY_INTERVAL", 0.02)
+    app = _app(drawing=True)
+    stream = _stream(app, fps=1)
+
+    task = asyncio.create_task(stream._run())
+    try:
+        for _ in range(60):  # 0.6 s, well inside one interval
+            await asyncio.sleep(0.01)
+            if stream.skipped >= 3:
+                break
+    finally:
+        stream._stopped.set()
+        await task
+
+    assert stream.skipped >= 3, "the loop looked at the display again, still in one interval"
+
+
+@pytest.mark.asyncio
+async def test_the_next_frame_is_fetched_while_the_panel_paints():
+    """The snapshot overlaps the draw instead of preceding it.
+
+    A snapshot costs the camera its own time - a cloud camera a couple of hundred
+    milliseconds - and that time used to sit between two draws.
+    """
+    app = _app()
+    stream = _stream(app)
+    stream._snapshot = AsyncMock(return_value=_frame())
+
+    stream._prefetch_next()
+    assert stream._prefetch is not None, "the camera is asked while the panel paints"
+
+    assert await stream._next_snapshot() == _frame()
+    assert stream._snapshot.await_count == 1, "and that frame is the one that is sent"
+
+
+@pytest.mark.asyncio
+async def test_a_frame_fetched_before_a_repaint_is_not_sent():
+    """A repaint says the panel may show anything, so a frame from before it is old."""
+    app = _app()
+    stream = _stream(app)
+    stream._snapshot = AsyncMock(return_value=_frame())
+
+    stream._prefetch_next()
+    await asyncio.sleep(0)  # the fetch is under way, as it would be during a paint
+    stream.repaint()
+    await stream._next_snapshot()
+
+    assert stream._snapshot.await_count == 2, "the camera was asked again instead"
+
+
+@pytest.mark.asyncio
+async def test_a_prefetched_frame_older_than_two_intervals_is_dropped():
+    """A paint that outlasted the frame leaves nothing worth sending."""
+    app = _app()
+    stream = _stream(app, fps=10)  # 100 ms a frame, so the window is 200 ms
+    stream._snapshot = AsyncMock(return_value=_frame())
+
+    stream._prefetch_next()
+    await asyncio.sleep(0.25)
+    await stream._next_snapshot()
+
+    assert stream._snapshot.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_no_frame_is_fetched_while_a_camera_is_failing():
+    """A stream backing off its camera must not ask it once more per frame."""
+    app = _app()
+    stream = _stream(app)
+    stream._failures = 1
+
+    stream._prefetch_next()
+
+    assert stream._prefetch is None
+
+
+def test_a_scene_that_calms_gets_its_picture_back_at_the_page_s_own_cell():
+    """A busy moment coarsens the cell for good - until the scene calms down.
+
+    ``DeltaPlanner.plan`` grows the cell when an update does not fit its budget
+    and never comes back, so one panning second left a page set to High drawing
+    3-pixel cells for the rest of the stream's life.
+    """
+    app = _app()
+    stream = _stream(app, cell=2, max_runs=1000)
+    stream.planner.cell = 3  # a busy moment coarsened it
+    stream._calm = REFINE_AFTER_CALM_FRAMES
+
+    assert stream._send_on_worker([], planner=stream.planner.clone()) == "ok"
+
+    assert stream.planner.cell == 2, "the picture is drawn at the cell the page asked for"
+    _runs, full, _planned = stream._plan(_frame(), stream.planner.clone())
+    assert full, "and the frame that shows it paints the rectangle whole"
+
+
+def test_a_calm_scene_is_not_drawn_again_over_and_over():
+    """The whole paint a refine costs is rate-limited, however calm the scene stays."""
+    app = _app()
+    stream = _stream(app, cell=2, max_runs=1000)
+    stream.planner.cell = 3
+    stream._calm = REFINE_AFTER_CALM_FRAMES
+    stream._send_on_worker([], planner=stream.planner.clone())
+    stream.planner.cell = 3  # coarsened again straight after
+    stream._calm = REFINE_AFTER_CALM_FRAMES
+
+    stream._send_on_worker([], planner=stream.planner.clone())
+
+    assert stream.planner.cell == 3, "the next refine waits for its interval"
 
 
 # a card's picture: one whole paint, planned for the panel

@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Common issues, error messages, and solutions for NSPanel HAUI
+description: Common issues, error messages and answers
 ---
 
 # Troubleshooting
@@ -9,21 +9,22 @@ description: Common issues, error messages, and solutions for NSPanel HAUI
 
 ### NSPanel devices not discovered
 
-The editor finds panels through Home Assistant's ESPHome integration. A panel that is not added there cannot be found.
+The editor finds panels through Home Assistant's ESPHome integration, so add the panel there first:
+**Settings → Devices & services → ESPHome → Add entry**, by IP address or hostname. Then reload the
+editor; the panel appears under **Discovered Devices** within a few seconds.
 
-1. Go to **Settings → Devices & services → ESPHome**.
-2. Select **Add entry** and add each panel by its IP address or hostname.
-3. Open the NSPanel HAUI editor again. The panels appear under **Discovered Devices** within a few seconds.
-
-**Home Assistant in Docker:** with bridge networking (the default), Home Assistant cannot discover ESPHome devices on its own, so add each panel by IP address as described above. On Linux you can instead run the container with `--network=host`. Docker Desktop on macOS does not support this; keep bridge networking there.
+**Home Assistant in Docker:** with bridge networking (the default) it cannot discover ESPHome devices
+on its own, so add each panel by IP address. On Linux you can run the container with `--network=host`
+instead; Docker Desktop on macOS does not support that, so keep bridge networking there.
 
 ### Panels reachable from one machine but not another
 
-**Symptom:** one machine reaches the panels (for example your Home Assistant or the ESPHome dashboard). Another machine on the same network cannot ping them, does not discover them and cannot add them by IP address, although it reaches other devices.
+The Wi-Fi network is filtering broadcast and multicast traffic to the panels, so the second machine
+never learns the panel's hardware address and mDNS discovery is blocked as well. On UniFi this is
+**Multicast and Broadcast Control**; machines on its exception list keep working.
 
-**Cause:** the Wi-Fi network filters broadcast and multicast traffic to the panels. The second machine then never learns the panel's hardware address, and discovery (mDNS) is blocked as well. On UniFi this is the **Multicast and Broadcast Control** setting of the Wi-Fi network; machines on its exception list keep working.
-
-**Check (macOS):** enter the panel's MAC address by hand (your router's client list shows it), test the ESPHome API port and remove the entry again:
+To check on macOS, enter the MAC address by hand (your router's client list shows it), test the ESPHome
+API port and remove the entry again:
 
 ```bash
 sudo arp -s 192.168.0.106 <panel-mac> ifscope en0
@@ -31,156 +32,175 @@ nc -vz 192.168.0.106 6053
 sudo arp -d 192.168.0.106
 ```
 
-**Fix:** if `nc` only connects with the manual entry, turn the filter off or add the machine to its exceptions. On macOS, first set **Private Wi-Fi address** to **Off** or **Fixed** for that network. Otherwise the exception stops matching when the address changes.
+If `nc` only connects with the manual entry, turn the filter off or add the machine to its exceptions.
+On macOS, set **Private Wi-Fi address** to **Off** or **Fixed** for that network first, or the
+exception stops matching when the address changes.
 
 ## TFT Upload Failures
 
 ### Firmware updates work, TFT installs stay "installing" and then time out
 
-**Symptom:** the ESPHome log shows `HTTP_CLIENT: Out of buffer` and `HTTP failed` right after `TFT upload requested`.
-
-**Cause:** the download address of a release TFT is too long for older firmware, so the upload fails before it starts.
-
-**Fix:** update the firmware first, with the **HAUI Firmware** entity or by pressing **Install** beside **Firmware** in the **Updates** sidebar. The TFT install follows after the restart.
+The ESPHome log shows `HTTP_CLIENT: Out of buffer` and `HTTP failed` right after `TFT upload
+requested`: the download address of a release TFT is too long for older firmware. Update the firmware
+first, with the **HAUI Firmware** entity or **Install** beside **Firmware** in the **Updates** sidebar;
+the TFT install follows after the restart.
 
 ### TFT install fails with "the panel did not reboot after the upload"
 
-**Cause:** the upload stopped partway, usually because of a weak Wi-Fi connection. This happens more often when several panels upload at the same time. The display may be blank or half-drawn until an upload succeeds.
-
-**Fix:** install the TFT again, one panel at a time. The ESPHome log shows the error as `[E][nextion.upload]` lines ending in `Upload failed`.
+The upload stopped partway, usually because of a weak Wi-Fi connection — more often when several panels
+upload at once. Install again, one panel at a time; the ESPHome log shows the error as
+`[E][nextion.upload]` lines ending in `Upload failed`. The display may be blank or half-drawn until an
+upload succeeds.
 
 ### The install fails at once and names a reason
 
-Since the firmware that reports upload failures, the hub shows the panel's own reason instead of waiting 20 minutes. The reason is also in the ESPHome log as `TFT upload failed: …`:
+Firmware that reports upload failures shows the panel's own reason instead of waiting 20 minutes, and
+the ESPHome log repeats it as `TFT upload failed: …`:
 
 | Reason | Cause | Fix |
 |--------|-------|-----|
-| `the server answered HTTP 404` (or another `4xx`/`5xx`) | The `url` does not serve a file to the panel | Check the address on another device; it must be reachable from the panel, not only from your browser |
-| `the server does not support range requests` | The host answers the whole file to every request; the panel downloads a TFT in ranges | Serve the file from Home Assistant's own `www` folder (`/local/…`) or another host that supports ranges |
-| `the file size … is out of range` | The download is smaller than 4 KiB or bigger than 128 MiB — usually an HTML error page instead of a `.tft` | Point `url` at the `.tft` file itself |
-| `the panel has no network connection` | The panel lost Wi-Fi before the download started | Check the panel's Wi-Fi and try again |
-| `the display refused the upload` | The display is in a state where it will not take a file: a half-finished upload, or firmware running against a display that carries another program. The panel has already power-cycled the display and retried the transfer at 115200 bps | Power-cycle the panel, then install again; if it refuses at once every time, see [The panel refuses every TFT upload](#the-panel-refuses-every-tft-upload) |
-| `an upload is already running` | A second request arrived while the first transfer was still running | Wait for it to finish; power-cycle the panel if it never does |
+| `the server answered HTTP 404` (or another `4xx`/`5xx`) | The `url` does not serve a file to the panel | Check the address from another device; it must be reachable from the panel, not only from your browser |
+| `the server does not support range requests` | The host answers the whole file to every request; the panel downloads in ranges | Serve the file from Home Assistant's `www` folder (`/local/…`) or another host that supports ranges |
+| `the file size … is out of range` | Smaller than 4 KiB or bigger than 128 MiB — usually an HTML error page instead of a `.tft` | Point `url` at the `.tft` file itself |
+| `the panel has no network connection` | The panel lost Wi-Fi before the download started | Check its Wi-Fi and try again |
+| `the display refused the upload` | The display is half-finished uploading, or the firmware runs against a display carrying another program. The panel has power-cycled the display and retried at 115200 bps | Power-cycle the panel and install again; if it refuses at once every time, see below |
+| `an upload is already running` | A second request arrived while the first transfer was running | Wait for it, or power-cycle the panel if it never finishes |
 | `A TFT install started at … is still running` | The hub refused a second install because one is in flight | Wait, or power-cycle the panel to clear an upload that never finishes |
 
-A `url` that Home Assistant cannot read is **not** one of these: the hub warns and starts the install anyway, because the panel's network can differ from Home Assistant's. The editor and the action refuse a URL only when Home Assistant got a definite answer (a `404`, no range support, too large).
+A `url` that Home Assistant cannot read is not one of these: the hub warns and starts the install
+anyway, because the panel's network can differ from Home Assistant's.
 
 ### The panel refuses every TFT upload
 
-**Cause:** the display is not answering the hub at all. The tell is a combination, not one line:
+The display is not answering the hub at all. The tell is a combination, not one line:
+`Checking installed version: required=0.4.5 installed=` (the display never delivered
+`system.tftVersion`), `Page event not received within timeout` (it never acknowledged a page change
+either, and this appears *before* the install starts), and `the display refused the upload
+(power-cycle it to recover)` on every attempt. Together they mean the display is not running the HAUI
+TFT — typically a panel still on the stock Sonoff firmware — or it is wedged in upload mode.
 
-- `Checking installed version: required=0.4.5 installed=` — the display never delivered the text of `system.tftVersion`.
-- `Page event not received within timeout` — it never acknowledged a page change either. This appears **before** the install starts, which rules out an upload that went wrong.
-- `the display refused the upload (power-cycle it to recover)` on every attempt, also after the panel's own retry at 115200 bps.
+1. **Cut power** to the panel for a few seconds. An ESPHome restart does not clear the display's upload
+   state; only its own power cycle does.
+2. If it still refuses, upload a TFT over the serial header with the Nextion Editor, using
+   `nspanel_haui.tft` from the release the firmware requires (the `installed=`/`required=` numbers name
+   it). The next connect hands the panel its page and automatic updates work again.
 
-Together they mean the display is not running the HAUI TFT — typically a panel still on the stock Sonoff firmware — or it is wedged in upload mode. Home Assistant cannot send it anything, including the file that would fix it.
-
-**Fix:** flash it once outside Home Assistant, then let the hub take over:
-
-1. **Cut power** to the panel for a few seconds. An ESPHome restart does not clear the display's upload state; only its own power cycle does.
-2. If it still refuses, upload a TFT over the serial header with the Nextion Editor — the wiring is in [Reading from UART timed out](#reading-from-uart-timed-out-at-byte-0-or-upgrade-response-is-0) below. Use `nspanel_haui.tft` from the release the firmware requires (the `installed=`/`required=` numbers name it).
-3. The next connect hands the panel its page and the version arrives, so `installed=` fills in and automatic updates work again.
-
-The reason it failed is in the **ESPHome log**, not the Home Assistant log. Two lines decide the diagnosis:
-
-| ESPHome log line | Meaning |
-|------------------|---------|
-| `Upload resp: [...]` with an **empty** byte list | The display's transmit line is dead — wiring, or the UART pins swapped. A protocol problem would show at least one byte |
-| `Upload prep failed 1a` / `23` | The display is alive and answers, but refuses the upload command: it is running a foreign program, or is stuck in upload mode |
-
-The hub itself holds every display command while an install is in flight, so a page switch during an upload can no longer be written into the transfer.
-
-
-
-**Cause:** an install was already in flight, or the panel had not handed over to the hub yet. The editor and `nspanel_haui.update_tft` now fail with the reason instead of returning a false success.
-
-**Fix:** read the reason in the **Updates** sidebar or the failure message. If it names an install that is still running, wait for it; if the panel never finishes, power-cycle it and install again. Firmware from this release reports a failed upload within seconds; older firmware only reports through the timeout.
+Two ESPHome log lines decide the diagnosis: an `Upload resp: [...]` with an **empty** byte list means
+the display's transmit line is dead (wiring, or the UART pins swapped), while `Upload prep failed 1a` /
+`23` means the display answers but refuses the upload command. The hub holds every display command
+while an install is in flight, so a page switch during an upload cannot be written into the transfer.
 
 ### Use Repair display when no upload finishes
 
-Open the Device screen, press **Updates** below the side cards, and press **Repair display** under the installed versions. It installs a small repair screen for your display model and then the display file this firmware needs, in one go — the recovery for a display that no longer takes the full 11 MB file ([Repair display](editor/device.md#repair-display)).
-
-The button is only offered when the release you follow ships a repair screen for your display model. If yours does not, install the `.tft` by hand: **Install** on the **Display (TFT)** row, then **From URL** or **From local file**.
+Open the Device screen, press **Updates** below the side cards, and press **Repair display** under the
+installed versions: it installs a small repair screen for your display model and then the display file
+this firmware needs, in one go. See [repair display](editor/device.md#updates). The button only appears
+when the release you follow ships a repair screen for your model; otherwise install the `.tft` by hand
+— **Install** on the **Display (TFT)** row, then **From URL** or **From local file**, or
+`nspanel_haui.update_tft` with a `url`.
 
 ### "Reading from UART timed out at byte 0!" or "Upgrade response is 0"
 
-**Fix:** upload the display file with the Nextion Editor over a cable. Connect the display to 5V, GND, TF-TX and TF-RX; [blakadder's NSPanel teardown guide](https://blakadder.com/nspanel-teardown/) shows the connections. After one successful upload this way, updates through the hub work again.
+Upload the display file with the Nextion Editor over a cable: connect the display to 5V, GND, TF-TX and
+TF-RX ([teardown guide](https://blakadder.com/nspanel-teardown/)). After one successful upload this way,
+updates through the hub work again.
 
 ## Display-Off Errors
 
 ### "[nextion:536] ERROR: Received numeric return but the queue is empty" on display-off
 
-You may see log entries like these (the line numbers differ between versions):
+You may see entries like these (the line numbers differ between versions):
 
 ```log
 [I] [haui:602] Display off
 [E] [nextion:536] ERROR: Received numeric return but the queue is empty
 ```
 
-**You can ignore this.** The display answers at a moment the ESPHome display component does not expect. Nothing is broken, and it does not appear during normal dimming.
+You can ignore them. The display answers at a moment the ESPHome display component does not expect;
+nothing is broken, and it does not appear during normal dimming.
+
+### The panel stays on "Waiting for Initialization" after a firmware update
+
+Firmware 0.5.7 starts the display link at 921600, so a panel still on the older 0.4.5 TFT power-cycles
+the display and scans the supported rates: about 15 seconds when the scan finds the rate, about 35
+seconds when it finds none and falls back to 115200. The same happens once after the TFT update
+switches to 921600. Leave the panel powered — a firmware update brings a panel that stays there back,
+because the upload reboots the ESP with a fresh scan. If it stays after a few minutes, power-cycle it
+once and report the ESPHome log lines starting with `Display baud`, `Display detected` or
+`Display did not answer`.
+
+### The brightness should change over the day
+
+Use the schedule in the **Screen** group of the device settings: add an entry per time window, from a
+time, sunrise or sunset (with an offset in minutes), and set its brightness. Outside the entries,
+**Brightness full** and **Brightness dimmed** apply. See [schedule](editor/device.md#schedule).
+Without a schedule and without a **Brightness full** value the brightness stays manual, and an
+automation that sets `number.<device>_brightness_full` / `_brightness_dimmed` works as before.
+
+### The display should turn off completely only at night
+
+Turn **Auto display off** off and add a schedule entry for the night with **Screen off** on. Without a
+schedule, an automation can switch `switch.<device>_use_auto_display_off` on in the evening and off in
+the morning; the integration does not change that switch on its own then. While the panel has no
+connection to Home Assistant, the display never turns off; it only dims.
 
 ## Editor Loading Problems
 
 ### The editor stays on "Waiting for Home Assistant to load …"
 
-The editor uses parts of the Home Assistant interface that load a moment after the page. It waits up to **10 seconds** for them. If they are still missing, the loading screen lists them and offers two buttons:
+The editor uses parts of the Home Assistant interface that load a moment after the page, and waits up
+to **10 seconds** for them. If they are still missing, the loading screen lists them and offers
+**Reload page** — try that first — or **Continue anyway**, which opens the editor without them, so
+dialogs appear inside the page instead of as popups. Use the latter only to look at or fix your
+configuration.
 
-- **Reload page** — try this first. It usually fixes the problem.
-- **Continue anyway** — opens the editor without the missing parts. Dialogs then appear inside the page instead of as popups. Use this only to look at or fix your configuration; it is not meant for normal work.
+### Changes in the editor do not need a restart
 
-If neither helps, [open an issue](https://github.com/happydasch/nspanel_haui/issues) and include your Home Assistant version and the list of missing parts.
+Saving applies device settings and panels right away. Restart Home Assistant only after updating the
+integration itself.
 
 ## Connection Problems
 
 ### The panel disconnects
 
-1. Check the Wi-Fi signal where the panel is mounted. The device's **Diagnostics** card in the editor shows the signal and how often the connection dropped in the last 24 hours.
-2. Check that the panel has a stable power supply.
-3. Check the ESPHome logs for errors.
+Check the Wi-Fi signal where it is mounted — the device's **Diagnostics** card shows the signal and how
+often the connection dropped in the last 24 hours — then the power supply, then the ESPHome logs.
 
-### The panel stays on "Waiting for Initialization" after a firmware update
+### A development firmware shows an older "latest version"
 
-Firmware 0.5.7 starts the display link at 921600. A panel still on the older 0.4.5 TFT answers at 115200, so its first boot power-cycles the display and scans the supported rates; that takes about 15 seconds when the scan finds the rate, and about 35 seconds when it finds none and falls back to 115200. The same happens once after the TFT update switches the display to 921600. A TFT install the display cannot hold at 921600 is retried once at 115200 after the panel power-cycles the display, so a slow display still gets its file. Leave the panel powered: a firmware update (the **HAUI Firmware** entity, or reinstalling the same release) brings a panel that stays on the TFT's system page back, because the upload reboots the ESP with a fresh scan. If a panel stays there after a few minutes and another update does not help, power-cycle it once and report the ESPHome log lines starting with `Display baud`, `Display detected` or `Display did not answer`.
-
-### Changes in the editor do not need a restart
-
-Saving in the editor applies device settings and panels right away. Restart Home Assistant only after updating the integration itself.
+The panel still follows the stable channel: development builds belong to the *next* release
+(`0.4.5.dev123` while `0.4.4` is stable) and are published only on the dev channel. Set **Update
+channel** to **Development** in the **Updates** sidebar and leave **Custom manifest URL** empty. Two
+older builds need one manual install first — a version like `dev-3-f243f33`, or a build like
+`0.4.5.dev16+g778f2ce` published before 2026-11-04 — because the hub cannot compare those versions and
+never offers them an update.
 
 ## Firmware Build Problems
 
 ### ESPHome stops with "couldn't find remote ref …"
 
-Your device YAML fetches the firmware from a branch that is not in the repository,
-usually because it names a branch that was renamed or deleted. Two branches stay:
-`master` holds the released code — the one to build from — and `dev` the development
-code that has not been released yet.
+Your device YAML fetches the firmware from a branch that is not in the repository, usually one that was
+renamed or deleted. Two branches stay: `master` holds the released code — the one to build from — and
+`dev` the unreleased development code. Point the `ref:` of the `packages:` remote package at one of
+them; the `nextion` component patch travels with that package, so there is no second ref to keep in
+step.
 
-1. Open your device's YAML in the ESPHome dashboard and find the `ref:` of the
-   `packages:` remote package. The `nextion` component patch travels with that
-   package, so there is no second ref to keep in step.
-2. Point both at `master`, or at `dev` when you deliberately build the development
-   branch:
+```yaml
+packages:
+  remote_package:
+    url: https://github.com/happydasch/nspanel_haui
+    ref: master
+    files:
+      - esphome/nspanel_haui.yaml
+```
 
-   ```yaml
-   packages:
-     remote_package:
-       url: https://github.com/happydasch/nspanel_haui
-       ref: master
-       files:
-         - esphome/nspanel_haui.yaml
-   ```
-
-3. Validate and install again.
-
-The prebuilt `nspanel_haui.bin` from the [latest release](https://github.com/happydasch/nspanel_haui/releases/latest)
-needs no build at all; [Installation](install.md) flashes it in a few steps.
+The prebuilt `nspanel_haui.bin` from the
+[latest release](https://github.com/happydasch/nspanel_haui/releases/latest) needs no build at all;
+[Installation](install.md) flashes it in a few steps.
 
 ## Still stuck?
 
-- Check the [FAQ](faq.md).
-- [Open an issue](https://github.com/happydasch/nspanel_haui/issues) and include:
-    - your Home Assistant and NSPanel HAUI versions
-    - the relevant log entries from Home Assistant and from the ESPHome device
-    - your configuration, with private details removed
-
-The device's **Diagnostics** card has a **Copy report** button that collects most of this for you.
+The device's **Diagnostics** card has a **Copy report** button that collects most of what an issue
+needs. [Open an issue](https://github.com/happydasch/nspanel_haui/issues) with your Home Assistant and
+NSPanel HAUI versions, the relevant log entries from Home Assistant and from the ESPHome device, and
+your configuration with private details removed.

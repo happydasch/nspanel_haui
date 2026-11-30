@@ -20,6 +20,7 @@ import { panelCatalog } from './views/panel-catalog.js';
 import { renderPanelList } from './views/panel-list.js';
 import { renderTitleHeader, renderFooter } from './toolbar.js';
 import { panelActions, themeLabel, updatesSummary } from './ui/panel-manager.js';
+import { themeBackgroundColor } from './theme-library.js';
 import { panelSideCard } from './ui/panel-info.js';
 import { deviceActions } from './ui/device-actions.js';
 import { deviceDetails } from './ui/device-details.js';
@@ -283,6 +284,9 @@ export function renderDeviceScreen(host) {
           onUpdates: () => host._openUpdates(name),
           updatesDetail: updatesSummary(device.config),
           themeDetail: themeLabel(device.config.theme_id, host._builtinThemes, host._customThemes),
+          themeColor: themeBackgroundColor(
+            device.config.theme_id, host._builtinThemes, host._customThemes,
+          ),
           onEditTheme: () => host._openTheme(device.config.theme_id),
           onCopyReport: () => host._copyDiagnostics(name, status),
           detailsExpanded: host._detailsExpanded,

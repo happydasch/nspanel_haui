@@ -35,11 +35,19 @@ The same holds for a display that switches itself off: painting into a dark pane
 is invisible work, so the loop idles instead of ending, and the frame after the
 display comes back paints the rectangle whole (the panel may show anything by
 then, and the planner's model has been idle for hours).
+
+A frame is what the display paints; everything around it is overhead. So the loop
+asks the camera for the next frame while the panel paints the last one - the
+snapshot overlaps the draw instead of preceding it - and it counts what each step
+of a frame cost. That count is the only number a picture quality is worth tuning
+against, and the display is the only thing that knows it, so the stream writes one
+INFO line per ``STREAM_SUMMARY_INTERVAL``.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import Callable
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final
@@ -90,6 +98,26 @@ VIEWER_REPAINT_INTERVAL: Final = 10.0
 #: slice timer, so this only catches a draw nobody will ever report - and the loop
 #: must not wait for one for ever (`CameraStream._painted`).
 STARTUP_ACK_TIMEOUT: Final = SNAPSHOT_TIMEOUT + DRAW_SLICE_GRACE
+#: Seconds a frame the panel is still painting keeps the loop waiting before it
+#: looks again. A frame may not be queued behind a pass, but sleeping a whole
+#: interval - a second at High - for a slot that frees in a tenth of it is a frame
+#: that arrives late for nothing, and at Low's 250 ms interval the wait would be
+#: most of a frame's budget.
+BUSY_RETRY_INTERVAL: Final = 0.1
+#: Seconds between two lines of the stream's own numbers. A frame's cost is the
+#: panel's - the fills at the rate the display takes them, on top of a snapshot, a
+#: plan and a fence - and only the panel says which of them dominates, so the
+#: stream measures all of them and reports.
+STREAM_SUMMARY_INTERVAL: Final = 30.0
+#: Fence times kept for one summary. ``_complete`` appends one per completed draw
+#: on the worker; at ``MAX_FPS`` a window holds 300 of them.
+ACK_SAMPLES: Final = 600
+#: Calm frames - nothing to paint, or next to nothing - before a stream that a busy
+#: scene coarsened asks for the picture back at the cell its page gave it.
+REFINE_AFTER_CALM_FRAMES: Final = 10
+#: Seconds between two whole paints a refine may cost. A calm scene sends nothing,
+#: so this only bounds how often a picture that keeps calming is drawn again.
+REFINE_INTERVAL: Final = 15.0
 
 #: The stream running on each panel, by app name. A panel shows one at a time:
 #: a second start replaces the first, the way a second draw replaces the first.
@@ -99,6 +127,78 @@ _STREAMS: dict[str, CameraStream] = {}
 #: so a stream never reuses its own frame (that would halve a stream's frame rate),
 #: and the entries are pruned when they are past their window.
 _SNAPSHOTS: dict[tuple[str, int, int], tuple[float, bytes, str]] = {}
+
+
+def _average(total: float, count: int) -> float:
+    """The mean of ``count`` samples, 0 for a window that had none."""
+    return total / count if count else 0.0
+
+
+def _drain(samples: deque[float]) -> list[float]:
+    """Take every sample a worker appended, without either side holding a lock."""
+    taken: list[float] = []
+    while True:
+        try:
+            taken.append(samples.popleft())
+        except IndexError:
+            return taken
+
+
+def _silence(task: asyncio.Task[bytes]) -> None:
+    """Take a dropped task's outcome, so asyncio does not warn about it later."""
+    if not task.cancelled():
+        task.exception()
+
+
+class _Stats:
+    """What a stream accumulated since it last said how it was doing.
+
+    A frame's cost is the panel's: the fills it paints at the rate the display takes
+    them, plus a snapshot, a plan and a fence nobody sees. Which of those dominates
+    decides what is worth changing, so the loop counts each of them and
+    ``CameraStream._report`` writes them as one line.
+
+    ``acks`` is the one field two threads touch: ``_complete`` appends the fence time
+    of a draw on the worker, and the loop drains it when it writes its line.
+    Appending and popping are single steps of a ``deque``, so neither thread has to
+    hold the other's lock.
+    """
+
+    def __init__(self) -> None:
+        #: When this window opened, on the loop's clock; ``None`` until one exists.
+        self.since: float | None = None
+        self.fills = 0
+        self.snapshots = 0
+        self.snapshot_ms = 0.0
+        self.plans = 0
+        self.plan_ms = 0.0
+        self.acks: deque[float] = deque(maxlen=ACK_SAMPLES)
+
+    def note_snapshot(self, seconds: float) -> None:
+        """Count one snapshot and how long the camera took for it."""
+        self.snapshots += 1
+        self.snapshot_ms += seconds * 1000.0
+
+    def note_plan(self, seconds: float) -> None:
+        """Count one frame's planning, which runs in the executor."""
+        self.plans += 1
+        self.plan_ms += seconds * 1000.0
+
+    def note_frame(self, fills: int) -> None:
+        """Count a frame that went to the panel, and the fills it carried."""
+        self.fills += fills
+
+    def note_ack(self, seconds: float) -> None:
+        """Record a completed draw, from submit to fence (worker)."""
+        self.acks.append(seconds * 1000.0)
+
+    def reset(self) -> None:
+        """Start a new window; the samples no line has read yet stay."""
+        self.fills = 0
+        self.snapshots = 0
+        self.snapshot_ms = 0.0
+        self.plans = 0
+        self.plan_ms = 0.0
 
 
 class CameraStream:
@@ -197,6 +297,23 @@ class CameraStream:
         self._stale = 0
         self.frames = 0
         self.skipped = 0
+        #: What each step of a frame cost since the last summary line (``_report``).
+        self._stats = _Stats()
+        #: The counters as they were when the last summary was written, so a line
+        #: reports its window and not the stream's whole life.
+        self._reported = (0, 0, 0, 0)
+        #: The snapshot fetched while the panel painted the last frame: the task,
+        #: when it was asked for, and the picture epoch it was asked in (``repaint``
+        #: bumps that, so a frame older than the damage it must show is dropped).
+        self._prefetch: tuple[asyncio.Task[bytes], float, int] | None = None
+        #: Bumped by ``repaint``: a prefetched frame from an older epoch is a picture
+        #: of a rectangle the panel may no longer show.
+        self._epoch = 0
+        #: Consecutive calm frames - nothing to paint, or next to nothing - which is
+        #: what a refine waits for (``_refine_if_calm``).
+        self._calm = 0
+        #: When this stream last painted the picture at its page's own cell again.
+        self._refined_at = 0.0
 
     @property
     def interval(self) -> float:
@@ -257,6 +374,9 @@ class CameraStream:
         display - but nothing of this stream follows them.
         """
         self._stopped.set()
+        # A snapshot nobody will send is a request the camera answered for nothing,
+        # and it must not outlive the stream that asked for it.
+        self._drop_prefetch()
         if self._task is not None:
             self._task.cancel()
             try:
@@ -331,6 +451,9 @@ class CameraStream:
         startup_frame: bytes | None = None
         while not self._stopped.is_set():
             started = loop.time()
+            # What each step of a frame cost, one line per window: a preset is only
+            # worth changing against the panel's own numbers (``_report``).
+            self._report(started)
             # Asked before the snapshot: a display that is dark, or one still
             # painting, costs nothing at the camera. The worker also hands back the
             # planner to plan on, so the frame is planned against a picture taken
@@ -339,15 +462,22 @@ class CameraStream:
             if status == "stop":
                 break
             if status != "ok":
+                startup_frame = None
+                # A frame that was already on its way belongs to the attempt this
+                # one refuses; the next frame paints a newer picture anyway.
+                self._drop_prefetch()
                 if status == "busy":
                     self.skipped += 1
+                    # The slot frees the moment the pass ends, not an interval later.
+                    await self._sleep_until(
+                        min(started + interval, loop.time() + BUSY_RETRY_INTERVAL)
+                    )
                 else:
                     self._idle += 1
-                startup_frame = None
-                await self._sleep_until(started + interval)
+                    await self._sleep_until(started + interval)
                 continue
             try:
-                frame = startup_frame if startup_frame is not None else await self._snapshot()
+                frame = startup_frame if startup_frame is not None else await self._next_snapshot()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - a background loop must survive any camera failure
@@ -381,6 +511,7 @@ class CameraStream:
                 )
             self._failures = 0
             snapshot_ready = monotonic()
+            planned_at = monotonic()
             try:
                 runs, full, planned = await self.hass.async_add_executor_job(
                     self._plan, frame, planner
@@ -391,6 +522,8 @@ class CameraStream:
                 )
                 await self._sleep_until(started + interval)
                 continue
+            self._stats.note_plan(monotonic() - planned_at)
+            self._note_calm(runs)
             # Startup refines the same image as soon as each layer drains. It
             # neither polls the camera repeatedly nor idles for the stream's FPS.
             painted: asyncio.Future[bool] | None = None
@@ -417,9 +550,13 @@ class CameraStream:
                 self._stale += 1
             elif verdict == "ok":
                 self.frames += 1
+                self._stats.note_frame(len(runs))
                 if painted is not None and await self._painted(painted):
                     startup_frame = frame
                     continue
+                # The frame is out and the panel is painting it: this is the window
+                # the next snapshot fits in (``_prefetch_next``).
+                self._prefetch_next()
             startup_frame = None
             await self._sleep_until(started + interval)
 
@@ -444,6 +581,67 @@ class CameraStream:
                 level="WARNING",
             )
             return False
+
+    def _report(self, now: float) -> None:
+        """Write the stream's own numbers, once per ``STREAM_SUMMARY_INTERVAL``.
+
+        Every part of a frame is somebody else's time: the camera's for the
+        snapshot, the executor's for the plan, the display's for the fills and the
+        fence. A picture quality is only worth changing against those numbers, and
+        nothing else in the hub sees them, so each window of streaming says what a
+        frame cost and how many of them got through.
+
+        Args:
+            now: The loop's clock, which is what a window is measured on.
+        """
+        stats = self._stats
+        if stats.since is None:
+            stats.since = now
+            return
+        seconds = now - stats.since
+        if seconds < STREAM_SUMMARY_INTERVAL:
+            return
+        acks = _drain(stats.acks)
+        skipped, idle, stale, failed = self._counters_since_report()
+        self.app.log(
+            f"camera stream {self.entity_id}: {len(acks) / seconds:.1f} fps, "
+            f"{_average(stats.fills, len(acks)):.0f} fills, "
+            f"snapshot {_average(stats.snapshot_ms, stats.snapshots):.0f} ms, "
+            f"plan {_average(stats.plan_ms, stats.plans):.0f} ms, "
+            f"ack {_average(sum(acks), len(acks)):.0f} ms, "
+            f"{skipped} busy, {idle} dark, {stale} stale, {failed} failed draws, "
+            f"cell {self.planner.cell} px"
+        )
+        stats.since = now
+        stats.reset()
+
+    def _counters_since_report(self) -> tuple[int, int, int, int]:
+        """How far the running counters moved since the last line, and the baseline.
+
+        The line reports a window, so the counters it names are read as a
+        difference: ``skipped`` and the rest are the stream's whole life, and a
+        stream that has been up for a day would otherwise report yesterday's skips.
+        """
+        skipped, idle, stale, failed = self._reported
+        self._reported = (self.skipped, self._idle, self._stale, self._failed_draws)
+        return (
+            self.skipped - skipped,
+            self._idle - idle,
+            self._stale - stale,
+            self._failed_draws - failed,
+        )
+
+    def _note_calm(self, runs: list[str]) -> None:
+        """Count a frame as calm: nothing to paint, or next to nothing.
+
+        The count is what a refine waits for (``_refine_if_calm``): a scene that
+        costs a quarter of an update's budget over ten frames in a row is not the
+        scene that coarsened the picture.
+        """
+        if len(runs) < max(1, self.planner.max_runs // 4):
+            self._calm += 1
+        else:
+            self._calm = 0
 
     async def _snapshot(self) -> bytes:
         """One frame from the camera, in the camera's own encoding.
@@ -481,6 +679,69 @@ class CameraStream:
         _SNAPSHOTS[key] = (taken, content, self.app.name)
         for stale in [k for k, entry in _SNAPSHOTS.items() if taken - entry[0] > 60]:
             del _SNAPSHOTS[stale]
+
+    async def _timed_snapshot(self) -> bytes:
+        """One snapshot, timed for the summary line.
+
+        Raises:
+            Exception: Whatever the camera raised; to the loop that is a frame that
+                did not arrive, and ``_next_snapshot`` hands it on unchanged.
+        """
+        started = monotonic()
+        try:
+            return await self._snapshot()
+        finally:
+            self._stats.note_snapshot(monotonic() - started)
+
+    def _prefetch_next(self) -> None:
+        """Ask the camera for the next frame while the panel paints this one.
+
+        A snapshot costs the camera its own time - a cloud camera a couple of
+        hundred milliseconds - and the loop used to spend that between two draws,
+        so every frame cost the fetch plus the paint. Asking for the next one as
+        the last one goes out puts the fetch inside the paint instead.
+
+        Only a frame that went out opens the window, and never after a camera
+        failed: a stream that is backing off its camera must not ask it more often.
+        The task is the loop's own rather than ``hass.async_create_task``: the loop
+        awaits it one iteration later and ``_drop_prefetch`` takes it down with the
+        stream, so nothing else has to track it.
+        """
+        if self._prefetch is not None or self._failures:
+            return
+        task = asyncio.get_running_loop().create_task(self._timed_snapshot())
+        self._prefetch = (task, monotonic(), self._epoch)
+
+    def _drop_prefetch(self) -> None:
+        """Throw away a prefetched frame nobody is going to send."""
+        prefetch, self._prefetch = self._prefetch, None
+        if prefetch is None:
+            return
+        task = prefetch[0]
+        task.add_done_callback(_silence)
+        task.cancel()
+
+    async def _next_snapshot(self) -> bytes:
+        """This frame: the snapshot fetched during the last paint, or a fresh one.
+
+        The prefetched frame is only used while it describes what the panel is
+        about to show: older than two intervals - the paint outlasted it, and a
+        newer picture exists - or fetched before a ``repaint`` asked for the
+        rectangle again, it is dropped and the camera asked once more.
+
+        Raises:
+            Exception: Whatever the camera raised, from this fetch or the one that
+                was already in flight.
+        """
+        prefetch, self._prefetch = self._prefetch, None
+        if prefetch is None:
+            return await self._timed_snapshot()
+        task, fetched_at, epoch = prefetch
+        if epoch != self._epoch or monotonic() - fetched_at > 2 * self.interval:
+            task.add_done_callback(_silence)
+            task.cancel()
+            return await self._timed_snapshot()
+        return await task
 
     def _plan(self, frame: bytes, planner: DeltaPlanner) -> tuple[list[str], bool, DeltaPlanner]:
         """Decode one frame and plan the program that shows it (executor side).
@@ -625,6 +886,7 @@ class CameraStream:
             self._unchanged += 1
             if planner is not None:
                 self.planner = planner
+            self._refine_if_calm()
             return "ok"
 
         if planner is not None and planner.full_reason is not None:
@@ -655,6 +917,9 @@ class CameraStream:
             if planner is not None:
                 self.planner = planner
             self._completed += 1
+            # Where the frame's time went, for the stream's summary line: the same
+            # number as the first draw's own line, for every draw after it.
+            self._stats.note_ack(monotonic() - submitted_at)
             if self._completed == 1 and snapshot_ready is not None:
                 # The first completed draw is the only one whose timing says
                 # anything about the stream: it is the one that put the picture
@@ -684,9 +949,38 @@ class CameraStream:
 
         The request is remembered on the stream, not on the planner: planning runs
         in the executor on a copy of the planner, so a flag set there could be
-        overwritten by a frame that was planned before the request was made.
+        overwritten by a frame that was planned before the request was made. The
+        epoch is what makes a prefetched snapshot stale: one fetched before this
+        point is a picture of a rectangle the panel may no longer show.
         """
+        self._epoch += 1
         self._repaint_pending = True
+
+    def _refine_if_calm(self) -> None:
+        """Draw the picture at the page's own cell again - the scene has calmed.
+
+        ``DeltaPlanner.plan`` coarsens the cell when an update does not fit its
+        budget and never comes back, which is right for a scene that keeps moving
+        and wrong for one that moved once: a camera that panned for a second left a
+        page set to *High* drawing 3-pixel cells for the rest of its life.
+
+        A calm scene sends nothing anyway, so the frame that would have been empty
+        is the free moment to redraw the rectangle - the paint replaces nothing -
+        and ``REFINE_INTERVAL`` keeps that from happening over and over.
+        """
+        if self.planner.cell <= self.cell:
+            return
+        now = monotonic()
+        if self._calm < REFINE_AFTER_CALM_FRAMES or now - self._refined_at < REFINE_INTERVAL:
+            return
+        self._refined_at = now
+        self._calm = 0
+        was = self.planner.cell
+        self.planner.refine(self.cell)
+        self.app.log(
+            f"camera stream from {self.entity_id}: the scene calmed down, painting it "
+            f"again at cell {self.cell} px (it was {was} px)"
+        )
 
     def repaint_if(self, rect: Rect) -> bool:
         """Ask for a whole paint when another program painted into this rectangle.
@@ -732,6 +1026,7 @@ class CameraStream:
 
     async def _finish(self) -> None:
         """Tear the stream down once the loop has ended for its own reasons."""
+        self._drop_prefetch()
         if _STREAMS.get(self.app.name) is self:
             del _STREAMS[self.app.name]
         self._stopped.set()
@@ -790,6 +1085,7 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
     planner = DeltaPlanner(
         rect,
         cell=quality.cell,
+        band=quality.band,
         max_runs=quality.max_runs,
         first_runs=quality.first_runs,
         refresh_every=0,
@@ -878,6 +1174,10 @@ def start_page_stream(
             cell=quality.cell,
             max_runs=quality.max_runs,
             first_runs=quality.first_runs,
+            # A coarser cell covers more of the scene, so its colour moves further
+            # between frames; the quality's own dead band is what keeps that off
+            # the display instead of the picture paying for it every frame.
+            band=quality.band,
             # The page hands over an area, not a presentation, so the two things
             # its picture is are settled here. Every frame is cropped to the
             # area: a camera's 16:9 image letterboxed into the portrait text

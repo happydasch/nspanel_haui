@@ -34,6 +34,17 @@ RECT = Rect(0, 0, 240, 160)
 SRC = (480, 320)
 
 
+def _gradient(plane: Rect, drift: int) -> Image.Image:
+    """A smooth picture whose every channel is ``drift`` off the previous one."""
+    image = Image.new("RGB", (plane.w, plane.h))
+    pixels = image.load()
+    for y in range(plane.h):
+        for x in range(plane.w):
+            base = 60 + (x * 3) % 80
+            pixels[x, y] = (base + drift, base + drift, base + drift)
+    return image
+
+
 def _scene(subject_x: int = 100, subject_y: int = 160, flicker: float = 0.0) -> Image.Image:
     """A room with one person in it: textured wall, flat floor, a subject to move."""
     rnd = random.Random(7)
@@ -820,3 +831,116 @@ def test_a_stream_never_paints_its_rectangle_whole_on_a_timer():
         planner.plan(_scene(subject_x=100 + step, flicker=step / 400))
 
     assert planner.full_paints == 1, "only the first frame painted the rectangle whole"
+
+
+def test_each_quality_carries_a_band_its_cell_can_hide():
+    """A coarser cell moves further between frames, so its band grows with it.
+
+    A 6-pixel cell averages six times the scene a 2-pixel one does, so its colour
+    swings further between frames and a band tuned for the finest picture churns on
+    it. High keeps the band the display was tuned at, and every band stays wider
+    than the merge a whole paint makes - a narrower one would be repainted for the
+    merge's sake (``test_a_whole_paint_merges_neighbours_within_the_paint_tolerance``).
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import PAINT_TOLERANCE
+
+    assert QUALITY["high"].band == DEAD_BAND
+    assert QUALITY["high"].band <= QUALITY["mid"].band <= QUALITY["low"].band
+    for profile in QUALITY.values():
+        assert PAINT_TOLERANCE <= profile.band <= 255
+
+
+def test_a_step_inside_the_band_is_never_repainted():
+    """The band is the promise an update rests on, and it is exact.
+
+    A cell that moved less than the band is a cell the panel already shows closely
+    enough; one that moved further is repainted, whatever its neighbours did.
+    """
+    plane = Rect(0, 0, 40, 32)
+    planner = DeltaPlanner(plane, cell=2, cover=True)
+    planner.plan(Image.new("RGB", (plane.w, plane.h), (100, 100, 100)))
+
+    inside = DEAD_BAND - 8
+    assert planner.plan(Image.new("RGB", (plane.w, plane.h), (100 + inside,) * 3)) == [], (
+        "a step inside the band costs nothing"
+    )
+
+    assert planner.plan(Image.new("RGB", (plane.w, plane.h), (160, 160, 160))), (
+        "a step beyond it is painted"
+    )
+
+
+@pytest.mark.parametrize("quality", list(QUALITY))
+def test_a_gradient_that_drifts_inside_the_band_sends_nothing(quality):
+    """A picture that drifts less than the band is the picture the panel shows.
+
+    This is what a wider band buys on a coarser cell: a smooth scene moves every
+    cell a little, and a band that is too narrow answers with one fill per cell -
+    the stripes a gradient shows on a stream that is paying for its own noise.
+    """
+    profile = QUALITY[quality]
+    plane = Rect(0, 0, 60, 40)
+    planner = DeltaPlanner(
+        plane,
+        cell=profile.cell,
+        band=profile.band,
+        max_runs=profile.max_runs,
+        first_runs=profile.first_runs,
+        cover=True,
+    )
+
+    planner.plan(_gradient(plane, 0))
+
+    # A quarter of the band: well inside it even after the display's 5-bit
+    # quantisation, which is what turns 8-bit drift into a bigger step.
+    assert planner.plan(_gradient(plane, max(1, profile.band // 4))) == [], (
+        "a drift inside the band costs nothing"
+    )
+    assert planner.plan(_gradient(plane, profile.band + 32)), "beyond it the cells are painted"
+
+
+def test_a_refine_draws_the_picture_whole_at_the_cell_it_names():
+    """The inverse of coarsening: one whole paint, then deltas again.
+
+    ``plan`` grows the cell when an update does not fit its budget and never comes
+    back, because a coarser picture is cheaper every frame after it. A scene that
+    has calmed down is the one case where that is the wrong trade, and the caller
+    says so - the paint itself is the picture at the cell the page asked for.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import (
+        WHOLE_COARSER,
+        WHOLE_REFINE,
+    )
+
+    plane = Rect(0, 0, 80, 60)
+    planner = DeltaPlanner(plane, cell=2, max_runs=MIN_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS)
+    planner.plan(_scene())
+    # The light changed: every cell moved, and the update costs more than a frame
+    # may - so the picture is drawn coarser instead of arriving late.
+    planner.plan(_scene(flicker=0.2))
+    assert planner.cell > 2, "a scene that changed everywhere coarsened the picture"
+    assert planner.full_reason == WHOLE_COARSER
+
+    planner.refine(2)
+    runs = planner.plan(_scene(flicker=0.2))
+
+    assert planner.cell == 2
+    assert planner.full_reason == WHOLE_REFINE
+    assert runs[0].startswith(f"fill {plane.x},{plane.y},{plane.w},{plane.h},"), (
+        "the paint covers the area, so the coarser picture leaves no cell behind"
+    )
+
+
+def test_a_refine_the_budget_cannot_afford_is_not_retried_every_frame():
+    """One paint is the answer; a picture that does not fit keeps its coarser cell."""
+    plane = Rect(0, 0, 80, 60)
+    planner = DeltaPlanner(plane, cell=2, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS)
+    planner.plan(_scene())
+    planner.refine(2)
+    planner.plan(_scene())
+    assert planner.cell > 2, "the budget decides, not the request"
+
+    paints = planner.full_paints
+    planner.plan(_scene())
+
+    assert planner.full_paints == paints, "the request was spent on that one paint"

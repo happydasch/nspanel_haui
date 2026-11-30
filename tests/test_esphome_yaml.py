@@ -825,11 +825,13 @@ def test_a_draw_window_fits_the_display_receive_buffer():
 
     The window is the fills in flight - unsent or unacknowledged - and the pacer
     no longer slows their arrival: a run is at most the firmware's 40-byte fill
-    buffer, so a window of N is at most N × 40 bytes of the Nextion's 1 KB
-    receive buffer, leaving room for page commands interleaved with the stream.
+    buffer, so a window of N is at most N × 40 bytes of the Nextion's 1 KB receive
+    buffer. The window is the whole of it: every fill beyond these waits in the
+    queue, and the ones the display cannot hold are the band of a picture that
+    goes missing (``test_a_panel_that_drops_runs``).
     """
     window = int(_substitution(_read("image.yaml"), "draw_window"))
-    assert window * 40 <= 1024 / 2
+    assert window * 40 <= 1024
     size = _count(_read("display.yaml"), "max_queue_size")
     assert size is not None and window <= size
 

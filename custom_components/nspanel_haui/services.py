@@ -867,6 +867,7 @@ async def _handle_start_camera_stream(hass: HomeAssistant, call: ServiceCall) ->
                 cell=quality.cell,
                 max_runs=quality.max_runs,
                 first_runs=quality.first_runs,
+                band=quality.band,
                 progressive=True,
             )
             await stream.async_start()

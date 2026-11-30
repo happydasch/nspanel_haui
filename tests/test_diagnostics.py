@@ -76,6 +76,41 @@ def test_config_entry_diagnostics_snapshot() -> None:
     assert device["connection"]["connected"] is True
     assert device["connection"]["state"] == "CONNECTED"
     assert device["panels"] == 0
+    assert device["camera_stream"] is None, "no stream, nothing to report"
+
+
+def test_a_panel_with_a_camera_stream_reports_what_it_draws(monkeypatch) -> None:
+    """The stream's own numbers, in the snapshot a bug report carries.
+
+    A frame's cost is the panel's, and the diagnostics are where a user's numbers
+    come from: the same data as the stream's summary line, without the log.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_program import Rect
+    from custom_components.nspanel_haui.hub import camera_stream
+
+    stream = MagicMock()
+    stream.entity_id = "camera.front_door"
+    stream.rect = Rect(65, 68, 320, 240)
+    stream.fps = 3.0
+    stream.cell = 3  # what the page asked for
+    stream.planner.cell = 4  # what a busy scene left the display with
+    stream.planner.band = 28
+    stream.planner.runs = 312
+    stream.frames = 40
+    stream._completed = 38
+    stream._unchanged = 9
+    stream.skipped = 3
+    stream._idle = 1
+    stream._stale = 2
+    stream._failed_draws = 1
+    monkeypatch.setattr(camera_stream, "stream_for", lambda app: stream)
+
+    state = diag._app_snapshot(_app_stub())["camera_stream"]
+
+    assert state["entity"] == "camera.front_door"
+    assert state["rect"] == {"x": 65, "y": 68, "w": 320, "h": 240}
+    assert state["cell"] == 4 and state["requested_cell"] == 3
+    assert state["fills"] == 312 and state["skipped"] == 3
 
 
 def test_config_entry_diagnostics_unknown_entry_is_empty() -> None:

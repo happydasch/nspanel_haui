@@ -85,14 +85,10 @@ class HAUIDevice(HAUIBase):
         self.log(f"Loaded {len(config.get_panels())} panels")
 
     def _register_callbacks(self) -> None:
-        """Resolves the relay entity each physical button toggles."""
+        """Resolves the entity each physical button runs when its relay is off."""
         for side in ("left", "right"):
             button = getattr(self, f"_btn_{side}_info")
-            entity_id = self.get(f"button_{side}_entity", None)
-            if not entity_id:
-                name = f"Relay {side.title()}"
-                entity_id = self._resolve_esp_entity("switch", name)
-            button["item_id"] = entity_id
+            button["item_id"] = self.get(f"button_{side}_entity", None) or None
 
     def _cancel_callbacks(self) -> None:
         """Forgets the resolved button entities."""
@@ -612,16 +608,16 @@ class HAUIDevice(HAUIBase):
             self.check_wakeup()
 
     def _toggle_button_state(self, side: str) -> None:
-        button = getattr(self, f"_btn_{side}_info")
-        entity_id = button["item_id"]
-        if not entity_id or not self.app.item_exists(entity_id):
-            if self.get(f"button_{side}_entity", None):
-                return
-            entity_id = self._resolve_esp_entity("switch", f"Relay {side.title()}")
-            button["item_id"] = entity_id
-        if not entity_id or not self.app.item_exists(entity_id):
-            return
+        """Run the entity a button switches outside relay mode.
+
+        In relay mode the firmware toggles the relay on the press edge; with the
+        relay off, an assigned entity runs its domain's default action, and a
+        button with no entity does nothing.
+        """
         if self.get(f"use_relay_{side}", True):
+            return
+        entity_id = getattr(self, f"_btn_{side}_info")["item_id"]
+        if not entity_id or not self.app.item_exists(entity_id):
             return
         item = self.app.get_item(entity_id)
         # A domain with no entry of its own (climate, media_player, siren, …)

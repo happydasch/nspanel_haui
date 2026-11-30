@@ -3,7 +3,7 @@
  * NSPanel HAUI - device diagnostics for the Device side stack.
  *
  * The card has two states: a simple one (one status line) and an expanded one
- * (two status tiles, the preview's Show entities switch and tools, and the hub
+ * (the status tiles, the preview's Show entities switch and tools, and the hub
  * details, which end with Copy report). Both are
  * plain render functions over the status payload the editor already polls; the
  * shell supplies the actions they can trigger.
@@ -83,7 +83,7 @@ export function diagnosticsModel(status, now = Date.now()) {
   }
   return {
     info, update, connected, logs, logProblems, tftPending, weakSignal, mismatch, updateFailed, issues,
-    health, drops, unstable,
+    health, drops, unstable, stream: status?.camera_stream || null,
     uptime: connected && Number.isFinite(info.connection_uptime) ? info.connection_uptime : null,
   };
 }
@@ -174,8 +174,56 @@ export function connectionTiles(/** @type {ReturnType<typeof diagnosticsModel>} 
   ];
 }
 
-/** The expanded state's two readings; the firmware tile's details open on hover, focus or a tap. */
-function tiles(model, status, onLogs) {
+/**
+ * The camera stream's own numbers, for a panel that is showing one.
+ *
+ * A frame's cost is the panel's - the fills the display draws, the camera's
+ * snapshot, the plan, the fence - and the stream writes them to the log once every
+ * 30 s. The card reads the same totals, so a picture quality is judged from the
+ * editor instead of from an integration log.
+ *
+ * @param {any} stream
+ * @param {any} hass
+ */
+function streamTile(stream, hass) {
+  if (!stream) return nothing;
+  const drawn = Number(stream.frames) || 0;
+  const coarser = Number(stream.cell) > Number(stream.requested_cell);
+  const dropped = ['busy', 'idle', 'stale', 'failed']
+    .reduce((sum, key) => sum + (Number(stream[key]) || 0), 0);
+  // A whole paint at High takes seconds, so the rate is worth showing only once
+  // something has gone out; before that the stream is still drawing the picture.
+  const rate = drawn
+    ? t('{rate} of {asked} fps').replace('{rate}', Number(stream.rate).toFixed(1))
+      .replace('{asked}', String(stream.fps))
+    : t('Starting');
+  const blocks = t('{cell} px').replace('{cell}', String(stream.cell));
+  return html`<div class="haui-diag-tile-wide">${infoTile({
+    key: 'diag-camera-stream', label: t('Camera stream'), value: rate,
+    tone: coarser ? 'is-warning' : '',
+    facts: [
+      [t('Camera'), entityDisplayName(hass, stream.entity) || stream.entity],
+      // The size a busy scene coarsens the picture to is the one fact a user can
+      // act on, so it says both numbers rather than only the current one.
+      [t('Block size'), coarser
+        ? t('{cell} px, coarsened from {asked} px').replace('{cell}', String(stream.cell))
+          .replace('{asked}', String(stream.requested_cell))
+        : blocks, coarser ? 'is-warning' : ''],
+      [t('Fills a frame'), String(Number(stream.fills) || 0)],
+      [t('Snapshot'), `${Number(stream.snapshot_ms) || 0} ms`],
+      [t('Plan'), `${Number(stream.plan_ms) || 0} ms`],
+      [t('Draw time'), `${Number(stream.ack_ms) || 0} ms`],
+      [t('Still frames'), String(Number(stream.unchanged) || 0)],
+      [t('Frames dropped'), String(dropped), dropped ? 'is-warning' : ''],
+    ],
+    // What the number above sums, so a loss is not a black box: the log line and
+    // Copy report are where each reason is counted on its own.
+    note: t('A frame is dropped when the display was still painting, was dark, or the picture moved while it was planned; a refused draw counts too.'),
+  })}</div>`;
+}
+
+/** The expanded state's readings: versions, the log, and a streaming camera's numbers. */
+function tiles(model, status, hass, onLogs) {
   const { info } = model;
   const unknown = t('Unknown');
   const logValue = model.logProblems === 1 ? t('1 warning')
@@ -198,6 +246,7 @@ function tiles(model, status, onLogs) {
       key: 'diag-log', label: t('Integration log'), value: logValue, tone: model.logProblems ? 'is-warning' : '',
       note: t('in the last 24 h'), onClick: onLogs,
     })}
+    ${streamTile(model.stream, hass)}
   </div>`;
 }
 
@@ -367,7 +416,7 @@ export function deviceDiagnostics({
   if (!status || !expanded) return '';
   const model = diagnosticsModel(status);
   return html`<section class="haui-device-diagnostics expanded" aria-label=${t('Diagnostics')}>
-    ${tiles(model, status, onLogs)}
+    ${tiles(model, status, hass, onLogs)}
     ${onShowEntities ? showEntitiesCheck(showEntities, onShowEntities) : nothing}
     ${previewTools ? previewToolButtons(previewTools) : nothing}
     ${hubDetails(model, status, hass, onCopyReport)}
@@ -376,6 +425,29 @@ export function deviceDiagnostics({
 
 const ENTITY_ID = /\b([a-z_]+)\.[a-z0-9_]+\b/g;
 const IPV4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
+
+/**
+ * The camera stream's numbers, in the report's own English (it is read by
+ * maintainers). Only the camera's domain is named, like a log line: an entity id
+ * carries the room it points at.
+ *
+ * @param {any} stream
+ */
+function cameraStreamReport(stream) {
+  if (!stream) return [];
+  const domain = String(stream.entity || '').split('.')[0] || 'camera';
+  const coarser = Number(stream.cell) > Number(stream.requested_cell);
+  return [
+    `Camera stream: ${domain}.<entity>, ${Number(stream.rate).toFixed(1)} of ${stream.fps} fps`
+      + ` over ${stream.age}s`,
+    `  Picture: ${stream.cell} px cells${coarser ? ` (coarsened from ${stream.requested_cell})` : ''}`
+      + `, band ${stream.band}`,
+    `  Per frame: ${stream.fills} fills, snapshot ${stream.snapshot_ms} ms, plan ${stream.plan_ms} ms`
+      + `, draw ${stream.ack_ms} ms`,
+    `  Frames: ${stream.frames} drawn, ${stream.completed} confirmed, ${stream.unchanged} still`
+      + `, ${stream.busy} busy, ${stream.idle} dark, ${stream.stale} stale, ${stream.failed} failed`,
+  ];
+}
 
 /** Hub log lines name entities and addresses: keep only an entity's domain. */
 function scrubLogLine(/** @type {string} */ line) {
@@ -419,6 +491,7 @@ export function diagnosticsReport(name, status, now = new Date()) {
     `Current page: ${status?.current_page || 'unknown'}`,
     `Display: ${info.display_state || 'unknown'}`,
     `Idle page: ${idlePage?.state || 'unknown'}${idlePage?.idle_in != null ? ` (in ${idlePage.idle_in}s)` : ''}`,
+    ...cameraStreamReport(status?.camera_stream),
     `Issues: ${model.issues.map((issue) => issue.key).join(', ') || 'none'}`,
     '',
     `Listeners (${status?.active_listener_count ?? listeners.length}):`,

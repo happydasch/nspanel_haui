@@ -381,7 +381,7 @@ function liveStore() {
   return store;
 }
 
-test('Live ends as soon as the editor switches device, view or sidebar', () => {
+test('Live ends as soon as the editor leaves the preview it belongs to', () => {
   const store = liveStore();
   assert.equal(store.getState().ui.preview.mode, 'live');
 
@@ -405,23 +405,19 @@ test('Live ends as soon as the editor switches device, view or sidebar', () => {
   assert.equal(store.getState().ui.preview.mode, 'simulated');
 });
 
-test('every sidebar ends Live, and Live does not start behind one', () => {
-  for (const kind of SIDEBAR_OVERLAY_KINDS) {
+test('an overlay over the preview keeps Live, opening and closing it alike', () => {
+  for (const kind of [...SIDEBAR_OVERLAY_KINDS, 'panel-menu', 'device-menu', 'notification-centre']) {
     const store = liveStore();
     store.actions.pushOverlay({ kind, anchorKey: kind, subject: 'kitchen', draft: null });
-    assert.equal(store.getState().ui.preview.mode, 'simulated', `${kind} ends Live`);
+    assert.equal(store.getState().ui.preview.mode, 'live', `${kind} keeps Live`);
 
-    store.actions.setPreviewMode('live');
-    assert.equal(store.getState().ui.preview.mode, 'simulated', `${kind} keeps Live off`);
+    store.actions.setPreviewEntities(true);
+    store.actions.setPreviewIdle(true);
+    assert.equal(store.getState().ui.preview.mode, 'live', `${kind} keeps Live through a preference`);
+
+    store.actions.closeTopOverlay();
+    assert.equal(store.getState().ui.preview.mode, 'live', `closing ${kind} keeps Live`);
   }
-});
-
-test('what stays in the preview keeps Live', () => {
-  const store = liveStore();
-  store.actions.pushOverlay({ kind: 'panel-menu', anchorKey: 'panel-a', subject: 'a', draft: null });
-  store.actions.setPreviewEntities(true);
-  store.actions.setPreviewIdle(true);
-  assert.equal(store.getState().ui.preview.mode, 'live');
 });
 
 test('a refused save keeps the fields the hub names until the next save', async () => {

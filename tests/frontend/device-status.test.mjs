@@ -192,6 +192,64 @@ test('a healthy device keeps uptime out of the collapsed diagnostics body', () =
   assert.ok(!expanded.includes('Redraw display'));
   assert.ok(expanded.includes('Copy report'));
 });
+/** A panel streaming a camera, with the numbers its summary line would report. */
+const streaming = {
+  ...healthy,
+  current_page: 'camera (camera)',
+  camera_stream: {
+    entity: 'camera.front_door',
+    rect: { x: 65, y: 68, w: 320, h: 240 },
+    fps: 3, rate: 1.44, age: 42.5,
+    cell: 4, requested_cell: 3, band: 28,
+    fills: 312, snapshot_ms: 180, plan_ms: 6, ack_ms: 240,
+    frames: 40, completed: 38, unchanged: 9, busy: 3, idle: 1, stale: 2, failed: 1,
+  },
+};
+
+const cameraHass = {
+  states: { 'camera.front_door': { state: 'streaming', attributes: { friendly_name: 'Front door' } } },
+  formatEntityState: (stateObj) => stateObj.state,
+};
+
+test('a camera stream shows what a picture quality is judged by', () => {
+  // The numbers the stream logs every 30 s, read from the status the card polls:
+  // a frame's rate, what it costs and whether a busy scene coarsened it.
+  const view = markup(deviceDiagnostics({ status: streaming, hass: cameraHass, expanded: true }));
+
+  assert.ok(view.includes('haui-diag-tile-wide'), 'the stream reads across the card');
+  assert.ok(view.includes('Camera stream'));
+  assert.ok(view.includes('1.4 of 3 fps'), 'the rate it manages against the one it asked for');
+  assert.ok(view.includes('Front door'), 'the camera by name, not its entity id');
+  assert.ok(view.includes('4 px, coarsened from 3 px'), 'and the coarsening said in words');
+  assert.match(view, /Frames dropped<\/dt><dd class=is-warning>7/, 'every frame it lost, by why');
+  assert.ok(view.includes('312') && view.includes('180 ms') && view.includes('240 ms'));
+  assert.equal(diagnosticsModel(streaming).stream.frames, 40);
+});
+
+test('a panel that is not streaming shows no camera tile', () => {
+  const view = markup(deviceDiagnostics({ status: healthy, expanded: true }));
+  assert.ok(!view.includes('haui-diag-tile-wide'));
+  assert.ok(!view.includes('Camera stream'));
+});
+
+test('a stream with nothing drawn yet says so instead of a rate', () => {
+  const starting = { ...streaming, camera_stream: { ...streaming.camera_stream, frames: 0, rate: 0 } };
+  const view = markup(deviceDiagnostics({ status: starting, hass: cameraHass, expanded: true }));
+  assert.ok(view.includes('Starting'), 'the first whole paint is still running');
+  assert.ok(!view.includes('0.0 of 3 fps'));
+});
+
+test('the copied report carries the camera stream, without the entity id', () => {
+  const report = diagnosticsReport('kitchen', streaming);
+  assert.ok(report.includes('Camera stream: camera.<entity>, 1.4 of 3 fps'));
+  assert.ok(report.includes('4 px cells (coarsened from 3)'), 'the density it settled on');
+  assert.ok(report.includes('Per frame: 312 fills, snapshot 180 ms, plan 6 ms, draw 240 ms'));
+  assert.ok(report.includes('40 drawn, 38 confirmed, 9 still'), 'and every way a frame was lost');
+  assert.ok(!report.includes('front_door'), 'a report is pasted in public');
+  assert.ok(!diagnosticsReport('kitchen', healthy).includes('Camera stream'));
+});
+
+
 
 test('diagnostics count offline, mismatch, display, signal and log problems as issues', () => {
   const status = {

@@ -37,7 +37,9 @@ export const deviceLayoutStyles = css`
   .haui-device-workspace { position: sticky; top: calc(var(--haui-header-height) + 18px); grid-area: workspace; min-width: 0; overflow: hidden; border: 1px solid var(--divider-color); border-radius: var(--haui-card-radius); background: var(--card-background-color); transition: background 150ms ease, border-color 150ms ease; }
   .haui-device-workspace.is-live { border-color: var(--haui-live-border); background: var(--haui-live-surface); }
   .haui-device-workspace.is-live .haui-workspace-header { border-color: var(--haui-live-border); background: var(--haui-live-surface); }
-  .haui-device-side-stack { display: flex; min-width: 0; flex-direction: column; gap: 16px; grid-area: side; }
+  /* The side stack answers for its own width, not the window's: the dock below its cards hides its
+     labels when the column is narrow, whatever the editor around it measures. */
+  .haui-device-side-stack { display: flex; min-width: 0; flex-direction: column; gap: 16px; grid-area: side; container: haui-side / inline-size; }
   .haui-device-side-stack .haui-surface-heading-copy { min-width: 0; flex: 1 1 auto; }
   .haui-device-side-stack .haui-surface-heading-copy p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .haui-device-side-stack .haui-surface-heading .haui-button { flex: 0 0 auto; min-height: 32px; padding: 0 8px; font-size: var(--haui-text-label); }

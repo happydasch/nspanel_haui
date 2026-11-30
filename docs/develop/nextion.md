@@ -1,15 +1,16 @@
+
 ---
 title: Nextion component
-description: "The display component in the firmware: config options, rendering, refresh and its scripts"
+description: "The display component in the firmware: config options, rendering, refresh and the HMI's event script"
 ---
 
 # Nextion component
 
-The firmware drives the Nextion display and the hub renders panels through it. Read this page when you change the display configuration or the render cycle, or when you need to know which HMI script writes what.
+The firmware drives the Nextion display and the hub renders panels through it; the HMI's own event code is inventoried in [The HMI's event script](#the-hmis-event-script), the editor workflow in [Editing the HMI](nextion-editor.md).
 
 ## The component in the firmware
 
-The firmware uses the stock ESPHome `nextion` display component (ESPHome 2026.11 or later) over a hardware UART, with the temporary vendored patch in `esphome/nextion_patch/`. The hub never sees the UART: it calls the device actions listed in [ESPHome component](esphome.md), and the firmware writes the Nextion commands.
+The firmware uses the stock ESPHome `nextion` display component (ESPHome 2026.11 or later) over a hardware UART, with the temporary vendored patch in `esphome/nextion_patch/`; the hub never sees the UART but calls the device actions listed in [ESPHome component](esphome.md).
 
 ## Display configuration
 
@@ -21,44 +22,42 @@ The firmware uses the stock ESPHome `nextion` display component (ESPHome 2026.11
 | Visible area | 450 × 320 px | 320 × 480 px |
 | Hidden by the bezel | 30 px on the right (x 450..479) | none |
 
-Touch coordinates in the hidden band are valid; no pixels are visible there. Edge gestures depend on it: `esphome/nspanel_haui/scripts_interaction.yaml` takes `visible_width` (450 in landscape, 320 in portrait) for its right-border check with a 40 px `border_margin`, so in landscape a swipe starting at x > 410 counts as a right-edge start and touches in the hidden band count too.
+Touch coordinates in the hidden band are valid; no pixels are visible there. Edge gestures depend on it: `esphome/nspanel_haui/scripts_interaction.yaml` takes `visible_width` (450 landscape, 320 portrait) for its right-border check with a 40 px `border_margin`, so a landscape swipe starting at x > 410 counts as a right-edge start, hidden-band touches included.
 
 ### Display options
 
-These live in `esphome/nspanel_haui/display.yaml`:
+They live in `esphome/nspanel_haui/display.yaml`:
 
 | Option | Value | Effect |
 |--------|-------|--------|
 | `uart_id` | `haui_uart` | the UART bus the display is on |
-| `wake_up_page` | `0` | page shown after *hardware* sleep. The display state machine never hardware-sleeps: it keeps System page 0 visible and dims the backlight, so this only matters if hardware sleep is requested explicitly |
-| `tft_url` | `$tft_update_url` | compile-time default TFT URL, overridable per device YAML; the hub always passes the URL of the TFT it installs. The component's validation also requires it next to `tft_upload_http_buffer_size_tx` |
+| `wake_up_page` | `0` | page shown after *hardware* sleep. The display state machine never hardware-sleeps (System page 0 stays visible, the backlight dims), so it matters only if hardware sleep is requested explicitly |
+| `tft_url` | `$tft_update_url` | compile-time default TFT URL, overridable per device YAML; the hub always passes the URL of the TFT it installs. Validation also requires it next to `tft_upload_http_buffer_size_tx` |
 | `tft_upload_http_buffer_size_tx` | `2048` | HTTP TX buffer for the TFT download: GitHub redirects release TFTs to a signed URL of about 870 characters, and the ESP-IDF default of 512 fails with `HTTP_CLIENT: Out of buffer` |
-| `max_queue_size` | `800` | caps the command queue so a Nextion buffer overflow cannot strand entries and fragment the heap; 800 absorbs a full panel render plus concurrent state updates |
-| `max_commands_per_loop` | `50` | bound on the commands *sent* per loop and the replies *parsed* per loop. With `command_spacing` set the pacer already leaves one command per component phase, so on the transmit path this is inert — it only bounds reply parsing |
-| `command_spacing` | `2ms` | enables the command pacer globally. The ESP32 loop timestamp is constant within a component phase, so at most one queued command leaves per phase; together with `loop_interval` (see below) that is one command every 2 ms and keeps bursts out of the Nextion's 1 KB RX buffer |
+| `max_queue_size` | `800` | caps the command queue so a Nextion buffer overflow cannot strand entries and fragment the heap; 800 absorbs a full panel render plus concurrent state updates, and the depth costs nothing per pass (the pending walk starts at the commands still waiting) |
+| `max_commands_per_loop` | `24` | bounds commands *sent* and replies *parsed* per loop; with `command_spacing` set the pacer leaves one command per component phase, so on the transmit path it is inert and only bounds reply parsing (and an unpaced phase, which it caps at the `draw_window` a draw keeps in flight) |
+| `command_spacing` | `2ms` | enables the pacer globally. The ESP32 loop timestamp is constant within a component phase, so at most one queued command leaves per phase; with `loop_interval` that is one command every 2 ms, keeping bursts out of the Nextion's 1 KB RX buffer. It is not wall-clock: a phase woken by the display's reply also runs a command ([below](#every-acknowledgement-runs-a-component-phase)) |
 | `on_setup`, `on_page`, `on_touch` | — | triggers after the firmware connects to the display, on a page change, and on a touch |
 | `on_buffer_overflow` | — | logs the warning and publishes a `buffer_overflow` event, which starts [buffer overflow recovery](#buffer-overflow-recovery) |
 
 ### Display baud
 
-`Program.s` in both HMIs sets `bauds=921600`, and `hardware.yaml` starts the UART at the same rate. A panel still running an older or stock TFT boots at another rate and is unreachable, so `display_baud.yaml` waits 8 s for the display, power-cycles it and probes the remembered rate, 921600, 115200, 9600 and the remaining Nextion rates. The rate that answers is stored in flash and tried first on the next boot; a scan that finds nothing leaves the link at 115200 and keeps that fallback for its retries. A TFT transfer also starts at the link rate and falls back to 115200 once when the display cannot hold it. A successful TFT upload reboots the ESP, so the new TFT's rate is picked up by the same scan. Keep `bauds` identical in both HMIs; `tests/test_bump_version.py` checks it.
+`Program.s` in both HMIs sets `bauds=921600` and `hardware.yaml` starts the UART at the same rate. A panel still running an older or stock TFT boots at another rate and is unreachable, so `display_baud.yaml` waits 8 s for the display, power-cycles it and probes the remembered rate, 921600, 115200, 9600 and the remaining Nextion rates. The rate that answers is stored in flash and tried first on the next boot; a scan that finds nothing leaves the link at 115200 and keeps that fallback for its retries. A TFT transfer starts at the link rate too and falls back to 115200 once when the display cannot hold it, and a successful upload reboots the ESP, so the same scan picks up the new TFT's rate. Keep `bauds` identical in both HMIs; `tests/test_bump_version.py` checks it.
 
 ## Panel rendering and refresh
 
-The HA layer batches commands to keep the native API payload small, ESPHome queues them and the `command_spacing` pacer writes them to the UART. The pacer, not HA batching, is what protects the Nextion's 1 KB RX buffer — except while a draw streams, which paces itself ([below](#a-draw-paces-itself-instead)).
+The HA layer batches commands to keep the native API payload small, ESPHome queues them and the `command_spacing` pacer writes them to the UART — the pacer, not HA batching, protects the Nextion's 1 KB RX buffer, except while a draw streams and paces itself ([below](#a-draw-paces-itself-instead)).
 
 ### Command pacing costs one component phase per command
 
-The pacer compares the spacing against `App.get_loop_component_start_time()`, which is a constant inside one component phase. It therefore sends **one command per component phase**, whatever `max_commands_per_loop` allows. The component phase is gated by `esphome: loop_interval` (default **16 ms**), so the pacing has two parts:
+The pacer compares the spacing against `App.get_loop_component_start_time()`, a constant inside one component phase, so it sends **one command per component phase** whatever `max_commands_per_loop` allows. The phase is gated by `esphome: loop_interval` (default **16 ms**):
 
 | `loop_interval` | Commands per second | A 200-command render |
 |-----------------|---------------------|----------------------|
 | `16ms` (ESPHome default) | ~62 | ~3.2 s |
 | `2ms` (what this firmware sets) | ~500 | ~0.4 s |
 
-`esphome/nspanel_haui/base.yaml` sets `loop_interval: 2ms`, which is what makes `command_spacing: 2ms` mean 2 ms between commands instead of 16 ms. That is the pace the config always intended; the loop interval silently overrode it.
-
-Measured against the hub's own renders (`tests/page_commands_golden.json`, and a `set_panel` lifecycle on the `PageApp` fake):
+`esphome/nspanel_haui/base.yaml` sets `loop_interval: 2ms`, so `command_spacing: 2ms` means 2 ms between commands instead of 16 — the pace the config intended, silently overridden by the loop interval. Measured against the hub's own renders (`tests/page_commands_golden.json`, and a `set_panel` lifecycle on the `PageApp` fake):
 
 | Action | Commands | at 16 ms | at 2 ms |
 |--------|----------|----------|---------|
@@ -67,219 +66,264 @@ Measured against the hub's own renders (`tests/page_commands_golden.json`, and a
 | One `next_page` on a grid | 23 | 0.37 s | 0.05 s |
 | One `next_page` on a row | 32 | 0.51 s | 0.06 s |
 
-Those counts are flat in the number of panel items (only the visible tiles render), so the cost is set by the pacing alone. The headroom check: an average command is ~14 characters plus the three `0xFF` terminators, so 2 ms per command is ~8.6 KB/s, well under the 921600 UART's ~92 KB/s — the display keeps up while it is idle, and its 1 KB RX buffer covers ~60 commands (120 ms) while it is busy drawing a page. `4ms` is the safer fallback if overflows appear on a slow display: ~4.3 KB/s, still 4× faster than the old behaviour.
+Those counts are flat in the number of panel items (only the visible tiles render), so pacing alone sets the cost. An average command is ~14 characters plus three `0xFF` terminators: 2 ms per command is ~8.6 KB/s, well under the 921600 UART's ~92 KB/s, and the 1 KB RX buffer covers ~60 commands (120 ms) while the display draws a page. `4ms` is the safer fallback if a slow display overflows: ~4.3 KB/s, still 4× the old behaviour.
+
+### Every acknowledgement runs a component phase
+
+Two facts about ESPHome 2026.11 make a phase a resource the display consumes:
+
+- **A reply wakes a whole phase.** `USE_UART_WAKE_LOOP_ON_RX` is on by default on an ESP32 with networking: the UART's RX interrupt calls `Application::wake_loop_isrsafe()`, and any wake runs the **complete** component phase (`do_component_phase = wake_request_take() || …`), not just the display's turn in it. The firmware sets `bkcmd=3`, so the panel acknowledges *every* command it executes.
+- **The loop interval is not the phase rate.** `loop_interval: 2ms` is the floor (`esphome: loop_interval` gates a phase on a timer); during a draw the ceiling is set by the display instead. At the measured 657 fills/s the firmware runs ~650 full phases a second — every component, the scheduler tail and the API included — for as long as a draw or a camera stream lasts. **Lowering `loop_interval` therefore does nothing for a draw**, and raising it does not make one cheaper: what a draw costs is the phase *count* times the cost *per phase*.
+
+That cost per phase is what the firmware had to pay back, and it is two things:
+
+- **The UART write.** With `tx_buffer_size` unset, ESP-IDF's `uart_write_bytes()` blocks until the 128-byte hardware FIFO has taken the whole write. One unpaced phase (`max_commands_per_loop` = 24 fills ≈ 670 bytes) was ~6 ms spent inside the display component's phase, with everything else waiting behind it — nothing showed up anywhere, because ESPHome only warns above 50 ms. `hardware.yaml` now gives the UART a 1024-byte transmit ring (the display's own instruction buffer), so a write copies and returns, and the vendored component **waits for room in that ring** rather than writing into a full one: a command and its terminator leave in one piece, and a queue entry keeps a deferred command for the next phase. A ring smaller than one phase would only turn blocking into deferring, which is what `tests/test_esphome_yaml.py` guards.
+- **The queue pass.** `process_pending_in_queue_()` used to walk `nextion_queue_` from the front on every phase — up to `max_queue_size` (800) entries, hundreds of times a second. Everything still waiting is a run at the back (the queue is kept in transmit order), so the pass now starts there and costs the pending commands, which a draw keeps at `draw_window`.
+
+The draw's own enqueue pass is not phase work at all — it runs on a `script` timer — so `draw_queue_poll` is 8 ms rather than one phase per look: the window is refilled at a 3 000-fills/s ceiling against a link that carries ~2 300 forty-byte runs a second and a panel that acknowledges ~657, so nothing idles behind the poll and the longest lambda in the firmware runs 125 times a second instead of 500.
 
 ### A draw paces itself instead
 
-A page render is a burst the display has to survive while it re-lays-out widgets, so the pacer keeps it slow. A draw is the opposite problem: thousands of `fill` instructions, none of which the display has to think about, and a fixed 2 ms per fill made an image cost `runs × 2 ms` — 24 s for the top of the `quality` range, while the display paints a fill in a fraction of that.
+A page render is a burst the display has to survive while it re-lays-out widgets, so the pacer keeps it slow; a draw is thousands of `fill` instructions the display does not have to think about, and a fixed 2 ms per fill cost `runs × 2 ms` — 24 s at the top of the `quality` range. `draw_runs` switches the pacer off for a program (`draw_spacing: '0'`, `image.yaml`) and flow-controls the stream by the display's own acknowledgements:
 
-So `draw_runs` switches the pacer off for the duration of a program (`draw_spacing: '0'`, `image.yaml`) and flow-controls the stream by the display's own acknowledgements:
+- `haui_draw_runs` sets the spacing to 0 and `haui_draw_report` restores `command_spacing` — the single script every way a draw ends goes through (finished, refused, stalled, display gone); a pacer left at 0 would send page renders as fast as the UART takes them. The pace comes back when the **last** program has ended: a program that started behind the one reporting ([a panel that takes one program ahead](#a-panel-that-takes-one-program-ahead)) is already streaming, and putting the 2 ms pace back under it would send its remaining runs at the render pace instead of the display's.
+- A run counts as sent only when the queue grew: `send_command()` answers for the display's state, not the entry, and a full queue or a failed allocation drops it without an error. Counting it would report a gap as a success, so the slice fails and the hub re-sends the pass; the `queue_size() < draw_window` check before every send shows a full queue that came from elsewhere.
+- A finished program is forgotten: `haui_draw_report` clears `haui_draw_program`, `ok` and `awaiting` before it publishes, so a later overflow cannot re-send a band of an image that is long done; `haui_draw_retry` takes a `retry` parameter so a re-send starts with the one-shot guard already set.
+- A page change ends a draw: the hub cancels its slice queue on `goto_page`, and the firmware's `goto_page` stops `haui_draw_runs` and `haui_draw_enqueue_batch`, clears the program state and restores the pacer before queueing the page, so the band already sent finishes on the old page. `_handle_page_event` cancels again for a page the display switched to on its own, and a report for the cancelled pass finds no draw in flight.
+- A camera stream's rectangle can change without a page change: the magnifier clears the area it gives up and hands the stream another one, and the hub drops the rest of the pass in flight in that same worker turn (`cancel_stream_draw`), because a full-screen frame is seconds of bands, the abandoned pass would paint a layout that is gone, and the stream owning the new rectangle cannot send while the display is busy (`CameraStream._frame_status`). The slice on the wire finishes and the new stream's first frame follows; only a stream's own pass is cut, a service image or a page's own draw is left to the pass that replaces it.
+- The enqueue pass keeps `draw_window` fills in flight (unsent or unacknowledged, exactly what `queue_size()` counts) and looks again every `draw_queue_poll` (8 ms); a run only goes out when an acknowledgement freed a place, so **the display's own rate is the rate of the draw** — a slow display is never overrun (24 × a 40-byte fill is the display's whole 1 KB instruction buffer at its worst, and about 600 bytes for the ~25-byte fills a picture is made of) and a quick one is streamed until the UART is the limit (921600 baud carries a 25-byte `fill` every 0.27 ms, about 3 700 a second against the pacer's 500).
+- With the pacer off, one phase transmits everything queued up to `max_commands_per_loop` (24, matching the window), so no phase dumps more than ~600 bytes at the display — and the UART's transmit ring holds that much, so the phase copies its writes instead of blocking on the wire ([above](#every-acknowledgement-runs-a-component-phase)); a display that stops acknowledging is caught by the draw: after `draw_stall_polls` passes with neither a freed place nor a queued run it fails the program and reports.
 
-- `haui_draw_runs` sets the spacing to 0 and restores `command_spacing` in `haui_draw_report` — the single script every way a draw ends goes through (finished, refused, stalled, display gone). A pacer left at 0 would send page renders as fast as the UART takes them.
-- A run counts as sent only when the queue grew: `send_command()` answers for the display's state, not for the entry, and a full queue or a failed allocation drops the run without an error. Counting it would leave a gap the report calls a success, so the slice fails instead and the hub re-sends the pass. Since the window check (`queue_size() < draw_window`) runs before every send, the queue can only be full through something other than this program — the check makes that visible rather than silent.
-- A finished program is forgotten: `haui_draw_report` clears `haui_draw_program`, `ok` and `awaiting` after it built the payload and before it publishes it. A later buffer overflow therefore cannot re-send a band of an image that is long done, and `haui_draw_retry` gets a `retry` parameter so a re-send starts with the one-shot guard already set instead of clearing it.
-- A page change ends a draw. The hub cancels its slice queue when it sends `goto_page`, and `goto_page` (the firmware script) stops `haui_draw_runs` and `haui_draw_enqueue_batch`, clears the same program state and restores the pacer before it queues the page — the band already sent finishes on the old page and nothing follows it onto the new one. `_handle_page_event` cancels again for a page the display switched to on its own, and a report that still arrives for the cancelled pass finds no draw in flight and is ignored.
-- A camera stream's rectangle can change without a page change: the camera page's magnifier clears the area it gives up and hands the stream another one. The hub drops the rest of the pass in flight in that same worker turn (`cancel_stream_draw`), because a full-screen frame is seconds of bands — the abandoned pass would paint the picture of a layout that is gone, and the stream that owns the new rectangle cannot send a frame while the display is busy (`CameraStream._frame_status`). The slice already on the wire finishes, and the new stream's first frame follows it. Only a stream's own pass is cut: a service image or a page's own draw is left to the next pass that replaces it.
-- The enqueue pass keeps `draw_window` fills in flight — unsent or unacknowledged, which is exactly what `queue_size()` counts — and looks again every `draw_queue_poll` (one component phase). A run only goes out when an acknowledgement freed a place, so **the display's own rate is the rate of the draw**: a slow display is never overrun (12 × a 40-byte fill is a fifth of its 1 KB buffer) and a quick one is streamed until the UART is the limit — 921600 baud carries a 25-byte `fill` every 0.27 ms, about 3 700 a second against the pacer's 500.
-- With the pacer off, one phase transmits everything queued up to `max_commands_per_loop` (12, matching the window), so no phase can dump more than ~300 bytes at the display.
-- A display that stops acknowledging is caught by the draw itself: after `draw_stall_polls` passes with neither a freed place nor a queued run it fails the program and reports — the queue's own 8 s `max_queue_age` would be a long time to leave the pacer off.
-
-The hub plans its run budget at the pacer's pace anyway (`draw_wire.COMMAND_SPACING_MS`), because that is a number it can trust, and `res_draw`'s `elapsed_ms` reports what the panel really took for one **slice** — the hub logs it as `runs/s` ([how to read those lines](#measuring-a-panels-real-draw-rate)). The fence timeout uses `draw_wire.RUN_MS_CEILING` (8 ms per run) instead: a slow panel legitimately takes longer than the planned pace, and a slice cut short is not harmless, because the next one restarts the firmware's program (`mode: restart`).
+The hub plans its run budget at the pacer's pace anyway (`draw_wire.COMMAND_SPACING_MS`), a number it can trust, and `res_draw`'s `elapsed_ms` reports what the panel really took for one **slice**, logged as `runs/s` ([how to read those lines](#measuring-a-panels-real-draw-rate)). The fence timeout uses `draw_wire.RUN_MS_CEILING` (8 ms per run) instead, because a slow panel legitimately takes longer than the planned pace and a slice cut short restarts the firmware's program (`mode: restart`).
 
 ### Measuring a panel's real draw rate
 
-The pace a draw reaches is the panel's own — the hub paces nothing while one streams — so the only honest figure for a frame budget is one measured on the panel that will draw the frames. `res_draw` reports **per slice**, not per pass: a slice ends with a fence that can only answer after that slice's last run was sent, and only then does the hub send the next one. A full-page `quality: 12000` pass is about 18 slices of ~570 runs and ~7.8 KB (`draw_wire.DRAW_SLICE_CHARS`), so one action call prints about 18 lines:
+A draw's pace is the panel's own — the hub paces nothing while one streams — so a frame budget must be measured on the panel that draws the frames. `res_draw` reports **per slice**: a slice ends with a fence that answers only after that slice's last run was sent, and only then does the hub send the next one. A full-page `quality: 12000` pass is about 18 slices of ~570 runs and ~7.8 KB (`draw_wire.DRAW_SLICE_CHARS`), so one action call prints about 18 lines:
 
 ```
 Draw program finished: 567 runs, ok=True, 862 ms, 657 runs/s
 ```
 
-Both figures matter and they answer different questions:
+A line's own `runs/s` is the display's rate while it is fed — the ceiling a stream plans against. Adding all `runs` up over the wall time between the first and last line gives the pass-level rate, which is lower by the hub's cost per slice (publishing ~7.8 KB over the ESPHome API, the panel staging and decoding it, the fence read trip). That cost decides whether a stream may fence at all: at 5 fps it eats most of the budget, on top of the fills.
 
-| Figure | Where it comes from | What it is |
-|--------|---------------------|------------|
-| per-slice `runs/s` | a line's own value | the display's rate while it is being fed — the ceiling a stream plans against |
-| pass-level rate | all `runs` added up ÷ the wall time between the first and last line | what the current design delivers, with 18 publishes and 18 fence round trips included |
+To measure, leave the panel's `log_level` at INFO (a higher threshold drops the line) and call the action on the page the panel shows with `progressive: false`, so the pass is one queue:
 
-The difference between them is the hub's own cost per slice: publishing ~7.8 KB over the ESPHome API, the panel staging and decoding it, and the fence read trip. That is the number that decides whether a frame may fence at all, because a stream that fences every frame pays it every frame — at 5 fps it would be most of the budget, on top of the fills.
+```yaml
+action: nspanel_haui.show_image
+data: {device: "abc123...", url: "https://example.com/frame.png", x: 0, y: 0, w: 480, h: 320, quality: 12000}
+```
 
-Recipe:
+Read the whole block of `Draw program finished` lines from `home-assistant.log`, whose timestamps carry milliseconds (the editor's diagnostics card keeps the same lines at second resolution). Use the numbers, not arithmetic: `fps = the best per-slice runs/s ÷ the runs one frame needs`, and a frame's run count follows the area that changed — `image_program` has no delta pass, so a program always costs the whole rectangle it paints.
 
-1. Leave the panel's `log_level` at INFO (the default); the line is INFO, and a higher threshold drops it.
-2. Call the action on the page the panel is showing, with `progressive: false` so the pass is one queue instead of a coarse pass in front of it:
+The slice shape is predictable without a panel (`program_slices` over `image_plan`): a full-page photo is 564 runs in 1 slice at `quality: 600`, 2 754 in 5 at `3000` and 10 213 in 18 at `12000`; a 200x200 logo reaches one rectangle per display pixel at 121 runs in a single slice whatever the budget.
 
-   ```yaml
-   action: nspanel_haui.show_image
-   data:
-     device: "abc123..."
-     url: "https://example.com/frame.png"
-     x: 0
-     y: 0
-     w: 480
-     h: 320
-     quality: 12000
-     progressive: false
-   ```
+### A stream measures itself
 
-3. Read the whole block of `Draw program finished` lines from `home-assistant.log`: its timestamps carry milliseconds, while the editor's diagnostics card keeps the same lines at second resolution (`HAAdapter.log`).
-4. Use the numbers, not the arithmetic in these pages: `fps = the best per-slice runs/s ÷ the runs one frame needs`, and a frame's run count follows the area that changed — `image_program` has no delta pass yet, so a program always costs the whole rectangle it paints.
+`show_image` is one pass on a free display. A camera stream is a frame every interval on a display
+that is still painting the last one, so its numbers are the loop's, not a slice's.
+`hub/camera_stream.py` writes one line per `STREAM_SUMMARY_INTERVAL` (30 s) while it runs:
 
-The expected slice shape is predictable without a panel (`program_slices` over `image_plan`): a full-page photo is 564 runs in 1 slice at `quality: 600`, 2 754 in 5 at `3000`, and 10 213 in 18 at `12000`. A 200x200 logo reaches one rectangle per display pixel at 121 runs in a single slice whatever the budget, because detail cannot go below one pixel.
+```
+camera stream camera.front_door: 1.4 fps, 312 fills, snapshot 180 ms, plan 6 ms, ack 240 ms, 3 busy, 0 dark, 1 stale, 0 failed draws, cell 3 px
+```
+
+| Field | What it is, and what to compare it against |
+|-------|------------------------------------------|
+| `fps` | Draws the panel **completed** in the window. An empty frame is not one: a calm scene reports 0.0 fps and is working. |
+| `fills` | Mean fills per completed draw. Below the quality's `max_runs` the picture is an update; at it, a busy scene is coarsening. |
+| `snapshot` | The camera's own time per fetch (mean). It overlaps the paint (`_prefetch_next`), so it is not part of the frame's latency unless it is longer than the paint. |
+| `plan` | The executor's time per frame — pure CPU, never the ceiling. |
+| `ack` | Submit to fence per completed draw: the fills at the display's rate plus the hub's publish and the fence read trip. **The one number to look at first** — it is what a frame costs beyond the picture. |
+| `busy` / `dark` / `stale` | Frames the window lost to a display still painting, a dark display, or a repaint that landed during planning. A high `busy` at a low `fps` is a panel that cannot keep up with this density. |
+| `cell` | The cell the picture is *drawn* at. Above the quality's own cell, a busy moment coarsened it; a calm scene for `REFINE_AFTER_CALM_FRAMES` frames asks for the detail back (`DeltaPlanner.refine`, a detail pass). |
+
+The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its means run over the whole stream where the line's cover one window — `fps` there is `frames / age`, the rate the stream has kept since it started. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
+
+### A panel that takes one program ahead
+
+A draw is sliced, and each slice used to wait for its own fence: the panel finished a program, the
+firmware wrote `system.resVal`, the hub read the report, and only then published the next program — so
+between the programs of one pass the display idled for a whole round trip.
+
+A firmware that reports `draw_pipeline: 1` (`version.yaml`) holds **one program behind the one it
+streams** instead, and the hub hands the next one over as soon as the current one was accepted:
+
+| Who | Holds |
+|-----|-------|
+| the display | the program it is painting |
+| the firmware | one more, in `haui_draw_pending` |
+| the hub | two outstanding at most (`DRAW_PIPELINE_DEPTH`): the streamed one and the held one |
+| a third program | waits in the hub, not in the panel |
+
+- **`draw_queue`** (`program`, `seq`) is the numbered form of `draw_runs`. A program that arrives
+  while one streams goes into that single slot; one that arrives while nothing streams starts at once.
+  The number travels as a parameter of `haui_draw_runs` (`program`, `seq`, `retry`), the same way the
+  program does — a plain `draw_runs` slice passes `0`, which no report can match.
+- **The held program starts on the queued fence**, not on its answer (`haui_draw_follow`, at the tail
+  of `haui_draw_enqueue_batch`). The display goes from one program straight into the next, and the
+  answer travels back while that one paints.
+- **Each fence queues a snapshot of what it will report** (`haui_fence_ok`, `haui_fence_runs`,
+  `haui_fence_seq`, `haui_fence_elapsed_ms`), because the program behind it resets the live counters as
+  it starts. The report carries its `seq`; the hub matches it against the programs it has outstanding
+  (`HAUIESPHomeController._handle_program_report`) and confirms a program's fills on its own fence.
+- **A report the hub cannot place** — a number that is not the oldest one owed, or a run count that is
+  not that program's — ends the pass in a whole paint (`draw_failures`), not in a delta against a model
+  that may be wrong. A fence answer that never comes is logged by the firmware, and the hub sees
+  exactly that gap and repaints.
+- **Every way the hub gives up on a pass tells the firmware** (`draw_cancel`, `haui_draw_cancel`): the
+  streaming program stops, the held one is forgotten, the pacer comes back. `goto_page` runs the same
+  script, so a page change cannot leave a program to start on the new page.
+
+Only a camera frame takes this path (`HAUIESPHomeController._pipelining`): a still image's slices are
+seconds apart and nothing waits on them. A firmware that says nothing keeps the one-program-at-a-time
+path every hub has always used. The virtual panel reports the capability and models the same queue
+(`VirtualESPHomeProxy`: one held program, each fence numbered), so the preview draws a stream the way a
+current panel does — including how a cancelled pass takes the held program with it.
 
 ### Nothing on the display side switches a refresh off
 
-The pause a caller wants for a frame — stop painting, send everything, show it — does not exist on this display, and the instructions that read like it do not do that:
+The pause a caller wants for a frame — stop painting, send everything, show it — does not exist on this display. `ref_stop`/`ref_star` only stop a **waveform** component from repainting per data point (instruction set 3.4/3.5) and `code_c` discards queued commands rather than holding them. `com_stop`/`com_star` stop *executing* serial instructions while the display keeps receiving them, and `com_star` then executes the backlog — the panel's **1 024-byte instruction buffer** (NX4832F035 datasheet), about 35 `fill`s, which the docs warn the pair overflows; `draw_window` keeps two dozen fills in the buffer without that risk and waits for an acknowledgement instead. `doevents` goes the other way and *forces* a refresh. Deferral exists only inside Nextion-side code blocks (a `while`/`for` block refreshes when it finishes), and blocks cannot be sent over serial (general rule 16).
 
-- `ref_stop`/`ref_star` stop a **waveform** component from repainting per data point (instruction set 3.4/3.5). No drawing instruction is affected.
-- `com_stop`/`com_star` stop *executing* serial instructions while the display keeps receiving them, and `com_star` then executes the backlog — but the backlog is the panel's **1 024-byte instruction buffer** (NX4832F035 datasheet), about 35 `fill`s, and the docs warn the pair overflows it. The draw's `draw_window` already keeps a dozen fills in the display's buffer without risking that overflow, and it waits for an acknowledgement instead of trusting a 1 KB buffer, so `com_stop` buys no rate and loses the flow control.
-- `code_c` discards queued commands rather than holding them.
-- `doevents` goes the other way: it *forces* a refresh. Deferral exists only inside Nextion-side code blocks (a `while`/`for` block refreshes when it finishes), and blocks cannot be sent over serial (general rule 16), so no program can be handed to the panel for it to paint by itself.
+There is also nothing to defer: the drawing set is `cls`, `pic`, `picq`, `xpic`, `xstr`, `fill`, `line`, `draw`, `cir` and `cirs` (section 4), each writing straight to the display, and the panel offers no surface to draw into — 3 584 bytes of variable RAM, 16 MB of flash for the compiled HMI. A draw costs its run count (one fill takes 1–3 ms whatever its area, [above](#a-panel-that-drops-runs)) and the fills *are* the picture: the bands a large draw shows are runs arriving, not a late refresh. Only blanking the backlight for the frame (`dim=0`, then back) hides them, at the price of a black flash — there is no double buffer. A stream therefore sends only what changed ([below](#a-delta-compares-against-what-the-panel-shows)); `image_plan` always paints the whole rectangle.
 
-There is also nothing to defer. The drawing set is `cls`, `pic`, `picq`, `xpic`, `xstr`, `fill`, `line`, `draw`, `cir` and `cirs` (section 4), each writing straight to the display, and the panel offers no surface to draw into: 3 584 bytes of variable RAM, 16 MB of flash for the compiled HMI. A draw's cost is therefore its run count — one fill takes the display about 1–3 ms whatever its area ([above](#a-panel-that-drops-runs)) — and the fills *are* the picture. The bands a large draw shows are runs arriving, not a refresh being late.
+### A delta compares against what the panel shows
 
-Two consequences worth knowing before reaching for a frame rate:
+Frame-to-frame diffing fails on camera data: sensor noise and a flickering light move nearly every
+cell. The planner (`DeltaPlanner` in `haui/utils/image_stream.py`) keeps the grid it last **painted**
+and repaints a cell only when its colour moved more than the dead band from what the panel shows — 9
+fills a frame against 293 for frame-to-frame diffing on the calibration sequence. An idle camera
+therefore sends nothing, and a moving subject costs its edges, not its flat interior.
 
-- The only way to hide those bands is to blank the backlight for the frame (`dim=0`, then back), which trades them for a black flash; the panel has no double buffer to paint into instead.
-- A frame that repaints its whole rectangle costs a whole image, i.e. seconds. A stream has to send only what changed, in runs proportional to the changed area; `image_plan` always returns a whole-rectangle program, so a delta pass would be new code rather than a setting.
+A delta over its run budget becomes a whole paint when that fits the same budget (the picture changed
+everywhere). Otherwise the cell is made **coarser**, and never finer on its own: a coarser frame is
+cheaper every frame after it, and a quality pins the density the page asked for. The band grows with
+the cell, because a coarser cell averages more of the scene and its colour therefore moves further
+between frames:
 
-### A delta pass is what would make a stream possible
+| Quality | Cell | Dead band, per channel |
+|---------|------|------------------------|
+| High | 1 px (the display's own) | `DEAD_BAND` 24 |
+| Medium | 3 px | `MID_BAND` 28 |
+| Low | 6 px | `LOW_BAND` 32 |
 
-Two ways to compute "what changed" were measured against camera-like frames (a textured scene, a walking person, sensor noise σ 6, 2 % lighting flicker, 480x320, grid cell 8 px, `rgb565_to_rgb` dead bands):
+A picture is never filtered to make it cheaper. What a quality promises is the frame's own cells, and
+the only reduction between a snapshot and the display is the `BOX` average that *is* a cell. Grain is
+the case with no average of its own at one pixel — 35 874 runs for a 320x240 photograph against 2 944
+once it has one — so the stream asks the camera for a frame `SNAPSHOT_SCALE` (3) times the rectangle
+(`hub/camera_stream.snapshot_size`, shared with the card path): nine source pixels per display pixel is
+the cell's own average, the grain goes in it, and the detail the grain was hiding stays. A camera that
+answers at the rectangle's own size anyway leaves a paint with grain it will not pay for — it is drawn
+from the smoothed grid at its own cell when that fits (`_denoised`) and otherwise one cell coarser.
 
-| Model | runs/frame | note |
-|-------|-----------|------|
-| previous **frame** vs this one, tolerance 8 | 293 | noise and flicker repaint the picture: unusable |
-| **what the panel shows** vs this one, dead band 8 | 294 | same, the dead band is too small for camera noise |
-| what the panel shows, dead band 16 | 12 | noise and flicker disappear |
-| what the panel shows, dead band 24 | 9 | what a stream should use |
+A budget is the **panel's** time, not a quality's ambition: a `fill` costs the display about a
+millisecond and a half whatever its area, so a program's time is its run count (`FILLS_PER_SECOND`,
+650, measured on the reference panel). A whole paint may spend `HIGH_PAINT_RUNS`/`MID_PAINT_RUNS`/
+`LOW_PAINT_RUNS` — six, four and three seconds at that rate — and an update `max_runs`. The ceiling is
+what a coarser picture and the detail pass buy back; without it a 1-pixel photograph's 10 000-18 000
+runs were fifteen seconds of a panel painting that one picture.
 
-The second model is the one that works, and it needs the hub to keep the grid it last **painted**, not the grid of the previous frame: a cell whose real colour has not moved beyond the dead band costs nothing however much the sensor jitters inside it. On the same sequence a walking subject is 10–41 runs/frame at cell 6–12 (0.9–1.4 % of the cells), and an idle camera is **0 runs and no program at all**.
+**Every pass builds on the one before it.** Only the first pass of a stream covers the rectangle,
+because nothing of the picture is on the panel yet; from then on the planner plans each pass against
+the model of what is *shown* (`DeltaPlanner._shown`, the painted grid resampled at the pass's own cell)
+and sends only the cells that differ from it by more than the dead band. That holds for the startup
+ladder (`_STARTUP_PASSES`: 32, 16, 8 px) and for the picture itself, which is the pass at the page's
+own cell. Coarsening a pass that does not fit its budget keeps the model too: the coarser pass paints
+what the panel is missing instead of repainting the picture the frame before it already put there, and
+the cell comes back through `refine`. Over the 12 backgrounds at the camera page's landscape area,
+High is 211-4 348 runs for the whole build (median 991, i.e. 1.5 s) and lands on the display's own
+pixels in nine of twelve; the three textured illustrations end on 2 px and 3 px, which their detail
+pass then sharpens. Medium and Low stay on their own cell for all twelve at 1-2 514 runs.
 
-The bad case is a camera that pans or zooms: 12 px per frame moves every pixel, so 786 runs at cell 12 and 1 998 at cell 8 (73–83 % of the cells) — about a second per frame. A stream therefore needs a per-frame run cap, and its fps is scene-dependent, not a constant.
+A pass over a coarse layer may also merge neighbours within `PAINT_TOLERANCE` (`building` in
+`DeltaPlanner.plan`): the panel shows a coarse version of the picture, so a cell absorbed into a
+neighbour's span is a colour it did not have anyway. An *update* stays exact — the picture is up, and
+absorbing a cell would repaint one that is already right.
 
-What is *not* the limit: the hub. A delta frame costs 0.9–3 ms at cell 8–12 on the host (`_cells` + span merge, frame already decoded), so the cost per frame is the publish and the fence round trip, not the arithmetic. It leaks the other way too — keep frames out of the preview and page-replay paths, or a stream rewrites `_page_commands` on every frame.
+Two things keep a coarsened picture from staying that way: the band above, so a coarse cell's own noise
+never counts as a change, and **a calm scene asking for its detail back** (`DeltaPlanner.refine`) —
+after `REFINE_AFTER_CALM_FRAMES` frames with nothing to paint, at most once per `REFINE_INTERVAL`, the
+cells the coarse picture got wrong are painted at the page's own cell. On an idle scene that pass
+replaces nothing, so it costs the area once and then nothing again.
+
+That pass is **detail, not a redraw** (`_plan_detail`): the picture at the finer cell is nearly the one
+already on the panel — four cells of it are one cell of a 2-pixel grid — so it merges within
+`PAINT_TOLERANCE` against what is shown, like every pass that builds a picture up over a coarser one,
+and paints only the cells beyond the dead band. It is bounded by `first_runs` the way a whole paint is,
+steps its cell up until the detail fits (never above the picture's own cell) and is then spent, so a
+budget that cannot afford it does not replan it on every calm frame. What that budget cannot buy is
+the step itself: the three heaviest sample backgrounds build at 2-3 px under High and their detail at
+1 px costs 4 859-10 242 runs — 7.5-16 seconds — which is not a pass any stream should spend on a calm
+frame. `REFINE_AFTER_CALM_FRAMES` (3) and `REFINE_INTERVAL` (4 s) are what a viewer waits for it on a
+scene that has just calmed.
+
+The loop that fetches and plans frames is in `hub/camera_stream.py`; planning runs off the worker.
 
 ### A stream pauses, it does not stop
 
-`hub/camera_stream.py` ends a stream only when the page changed or a TFT install owns the display — both are verdicts nothing would undo. A **dark display** is not one: the firmware switches the panel off after its own idle timeout and wakes it on a touch, and no wake re-renders the page, so a stream that stopped there left the last picture frozen on the wall until someone navigated away and back. It now idles instead (`_frame_status` → `"idle"`): no snapshot is fetched, nothing is painted, and the first frame after the wake is a full paint — hours of being dark leave the planner's model of the display worthless.
+`hub/camera_stream.py` ends a stream only when the page changed or a TFT install owns the display.
 
-A **failing camera** is not a verdict either: `MAX_CAMERA_FAILURES` consecutive misses are reported once and the retry interval drops to `CAMERA_RETRY_INTERVAL` (30 s), so a doorbell that renegotiates or an integration that reloads carries on by itself. The picture the panel already has stays until then, which is the honest state.
+- **A dark display** idles instead (`_frame_status` → `"idle"`): no snapshot is fetched and nothing is
+  painted. The first frame after the wake paints the rectangle whole.
+- **A failing camera** is retried: after `MAX_CAMERA_FAILURES` misses the loop reports once and retries
+  every `CAMERA_RETRY_INTERVAL` (30 s), and the panel keeps its picture meanwhile.
+- **A frame is planned on a clone** of the planner taken on the worker (`DeltaPlanner.clone`), and a
+  snapshot is shared between streams of the same camera and size for `SNAPSHOT_SHARE_SECONDS`.
 
-Two smaller rules of the loop: the frame is planned on a `DeltaPlanner.clone()` **taken on the worker** (`deepcopy` on the executor read state the worker was replacing), and a snapshot is shared between the hub's streams of the same entity at the same size for `SNAPSHOT_SHARE_SECONDS` — two panels drawing one camera used to fetch and decode it twice per frame.
+Its timing is why a frame costs its paint rather than the fetch plus the paint. Both of these are free
+— neither changes what is painted:
 
-### A whole paint merges before it is drawn
+- **The next snapshot is fetched while the panel paints** the last frame (`_prefetch_next`). It is
+  dropped when it is older than two intervals, when a `repaint` asked for the rectangle again, and
+  after any camera failure.
+- **A display that is still painting** is looked at again after `BUSY_RETRY_INTERVAL` (100 ms) instead
+  of a whole interval.
 
-An update's merge is exact (`_merged` in `haui/utils/image_stream.py`) and has to
-be: it paints the cells that *changed*, so joining one with a neighbour that is
-already right on the panel repaints that neighbour for nothing. A **whole paint**
-is the opposite case - every cell in the rectangle is painted whatever the merge
-does - so it merges neighbours within `PAINT_TOLERANCE` (12 a channel) and a
-photograph, whose neighbouring cells always differ slightly, collapses into spans
-instead of costing one `fill` per cell.
+### A whole paint merges within the dead band
 
-That is what decides the picture's detail, and missing it made every quality one
-cell coarser than the editor promised. Measured on photographic frames with sensor
-noise across the camera page's four areas (320x240 landscape, 290x290 portrait,
-450x270 and 320x430 enlarged):
+An update's merge is exact (`_merged` in `haui/utils/image_stream.py`): joining a changed cell with a neighbour that is already right repaints that neighbour for nothing, and absorbing a cell into a span would record a colour the panel does not show for it. A pass that **builds a picture up over a coarser one** — a whole paint, a startup layer, the picture over the ladder, a detail pass — covers cells the coarser picture got wrong anyway, so it merges neighbours within `PAINT_TOLERANCE` (12 a channel) and a photograph collapses into spans instead of one `fill` per cell. Two rules keep it honest:
 
-| Whole paint, *High*'s 12 000-run budget | fills | cell it lands on | error vs the frame |
-|-----------------------------------------|-------|------------------|--------------------|
-| exact merge | 15 441-28 912 | 3 px (4 px on the busiest) | 10.5-11.0 |
-| merged within 12 | 5 438-11 289 | 2 px on every area | 7.8-8.2 |
+- **`PAINT_TOLERANCE` stays inside the band:** the model records the span's colour, so the next update sees a difference the band already hides, and a wider merge would repaint the cells it saved.
+- **A span is compared with its own colour, never with its neighbour:** cell against cell would walk the error across the row, so a ten-cell span could be ten tolerances away from where it started.
 
-The error is the mean absolute difference per channel against the frame the camera
-sent, so the finer picture costs no accuracy: 2 px merged is a quarter closer to
-the frame than the 3 px picture it replaces, and *Medium*/*Low* move to their own
-cells for the same reason. The price is at the other end of the stream - a delta
-at cell 2 is about 1 050-1 250 runs instead of 520 at cell 3, so a scene that keeps
-moving lands nearer half a frame a second at *High* instead of one. The loop drops
-a frame the panel cannot paint, so this is a rate the stream settles at, not a
-backlog.
+That neighbour colour is decided in RGB565 here; the covering is the shared one a still picture uses ([below](#a-picture-is-not-painted-one-row-at-a-time)).
 
-Two rules keep the merge honest, and both are tested:
+A stream's whole paint has **no clearing fill in front of the spans** (`_full_spans`): a still picture starts with one rectangle of its most common colour and drops the blocks that colour already covers, and a live picture cannot — the clear would flash the whole area for as long as it takes, which is exactly what a viewer of a camera must not see. The spans cover the rectangle between them instead, so every pixel is painted once and none twice. The first fill of such a pass is a block of the picture, not the area, so the stream declares the rectangle it repaints (`draw_stream_frame(..., covers=)`): a completed pass claims it for the replay (`picture_commands`) and drops the fills it painted over.
 
-- **The tolerance stays inside `DEAD_BAND`.** Every cell a span covers is within
-  `PAINT_TOLERANCE` of the span's colour, so the next update sees a difference its
-  dead band already hides and does not repaint the cell for the merge's sake. A
-  merge wider than the band would churn exactly the cells it saved.
-- **A span is compared with its own colour, never with its neighbour.** Comparing
-  each cell with the one before it would walk the error across a row, so a ten-cell
-  span could be ten times the tolerance away from the cell it started on.
+### A whole paint says why
 
-### Refining waits
+A whole paint sends every cell of the picture again, so a viewer sees it redrawn. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME` (the first pass of a stream, which is also the ladder's first layer and the only pass a replay can describe the area from), `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_REFRESH` for a caller's timer, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER` when even a whole paint is too dear at the page's cell — and `CameraStream._send_on_worker` logs it. A **detail pass** is not one: it adds to the picture already on the panel, so it covers part of the area, carries no reason and `DeltaPlanner.detail` marks it, which the same line reports. Every ladder layer after the first and the picture built over it add to what is shown rather than repaint it; the picture reports itself as a detail pass, the finer layers stay quiet because the first one already named the startup in the log. `REFRESH_EVERY` is 0: the dead band repaints drift one cell at a time, and a periodic whole paint only spends a pass.
 
-A stream with `min_cell` below its cell sharpens when the deltas are cheap (`_should_refine`), and each refinement throws the model away for a **full paint**. A scene that keeps a cheap patch moving therefore walked from cell 4 to cell 2 within three frames on a 426x170 rectangle: two whole repaints for detail nobody had time to see, which reads as a flash. `REFINE_COOLDOWN` frames pass after a refinement before another is considered.
+### A picture is not painted one row at a time
 
+Cells become `fill` rectangles in **one place**, `image_program.cover_rectangles()`, used by a still picture (`image_program._spans`) and a camera frame (`image_stream._merged`): a rectangle grows **right from an uncovered cell, then down over that whole width**, always compared with its own origin colour, with `same` (how two colours count as one) and `wanted` (which cells have to be painted — the stream's dead band, or a still pass's painted grid) passed in. Row batching instead — merging within a row, joining two rows only when their columns match — left a photograph one fill per row per colour change: on a grainy 170 px picture at tolerance 16, 61 % of the painted area came out in line-like runs at 2-pixel cells against 1.7 % now, and the cover needs no more fills (1 872 → 1 736 at cell 2, 4 733 → 3 729 at cell 1).
 
+The stream puts `_denoised` in front of it: each cell averaged with its neighbours within `PAINT_TOLERANCE`, which removes sensor noise and leaves an edge and a one-cell subject where a median would eat them. It is a **fallback, not a step** — a whole paint is drawn from the frame's own cells, and only when they do not fit `first_runs` is the smoothed grid tried, at the same cell, before the picture is made a pixel coarser; smoothing every frame measured 40 % fewer fills on a 1/f photograph at High but lost its high-frequency structure (0.026 against 0.066 correlation with the frame's own detail). A frame finer than the rectangle never needs it: the cell's `BOX` average is already nine source pixels (`SNAPSHOT_SCALE`). The startup layers (`_STARTUP_PASSES`) are built on each other like every other pass — each one is a delta over the layer below, so smoothing them bought 2 265 → 2 210 fills across the 12 backgrounds and is gone with the rest of the pre-filtering.
 
 ### What a draw program is
 
-A pass is two steps, and only the second one is detail. One `fill` covers the
-whole rectangle in the picture's **own most common colour**, and the blocks that
-differ from that colour follow. `image_program._dominant_colour()` finds it on a
-sampled histogram, bucketed to four bits a channel — the size of the tolerance a
-block may differ by and still count as covered — so a logo's field, a photo's sky
-and the margins a letterbox leaves are painted by that single instruction instead
-of thousands of blocks of their own. On flat art that halves the count; on a
-picture with a large area of one tone it saves a quarter; a gradient saves almost
-nothing, and a photograph is still a mosaic that belongs in a page background
-picture.
+A pass is two steps: one `fill` covers the whole rectangle in the picture's **own most common colour** (`_dominant_colour()`, on a sampled histogram so it costs the same at any size), then the differing blocks follow, and the blocks the clear already covers are dropped as **whole spans** — a flat area is one span, and cutting it up would cost the merges that made it cheap. Flat art collapses to a handful of runs; a gradient saves little and a photograph stays a mosaic.
 
-The covered blocks are dropped as **whole spans**, never cells: a flat area is one
-span wherever it is, and cutting a span up to drop a piece of it would cost the
-row and column merges that made it cheap. A program therefore never costs more
-runs than painting every block at the same grid, and the clearing fill counts as
-one of the budget's runs.
+The grid is the **finest** cell whose program fits the budget. The run count is not monotone in the cell size — tolerance merging and the canvas drop make a coarser grid sometimes cost more — so `_compile()` bisects for a fitting grid and probes a bounded window below it (`_FINEST_PROBE_STEPS`); a program over budget is made coarser, never truncated. Only the **first** pass clears the rectangle: every pass after it is planned against the state the previous one left (`_compile(painted=…)`) and paints only the blocks that state has wrong, so a draw carried in passes never wipes its own picture back to the canvas colour, and a block the coarse pass got wrong differs by more than the tolerance and is repainted. The passes are one run list to the panel, so nothing can be drawn between them.
 
-The grid is found by searching for the **finest** cell whose program fits the
-budget — and that search cannot be a plain bisection, because the run count is not
-monotone in the cell size: tolerance merging and the canvas drop make a coarser
-grid sometimes cost *more* runs (a measured photo: 162 runs at cell 6, 231 at
-cell 7, 242 at cell 8, 194 at cell 10). `_compile()` therefore bisects for a grid
-that fits and then probes a bounded window below it
-(`_FINEST_PROBE_STEPS`), taking the finest one that still fits. Before that probe
-a budget could land on a grid that was both coarser and dearer than one below it —
-at `quality: 200` the plan was cell 10 (190 runs) where cell 6 needed 157.
+The layers are a ladder (`PROGRESSIVE_PASSES`): 16-pixel blocks, then 8, then 4, then the picture — each step half the one before, at its own step or **coarser** (`_compile(min_cell=…)`) and strictly coarser than the pass after it, so each step is visible and the rectangle never sharpens only to blur again. `_progressive_plan()` plans the picture first and keeps its grid; the layers spend only runs that plan left over, so `progressive` decides when something appears, never how good the picture gets, and a budget with no spare run is drawn in one pass. Measured on a photographic sleeve at `COVER_RUN_BUDGET`/tolerance 16: 16-pixel blocks at 0.1 s, 8 at 0.5 s, 4 at 1.4 s, then the picture at 8.3 s (5 477 runs for the whole plan against 5 177 for the two-layer ladder) — without the 4-pixel step the sleeve sat on 8-pixel blocks for the seven seconds the whole paint takes.
 
-Every pass starts with that fill, including the coarse layers of a progressive
-draw, so each pass wipes the one before it before its own blocks go down and
-nothing of the approximation survives. The layers are a ladder rather than one
-wash (`PROGRESSIVE_PASSES`): 32-pixel blocks first, then 8, and the picture over
-them. A layer is drawn at its own step or **coarser** (`_compile(min_cell=…)`), so
-the steps are visible blocks whatever the picture is — before that, the whole
-ladder was one 60-run pass, which on a 170 px sleeve is cell 25, i.e. a wash of
-background that the picture then replaced in one jump — and each layer is
-strictly coarser than the pass after it, so the rectangle never sharpens only to
-blur again.
+A still pass adds the two drops to that cover: the cells the canvas colour already covers and, over the pass before it, every cell within the tolerance of what the panel shows. **Every picture the hub draws into a page is planned this way** — `show_image` (`progressive` by default), a media cover or info picture (`progressive=True`), a camera's first frames (`_STARTUP_PASSES`) — because a page-sized full paint takes seconds and a path that skips the coarse layers leaves the display empty for the whole paint. The preview replays exactly these runs: the editor's Nextion simulator and the dashboard card paint the hub's program, and `scripts/image_program/gen_image_preview.py` replays it offline in the display's own 65 536 colours.
 
-The layers cost the picture nothing, which they did before: `_progressive_plan()`
-plans the picture first and keeps that grid, and the layers may only spend the
-runs that plan left over (a sleeve's photograph leaves 1 600 of its 8 000). A
-`quality` with no spare run is therefore drawn in one pass, where the old
-60-run preview could cost a cell step (a full-page background at `quality: 300`
-was cell 9 with it and cell 8 without) — `progressive` decides whether something
-appears at once, never how good the picture gets. `progressive: false` is
-therefore still the plan to reach for when measuring a panel's draw rate (below),
-not only a shortcut. The preview replays exactly these runs: the editor's Nextion
-simulator and the dashboard card paint the hub's program, and
-`scripts/image_program/gen_image_preview.py` replays it offline in the display's
-own 65 536 colours, so a tile there is what the panel shows.
+### The media sleeve
 
-**Every picture the hub draws into a page is planned this way**, because a full
-paint of a page-sized rectangle takes seconds: `show_image` (`progressive`, on by
-default), a media player's cover and an info panel's picture (`cover_runs`, always
-`progressive=True`), and a camera's first frames (`DeltaPlanner`'s startup layers,
-`_STARTUP_PASSES`, the same ladder its own way). A new picture path that skips the
-coarse layers leaves the display empty for the whole paint, so plan it
-progressively unless the picture is a few hundred runs at most.
+- **The rectangle is declared three times:** the `.HMI`'s `tIcon` widget is the truth, and the layout spec under `scripts/hmi_layout/` and `media.ICON_RECT` repeat its geometry, because a cover is a program of *absolute pixels*. `tests/test_page_media.py` pins `ICON_RECT` to the virtual layouts and `tests/test_media_cover.py` draws at the page's own rectangles, so a sleeve only ever matches the TFT it was compiled for.
+- **A widget write erases the cover:** writing `tIcon`'s text, background or visibility repaints that whole rectangle, so `_paint_icon()` is the only writer and refuses while `_cover_shown` (`replace_cover`: the picture that is up belongs to the previous track), sending `ref tIcon` instead once a pass lost the display mid-draw.
+- **A cover is a full paint at its own numbers:** `COVER_RUN_BUDGET` 8 000 runs and `COVER_TOLERANCE` 16 a channel, against `show_image`'s 300 and 8, planned progressively. Over the 12 sample backgrounds on both sleeves, flat art, gradients and station logos land on one fill per display pixel within 300-1 500 runs (the budget is a cap) and a photograph reaches it in 6 200-8 000 runs — 9-12 s at a panel's measured 657 fills/s — while the layers in front put the picture up in a tenth of a second, sharpen it at half a second and again at 1.4 s (`PROGRESSIVE_PASSES`). Cells become rectangles through the merge every picture uses, so a sleeve is drawn in blocks rather than rows; `python -m scripts.image_program.gen_image_preview.py --cover` replays that recipe, and without the flag it renders `show_image`'s.
+- **Every visit to the page fetches and repaints it once:** `prepare()` clears `_cover_url` and `_cover_shown`, so entering the page again refetches and paints a whole pass, the way a camera page's first frame does. Caching a confirmed program per panel, so returning to the same track is free, is a decision to take deliberately rather than a bug to fix.
+- **A card replays the program the panel confirmed:** a card render may not fetch (no network, no app worker), so `MediaPage._cover_drawn` records the pass that landed *whole* through `NSPanelHAUI.remember_cover` (`CoverPrograms` in `hub/media_cover.py`) and `_RenderApp.request_picture` answers a render from it. The program is kept with the URL and the rectangle it was planned for, so a track the panel never drew keeps the player's icon and a program for another rectangle is never squeezed into this one. The editor's Simulated preview is a real app and fetches the cover itself; only the cards, thumbnails and the docs gallery replay.
 
 ### A panel that drops runs
 
-A detailed image is thousands of *hairline* fills — one per display pixel — and a `fill` costs the display about 1–3 ms whatever its area, because the per-instruction cost dominates. The pacer's fixed 2 ms is therefore not a safe pace for a draw: a firmware that streams a pass at it (any build without the acknowledged draw, i.e. `draw_format` 1) pushes the display harder than it paints, its 1 KB receive buffer (about 40 instructions) overflows, and the instructions in flight are **lost or truncated**. A truncated instruction is the nastier case: it still parses, so a run paints a valid rectangle in a wrong colour, and the picture gets thin gaps and stray coloured strips while the draw reports `ok: true` — every run *was* handed to the queue.
+A detailed image is thousands of *hairline* fills — one per display pixel — and a `fill` costs the display about 1–3 ms whatever its area, so the pacer's fixed 2 ms is not a safe pace for a draw: a firmware that streams a pass at it (any build without the acknowledged draw, i.e. `draw_format` 1) pushes the display harder than it paints, its 1 KB receive buffer (about 40 instructions) overflows, and the instructions in flight are **lost or truncated**. A truncated instruction is the nastier case: it still parses, so a run paints a valid rectangle in a wrong colour and the picture gets thin gaps and stray coloured strips while the draw reports `ok: true` — every run *was* handed to the queue.
 
-The acknowledged draw removes the overflow by construction (12 fills in flight, refilled only when the display answers), and four more things keep such a picture from staying wrong:
+The acknowledged draw removes the overflow by construction (24 fills in flight, refilled only when the display answers), and four more things keep such a picture from staying wrong:
 
-- On a firmware without it the hub cuts a slice at `draw_wire.LEGACY_SLICE_RUNS` (64) runs instead of 8 000 characters: the fence only answers after the display's last run, so a short slice lets it drain the backlog before the next one lands. That is slower than the acknowledged draw — a round trip per 64 runs — and updating the panel's firmware is the faster fix.
+- On a firmware without it the hub cuts a slice at `draw_wire.LEGACY_SLICE_RUNS` (64) runs instead of 8 000 characters, so the fence — which answers only after the display's last run — lets the backlog drain before the next slice lands. That is slower than the acknowledged draw, a round trip per 64 runs, and updating the panel's firmware is the faster fix.
 - `haui_draw_retry` re-sends the slice once after the display reports a buffer overflow (`0x24`, `on_buffer_overflow` in `display.yaml`).
 - `haui_draw_report` reports `ok: false` when the stall guard trips, and the hub re-sends the whole pass once from its first run before giving up (`on_draw_report`) — a retried pass repaints everything, so remnants of the previous attempt disappear.
 - The hub warns once per panel when its firmware reports `draw_format` 1, naming the state instead of leaving the artifacts unexplained.
@@ -288,63 +332,195 @@ The acknowledged draw removes the overflow by construction (12 fills in flight, 
 
 ### The pacing also sets the queue's drain rate
 
-`max_queue_age` (the component's default is `8000ms`) purges a queue entry that has waited too long, whether or not it was ever sent. A full queue drains at one command per component phase, so the three settings are one equation:
+`max_queue_age` (the component's default is `8000ms`) purges a queue entry that has waited too long, whether or not it was ever sent, and a full queue drains at one command per component phase, so the three settings are one equation:
 
 ```
 max_queue_size × command_spacing  ≤  max_queue_age
         800 × 2 ms = 1.6 s        <  8 s
 ```
 
-At 16 ms per command that read `800 × 16 ms = 12.8 s > 8 s`: once ~500 commands were queued, the tail expired **unsent**, so a heavy page could silently keep stale widgets instead of merely drawing slowly. That second, quieter failure mode came from the same root cause. Raise `command_spacing` past ~10 ms and it returns — raise `max_queue_age` with it. `tests/test_esphome_yaml.py` checks the inequality against the component's own default.
+It is a bound, not a measurement: `command_spacing` is a wall-clock minimum between commands, and one phase carries one, so the slowest drain is `loop_interval` per command (equal to the spacing here) while a display that keeps answering wakes extra phases and drains faster than the interval — never faster than the spacing. The age limit has to cover the slow side, which is the one this config sets.
+
+At 16 ms it read `800 × 16 ms = 12.8 s > 8 s`: once ~500 commands were queued the tail expired **unsent**, and a heavy page silently kept stale widgets instead of merely drawing slowly. Raise `command_spacing` past ~10 ms and that returns — raise `max_queue_age` with it. `tests/test_esphome_yaml.py` checks the inequality against the component's own default.
 
 A panel render has two paths:
 
 - **Full render** (`display_panel`): initial display, panel switches and the page-load path. Resets the command-dedup cache, so the first batch is never dropped as a duplicate of the previous page.
 - **Refresh** (`refresh_panel`): re-runs `render_panel` on the active panel for entity state changes, clock ticks and overflow recovery, with no page transition.
 
-```mermaid
-flowchart TD
-    Event{What triggered<br/>the render?}
-
-    Event -->|Page switch /<br/>initial display| Full[Full Render - display_panel]
-    Event -->|Entity state change /<br/>clock tick| Refresh[Refresh - refresh_panel]
-
-    Full --> Cache[Reset command-dedup cache]
-    Cache --> Goto[Send goto_page command]
-    Goto --> Ack{0x66 ack<br/>received?}
-    Ack -->|Yes| Settle[Wait page_settle_delay]
-    Ack -->|Timeout 10s| Fallback[Force-resend page command<br/>and render anyway]
-    Settle --> Render[render_panel - full display commands]
-    Fallback --> Render
-
-    Refresh --> RenderDirect[render_panel - incremental<br/>display commands]
-
-    RenderDirect --> Batch[Batch and send via send_commands]
-    Render --> Batch
-    Batch --> Done[Done]
-
-    style Full fill:#4ba6ee,color:#fff
-    style Refresh fill:#f09d37,color:#fff
-```
+Both batch their commands and send them with `send_commands`.
 
 ### Page acknowledge and settle delay
 
-The Nextion answers a page change with a 0x66 ack once the new page is active, and the hub waits for it before rendering: commands that arrive earlier are rejected with "Invalid variable name" (0x1A) because the page's components are not initialised yet. After the ack the hub waits `page_settle_delay` (default `0.05` s) and then calls `display_panel`. The ack already means the page is active, so the delay is a margin for a page still finishing its Preinitialize — it is the largest avoidable part of a panel open, which is why it is kept short. If no ack arrives within 10 s (`PAGE_ACK_TIMEOUT`), it force-resends the page command and renders anyway — unless a TFT install is in flight: the panel stops acking while it takes an upload, so the hub holds every display command until the install ends and the page is drawn again when the panel reconnects. `HAUIBase._display_busy()` is that guard, and it sits in `send_cmd`/`send_cmds` so no path can write into a transfer.
+The Nextion answers a page change with a 0x66 ack once the new page is active, and the hub waits for it before rendering: earlier commands are rejected with "Invalid variable name" (0x1A) because the page's components are not initialised yet. After the ack the hub waits `page_settle_delay` (default `0.05` s) and calls `display_panel`; the ack already means the page is active, so the delay is only a margin for a page still finishing its Preinitialize — the largest avoidable part of a panel open, which is why it is kept short. Without an ack within 10 s (`PAGE_ACK_TIMEOUT`) it force-resends the page command and renders anyway, unless a TFT install is in flight: the panel stops acking while it takes an upload, so the hub holds every display command until the install ends and draws the page again when the panel reconnects. `HAUIBase._display_busy()` is that guard, and it sits in `send_cmd`/`send_cmds` so no path can write into a transfer.
 
 ### Buffer overflow recovery
 
-A Nextion buffer overflow (0x24) loses every instruction that was in flight, so the display shows a mix of stale and updated widgets. The hub debounces a `refresh_panel()` after `OVERFLOW_RECOVERY_DELAY` (0.5 s), doubling the delay for each consecutive overflow and pausing recovery after `OVERFLOW_RECOVERY_MAX_ATTEMPTS` (5) until the display has been overflow-free for `OVERFLOW_RECOVERY_RESET` (30 s). Recovery re-renders the active panel instead of switching pages, so its batch is smaller than the one that overflowed. The constants and the handler are in `haui/controller/navigation.py`.
+A Nextion buffer overflow (0x24) loses every instruction in flight, so the display shows a mix of stale and updated widgets. The hub debounces a `refresh_panel()` after `OVERFLOW_RECOVERY_DELAY` (0.5 s), doubling the delay for each consecutive overflow and pausing recovery after `OVERFLOW_RECOVERY_MAX_ATTEMPTS` (5) until the display has been overflow-free for `OVERFLOW_RECOVERY_RESET` (30 s). Recovery re-renders the active panel instead of switching pages, so its batch is smaller than the one that overflowed. The constants and the handler are in `haui/controller/navigation.py`.
 
 ## Editing the HMI
 
-The HMI holds the interface design and only the page-scoped logic that must run on the display; everything else belongs to the hub. The rules that keep both HMIs in step are in [Nextion Editor](nextion-editor.md#the-hmipython-contract), and [HMI event scripts](nextion-scripts.md) is the inventory of the script that already exists — one entry per page and widget handler, with the hub command it pairs with.
+The HMI holds the interface design and only the page-scoped logic that must run on the display; everything else belongs to the hub, in `haui/page/*.py`. The rules that keep both HMIs and the Python pages in step are in [Nextion Editor](nextion-editor.md#the-hmipython-contract), the script that already exists in [Where the boundary is](#where-the-boundary-is) and [What a new page must provide](#what-a-new-page-must-provide); the walkthrough for the editor itself is [Nextion Editor](nextion-editor.md).
 
-- Every page sends `sendme` in `Preinitialize`: it is how a page change becomes an `esphome.page` event, and a page without it is never rendered.
-- Prepare the page in `Preinitialize`, because the hub cannot touch the display before the page is shown. What the page needs at load time arrives in the globals the hub sets before the switch: the base theme colours in `Program.s` for solid-colour pages (and, on TFT `0.4.7+`, body foreground globals applied by the page), and the picture background of the clock and weather pages. Older or unknown TFT versions keep the hub's per-widget foreground updates; see [the theme rules](nextion-editor.md#hard-rules).
-- Enable `Send Component ID` on any widget whose touch the hub must receive.
+- Prepare the page in `Preinitialize`: the hub cannot touch the display before the page is shown, so what the page needs at load time arrives in the globals the hub sets before the switch — the base theme colours in `Program.s` for solid-colour pages (and, on TFT `0.4.7+`, body foreground globals applied by the page), and the picture background of the clock and weather pages. Older or unknown TFT versions keep the hub's per-widget foreground updates ([theme rules](nextion-editor.md#hard-rules)).
 - The hub addresses a widget by id and object name from the page's `COMPONENTS` registry, so reordering components changes their ids.
 
-The walkthrough for the editor itself — widgets, pages, fonts, images, the portrait project — is [Nextion Editor](nextion-editor.md).
+## The HMI's event script
+
+Both projects carry script of their own: the `Preinitialize` block every page depends on for its theme or its background, the press feedback on the tappable tiles, and the boot spinner on the system page.
+
+### Where the boundary is
+
+The hub owns the logic: it decides what a page shows and writes it with display commands. Display-side script exists only where the hub cannot act or would be too late:
+
+| On the display | Why not the hub |
+|---|---|
+| `sendme` in every `Preinitialize` | it is how a page change reaches the firmware, which publishes `esphome.page`; without it the page is never rendered |
+| Theme paste on the 17 solid pages | the hub cannot write a page's widgets before the page is active — the commands would be rejected (`Invalid variable name`) |
+| Background picture on clock, clocktwo and weather | same: the page must paint itself from `system.vBackground.val`, which the hub sets before the switch |
+| Widgets hidden, texts cleared, sliders zeroed | same: a page must not show the previous visit's values for the moment before the hub renders |
+| Press feedback on the grid and media tiles | the tiles would feel dead for one hub round trip |
+| The boot spinner on the system page | it runs before any connection exists |
+
+Everything else — labels, values, colours, icon choices, page order — is the hub's: a script that decides *what* a widget shows belongs in the page class, not in the HMI.
+
+### Taking the inventory
+
+The numbers below come from the dumps of both projects: one `.txt` per page plus `<project>_Stats.txt`, where the line counts come from. `build/` is git-ignored and the dump is read-only.
+
+```bash
+python -m scripts.nextion2text.Nextion2Text -i nextion/nspanel_haui.HMI -o build/nextion-out/landscape -d -s -p visual
+python -m scripts.nextion2text.Nextion2Text -i nextion/nspanel_haui_portrait.HMI -o build/nextion-out/portrait -d -s -p visual
+```
+
+| | Landscape | Portrait |
+|---|---|---|
+| Pages | 19 | 19 |
+| Components | 521 | 521 |
+| Event blocks | 45 | 45 |
+| Lines of event code | 1370 | 1367 |
+| Lines unique within their page | 1000 | 997 |
+| Widgets with **Send Component ID** | 199 | 199 |
+
+The 370 lines in each project that repeat inside their own page are the theme paste, the `vis …,0` block and the press feedback. Re-take the dump after an HMI change and update this section in the same commit when event code is added or removed.
+
+Dumping a build from `git` proves a change did only what its commit message claims: a page-local change shows up as a few `>`/`<` lines in one or two page files, and the stats dump is excluded because it is named after the HMI file it came from. Keep `-p visual` on both sides or every page differs in its attributes.
+
+```bash
+git show <sha>:nextion/nspanel_haui.HMI > build/before.HMI
+python -m scripts.nextion2text.Nextion2Text -i build/before.HMI -o build/nextion-out/before -d -s -p visual
+diff -r --exclude='*Stats*' build/nextion-out/before build/nextion-out/landscape
+```
+
+### Program.s
+
+`Program.s` holds what must exist before any page runs; it is edited in the Nextion Editor like the rest and is not part of any page's event code.
+
+| Statement | What it does | Paired with |
+|---|---|---|
+| `int sys0=0,sys1=0,sys2=0` | the three integer globals the pages share | `sys0` is clocktwo's loop counter, `sys1` carries the background picture id |
+| `int thmBg…thmHdrBg…thmHdrTxt…thmPressed…thmCompBg` | the five theme globals the solid pages read in `Preinitialize` | `THEME_GLOBALS` in `haui/mapping/color.py`, sent by `Theme.display_commands()` before every page switch |
+| `int thmCompTxt…thmActive…thmActiveDk…thmTxt` | the four body foreground globals, read only by a page whose `Preinitialize` carries the generated foreground lines | `FOREGROUND_GLOBALS` in the same module; the hub sends them only to a TFT from `0.4.7` on, older panels get per-widget foregrounds from `haui/mapping/theme_foregrounds.py` |
+| `bauds=921600` | the display's own boot rate | `hardware.yaml` starts the UART at the same rate; the boot scan in `display_baud.yaml` follows an older TFT down |
+| `recmod=0` | passive mode: the display answers commands, it does not stream every event | the boot scan re-sends it before its probe |
+| `lcd_dev fffb 0002 0000 0020` | the touch calibration fix | — |
+| `printh 00 00 00 ff ff ff 88 ff ff ff` | prints the Nextion's start-up code `0x88` once at power-on | `nextion.cpp` reads `0x88` as *system successful start up* and marks the display's setup as reported |
+| `page system` | the boot page | the hub keeps page 0 visible while disconnected, so this page is also what a panel shows with no hub |
+
+Theme names must stay alphanumeric and at most 14 characters — `tests/test_color.py` checks that against `THEME_GLOBALS`, because a Nextion variable name has no room for more.
+
+### Page Preinitialize
+
+Every one of the 22 pages starts its `Preinitialize` with `sendme`, exactly once, and nothing may precede it. The counts are the landscape dump; landscape and portrait agree except where [parity](#parity) says otherwise.
+
+| Page | Fill | Lines | `=thm` | `vis …,0` | `.txt=""` | What else it sets up |
+|---|---|---|---|---|---|---|
+| about | picture 3 | 19 | 0 | 3 | 15 | hides its two reference pictures `p0`/`p1` and clears every field it shows |
+| alarm | solid | 92 | 63 | 17 | 9 | |
+| blank | solid | 3 | 1 | 0 | 0 | the page background only — `BlankPage` sends no render of its own |
+| camera | solid | 61 | 37 | 8 | 12 | |
+| climate | solid | 114 | 70 | 22 | 15 | |
+| clock | picture 1 | 28 | 0 | 7 | 11 | background picture on the page and 5 widgets |
+| clocktwo | picture 1 | 13 | 0 | 1 | 1 | background picture loop over widgets 2..116, plus `tNotif.picc` |
+| cover | solid | 43 | 28 | 5 | 6 | |
+| fan | solid | 43 | 28 | 5 | 6 | |
+| grid | solid | 127 | 71 | 31 | 17 | |
+| info | solid | 61 | 37 | 8 | 12 | |
+| light | solid | 55 | 34 | 10 | 6 | |
+| media | solid | 108 | 64 | 23 | 14 | |
+| notify | solid | 49 | 29 | 6 | 10 | |
+| qr | solid | 58 | 27 | 11 | 15 | |
+| row | solid | 221 | 122 | 51 | 25 | zeroes the 5 row sliders |
+| select | solid | 107 | 65 | 17 | 21 | |
+| settings | solid | 41 | 26 | 1 | 8 | zeroes both sliders, resets both percentage labels |
+| system | picture 3 | 16 | 0 | 4 | 0 | first-run QR and spinner, see below |
+| timer | solid | 77 | 53 | 11 | 8 | |
+| vacuum | solid | 71 | 43 | 11 | 12 | |
+| weather | picture 1 | 101 | 0 | 25 | 29 | background picture on the page and 30 widgets, no theme code |
+
+Four patterns are worth knowing by name:
+
+- **Theme paste** — the generated `=thm…` lines on the 17 solid pages, always ending the block under the comment `// theme colours: gen_virtual_layout.py --theme-code`. Never hand-edit them: `python -m scripts.hmi_layout.gen_virtual_layout --theme-code <page>` writes them and `--check` fails while a page disagrees with the palette.
+- **Background picture** — clock, clocktwo and weather copy `system.vBackground.val` into their own and their widgets' picture ids; `haui/page/clock_common.py` sets that global from `background_picture_id()`, and About and system use the fixed picture 3 instead.
+- **Hide and clear** — optional widgets start hidden (`vis <widget>,0`) and the hub shows the ones the entity supports; text fields start empty, so a previous visit's value cannot show before `render_panel()` runs. The hub renders exactly the widgets the page left visible.
+- **Zero the sliders** — row and settings reset their sliders to `0` so the thumb never starts at the last value it was dragged to; the hub then writes the real value.
+
+### The system page
+
+`system` is the boot page and the only page with global scope: it owns the `firstRun`, `resTxt`, `resVal`, `tftVersion` and `vBackground` variables the rest of the project reads.
+
+- It composes `tMsg2` from `system.tftVersion` — the string `python -m scripts.bump_tft_version` advances with a release that ships new TFTs — so the boot screen names the TFT it is running.
+- On the first boot after power-on (`system.firstRun.txt` is still `1`) it hides `tMsg1`, `tMsg2` and the QR code and starts the spinner. The firmware clears `firstRun` when the hub connects (`scripts_connection.yaml`, `system.firstRun.txt="0"`), so a panel that reaches the hub falls out of the first-run state and the spinner and message wait for the next power cycle.
+- `tmSpinner` is an 80 ms page timer, disabled in the editor and enabled by that `Preinitialize`: it steps `vFrame` through 30 positions in the two 140 × 140 spinner pictures (ids 11 and 12) with `xpic …` plus `doevents`, wraps every 60 frames into `vLoops`, and at `vLoops == 5` reveals `tMsg1` and `tMsg2`, the "still waiting" message.
+- `vFrame`, `vLoops`, `vPosX` and `vPosY` live only here; nothing else reads them.
+
+### Widget handlers
+
+26 of the 45 blocks are not `Preinitialize`: 25 widget events and the one timer. The touch the hub needs is not script — a widget with **Send Component ID** makes the display report `page,component_id,event`, the firmware publishes it as `esphome.component`, and `haui/abstract/mixins/touch_input_mixin.py` resolves it through the page's `COMPONENTS` registry. 199 widgets in each project carry it, and `clock.tTime` is the only one set to *on press* rather than *on press and release*.
+
+| Page | Widget | Events | Script | Purpose | Hub counterpart |
+|---|---|---|---|---|---|
+| grid | `pGrid` | press | `vis pGrid,0` | hides the editor-only design grid | — (`Preinitialize` does it too; this is the belt-and-braces copy) |
+| grid | `g1Overlay`…`g6Overlay` | press, release | `click g<N>Btn,1/0`, the same value into `g<N>Icon/Name/Power.bco` | the tile lights up under the finger | the hotspot's id is the tile's tap (`haui/page/grid.py`) |
+| settings | `hBrght`, `hBrghtDim` | press, release | `click tBrghtPct,0` / `click tBrghtDimPct,0` | asks the matching label to recompute itself | the hub repeats the same `click` after it writes a value (`haui/page/settings.py`) |
+| settings | `tBrghtPct`, `tBrghtDimPct` | release | `covx <slider>.val,<label>.txt,0,0` then `+="%"` | the percentage follows the thumb without a hub round trip | the hub writes the slider value and the label's colour, never its text |
+
+The `pGrid` picture is the design grid from `scripts/design_grid/gen_grid`: visible in the editor to lay a page out and gone at runtime, so each page hides it in `Preinitialize` and the grid page hides it again on the first touch, the one moment a panel could still show it.
+
+### Limits that matter
+
+- **Timers are page-scoped.** `tmSpinner` is the only timer in either project and exists only on the system page; leaving the page stops it, and periodic work belongs to the hub's own timers.
+- **State lives for one visit.** Page-local variables and widget values survive until the page is shown again, which is why `Preinitialize` hides, clears and zeroes them; a page's `scope` decides what outlives it, and only `system` is global.
+- **There are no sleep or wake hooks.** Idle behaviour is the firmware dimming the backlight with page 0 visible, and a real hardware sleep is an explicit action (`scripts_display.yaml`, `display_off`), not a schedule, so no page runs script on waking.
+- **Script size.** The largest block is the row `Preinitialize` at 221 lines and the largest handler the spinner timer at 29; both projects compile with them, and the editor's compile output reports program and RAM use, so check it after adding a large block rather than assuming there is room.
+
+### Parity
+
+Both projects hold the same 45 event blocks with the same owners, and three `Preinitialize` bodies differ — none of them in what a page shows:
+
+| Page | Landscape | Portrait | Reading |
+|---|---|---|---|
+| clock | `sys1=system.vBackground.val` | the same, under a `// background` comment | comment only |
+| clocktwo | the picture loop skips widget 112 (`s1`) | the loop paints 2..116 | deliberate, and answered by the hub |
+| weather | no separator comment after the hide block | has a standalone `//` after the hide block | comment only |
+
+The clocktwo exception is the only one that touches what the panel paints, and it is a pair rather than a defect: the landscape loop leaves the top-left dot `s1` (id 112, first of the four second dots `s1`..`s4`) on its compiled picture, and `ClockTwoPage.start_panel()` sends that widget's crop itself with `s1.picc=<background picture>`. Both orientations finish the page load with the dot on the chosen picture and `tests/test_page_clocktwo.py` pins the command, so neither half is dropped without the other failing; portrait reaches the same state twice over, which costs one redundant write. An exception in one project's `Preinitialize` is only safe while a page class sends the missing value itself, so look for that counterpart before calling one a defect: `grep -n "picc=" custom_components/nspanel_haui/haui/page/`.
+
+No check compares the two projects' event code: the layout specs in `scripts/hmi_layout/` cover geometry and attributes and `gen_virtual_layout --check` covers the theme code, so compare the two dumps from [taking the inventory](#taking-the-inventory) yourself. The virtual panel does run every page's setup code in both orientations and warns on a command the display would reject — a missing attribute, an undeclared variable — so `node --test tests/frontend/*.test.mjs` catches script that no longer fits its widgets, just not script that fits and differs.
+
+### Cleanup applied
+
+Three inert leftovers were removed in the Nextion Editor and verified in fresh dumps of both projects: landscape `weather` lost the redundant first `sys1=system.vBackground.val` above the hide block (the assignment after the block remains), landscape `row` its trailing `// TES` comment, and both `system` pages `sys0=0` with its stale spinner comment (the clocktwo loop still initializes `sys0` where it uses the counter). A `system.tftVersion` bump from `0.4.7` to `0.4.8` rode the same commit; a page-by-page diff against the commit before it shows landscape losing the row comment, the duplicate `sys1` on weather and the `sys0` line on system, and portrait only the `sys0` line.
+
+The shipped `.tft` artifacts carry it, because they were compiled in that same commit, and recompiling the committed HMIs reproduces both byte for byte (`nspanel_haui.tft` 11,520,228 bytes, `nspanel_haui_portrait.tft` 11,323,456 bytes, same SHA-256), so no page can draw differently ([compiling a TFT](nextion-editor.md#compiling-a-tft)). The rebuild was needed for the two lines of *code*, not for the comment: a comment never reaches the compiled image, while dropping the assignment and the `sys0` write changes it. The clocktwo guard stays intentionally, because the hub already sends the dot's crop and dropping it only turns that command into a second write of the same value.
+
+### What a new page must provide
+
+- `sendme` as the first line of `Preinitialize`, or the hub never renders it.
+- The generated theme code at the end of the `Preinitialize` of a solid page, or the background picture copy on a page that sits on a picture.
+- `vis <widget>,0` and `.txt=""` for everything the hub may leave alone, so the page shows nothing it has not been told this visit.
+- **Send Component ID** on every widget whose touch must reach the hub, in both projects and with the same ids.
+- No logic beyond the patterns above: what a widget shows is the page class's decision.
 
 ## Scripts for display
 
@@ -365,4 +541,3 @@ The display tools live in `scripts/` (index in `scripts/README.md`) and run as m
 | `python -m scripts.rgb565_image.image_convert`, `python -m scripts.color_wheel.gen_color_wheel` | a `pixelData~` string, an HSV colour wheel picture | for ad-hoc assets | — |
 
 `make hmi-check` runs the layout, generated-asset and preview-coverage guards in one go; `make screens-check` compares the docs screen images with a fresh render.
-

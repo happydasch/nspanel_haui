@@ -72,6 +72,8 @@ class ESPAction(StrEnum):
     PLAY_SOUND = "play_sound"
     RESET_LAST_INTERACTION = "reset_last_interaction"
     DRAW_RUNS = "draw_runs"
+    DRAW_QUEUE = "draw_queue"
+    DRAW_CANCEL = "draw_cancel"
 
 
 class SysPanelKey(StrEnum):
@@ -104,6 +106,7 @@ class PopupPanelKey(StrEnum):
     POPUP_UNLOCK = "popup_unlock"
     POPUP_ALARM = "popup_alarm"
     POPUP_TIMER = "popup_timer"
+    POPUP_CAMERA = "popup_camera"
 
 
 # Hub-driven popups: an edited copy keeps no PIN or auto-close.

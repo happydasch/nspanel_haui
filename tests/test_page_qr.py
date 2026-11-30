@@ -79,6 +79,25 @@ def test_big_qr_zoom_button_uses_header_accent_color() -> None:
     assert updates == [(page.FNC_BTN_R_SEC, {"visible": True, "color": colors["header_accent"]})]
 
 
+def test_the_big_code_holds_the_display_lit():
+    """A guest scanning the code gets a bright screen, not a dimmed one."""
+    app = PageApp({})
+    app.device_config = _SingleNavConfig()
+    panel = HAUIPanel(app, {"type": "qr", "key": "wifi", "essid": "Guest", "password": "secret"})
+    page = QRPage(app, {"page_id": _PAGE_ID})
+    page.set_panel(panel)
+
+    assert page.suspends_auto_dimming() is False, "the small code dims like any page"
+
+    page.callback_function_component("fnc_btn_right_sec", "zoom")
+
+    assert page.suspends_auto_dimming() is True
+
+    page.callback_function_component("fnc_btn_right_sec", "zoom")
+
+    assert page.suspends_auto_dimming() is False, "and the page dims again once it is small"
+
+
 def test_zoom_loupe_moves_to_the_primary_right_slot_with_a_single_panel():
     """The page's zoom button survives the single-panel header swap.
 

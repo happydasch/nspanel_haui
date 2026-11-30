@@ -39,6 +39,43 @@ theme:
 
 plugins:
   - search
+  # Pages that were merged into another one keep their old address working, so an
+  # external link or a bookmark does not end on a 404 after a restructure.
+  - redirects:
+      redirect_maps:
+        user/hub-settings.md: user/install.md#hub-settings
+        user/backup.md: user/install.md#back-up-the-stock-firmware-first-optional
+        user/version-compatibility.md: user/update.md#supported-versions
+        user/faq.md: user/troubleshooting.md
+        user/editor/display-models.md: user/editor/device.md#display-model
+        user/panels/panel_weather.md: user/panels/backgrounds.md#weather
+        user/panels/panel_clock.md: user/panels/backgrounds.md#clock
+        user/panels/panel_clocktwo.md: user/panels/backgrounds.md#clocktwo
+        user/panels/panel_grid.md: user/panels/grouping.md#grid
+        user/panels/panel_row.md: user/panels/grouping.md#row
+        user/panels/panel_light.md: user/panels/entities.md#light
+        user/panels/panel_media.md: user/panels/entities.md#media
+        user/panels/panel_vacuum.md: user/panels/entities.md#vacuum
+        user/panels/panel_cover.md: user/panels/entities.md#cover
+        user/panels/panel_climate.md: user/panels/entities.md#climate
+        user/panels/panel_camera.md: user/panels/entities.md#camera
+        user/panels/panel_timer.md: user/panels/tools.md#timer
+        user/panels/panel_qr.md: user/panels/tools.md#qr-code
+        user/panels/panel_alarm.md: user/panels/tools.md#alarm
+        user/panels/panel_info.md: user/panels/tools.md#info
+        user/panels/panel_blank.md: user/panels/popups.md#blank
+        user/panels/panel_system.md: user/panels/popups.md#system
+        user/panels/panel_settings.md: user/panels/popups.md#settings
+        user/panels/panel_about.md: user/panels/popups.md#about
+        user/panels/popup_notify.md: user/panels/popups.md#notify
+        user/panels/popup_select.md: user/panels/popups.md#select
+        user/panels/popup_unlock.md: user/panels/popups.md#unlock
+        develop/frontend-screens.md: develop/frontend.md#screens
+        develop/frontend-overlays.md: develop/frontend.md#overlays
+        develop/frontend-visuals.md: develop/frontend.md#visual-foundations
+        develop/frontend-components.md: develop/frontend.md#components
+        develop/frontend-testing.md: develop/frontend.md#tests
+        develop/nextion-scripts.md: develop/nextion.md#the-hmis-event-script
 
 markdown_extensions:
   - admonition
@@ -73,47 +110,25 @@ nav:
     - Setup:
       - Quick Start: user/get-started.md
       - Installation: user/install.md
-      - Hub settings: user/hub-settings.md
-      - Backup: user/backup.md
       - Updating: user/update.md
-      - Version compatibility: user/version-compatibility.md
     - Editor:
       - Overview: user/editor/README.md
       - Device Settings: user/editor/device.md
       - Panels: user/editor/panels.md
       - Items: user/editor/items.md
       - Themes: user/editor/themes.md
-      - Display Models: user/editor/display-models.md
     - Panel Types:
       - Overview: user/panels/README.md
-      - Weather: user/panels/panel_weather.md
-      - Clock: user/panels/panel_clock.md
-      - ClockTwo: user/panels/panel_clocktwo.md
-      - Grid: user/panels/panel_grid.md
-      - Row: user/panels/panel_row.md
-      - Light: user/panels/panel_light.md
-      - Media: user/panels/panel_media.md
-      - Vacuum: user/panels/panel_vacuum.md
-      - QR Code: user/panels/panel_qr.md
-      - Cover: user/panels/panel_cover.md
-      - Climate: user/panels/panel_climate.md
-      - Camera: user/panels/panel_camera.md
-      - Timer: user/panels/panel_timer.md
-      - Alarm: user/panels/panel_alarm.md
-      - Info: user/panels/panel_info.md
-      - About: user/panels/panel_about.md
-      - Blank: user/panels/panel_blank.md
-      - System: user/panels/panel_system.md
-      - Settings: user/panels/panel_settings.md
-      - Popup Notify: user/panels/popup_notify.md
-      - Popup Select: user/panels/popup_select.md
-      - Popup Unlock: user/panels/popup_unlock.md
+      - Backgrounds: user/panels/backgrounds.md
+      - Grouping: user/panels/grouping.md
+      - Entities: user/panels/entities.md
+      - Tools: user/panels/tools.md
+      - Popups and System Panels: user/panels/popups.md
     - Reference:
-      - Screens Overview: user/screens.md
-      - Icons Cheatsheet: user/icons.md
+      - Screens: user/screens.md
+      - Icons: user/icons.md
     - Actions: user/actions.md
     - Dashboard Card: user/dashboard-card.md
-    - FAQ: user/faq.md
     - Troubleshooting: user/troubleshooting.md
   - Developer Guide:
     - General:
@@ -125,15 +140,9 @@ nav:
       - ESPHome firmware: develop/esphome.md
       - Nextion component: develop/nextion.md
       - Editing the HMI: develop/nextion-editor.md
-      - HMI event scripts: develop/nextion-scripts.md
       - Design guidelines: develop/design.md
     - Frontend:
       - Editor architecture: develop/frontend.md
-      - Screens: develop/frontend-screens.md
-      - Sidebars and overlays: develop/frontend-overlays.md
-      - Visual foundations: develop/frontend-visuals.md
-      - Components: develop/frontend-components.md
-      - Tests: develop/frontend-testing.md
       - Live preview and cards: develop/preview.md
     - Releases:
       - Update process: develop/update-process.md

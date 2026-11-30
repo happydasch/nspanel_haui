@@ -30,10 +30,11 @@ class DummyPanel:
 
 
 class FakePage:
-    def __init__(self, page_id, started=False, suspended=()):
+    def __init__(self, page_id, started=False, suspended=(), dim_hold=False):
         self.page_id = page_id
         self._started = started
         self._suspended = suspended
+        self._dim_hold = dim_hold
         self.events = []
         self.refresh_calls = 0
         self.panel = None
@@ -59,6 +60,9 @@ class FakePage:
     def suspends_auto_page(self):
         return "auto_page" in self._suspended
 
+    def suspends_auto_dimming(self):
+        return self._dim_hold
+
 
 class FakeDevice:
     def __init__(self, **cfg):
@@ -67,6 +71,7 @@ class FakeDevice:
         self.config = {}
         self._cfg = {**cfg}
         self.check_wakeup_calls = 0
+        self.interaction_resets = 0
         self._first_touch_consumed = False
 
     def get(self, key, default=None):
@@ -74,6 +79,14 @@ class FakeDevice:
 
     def get_name(self):
         return "Fake Panel"
+
+    @property
+    def display_visible(self):
+        """Mirror HAUIDevice: only "on" and "dim" are visible."""
+        return self.device_info.get("display_state") in ("on", "dim")
+
+    def reset_interaction_timer(self):
+        self.interaction_resets += 1
 
     def check_wakeup(self):
         self.check_wakeup_calls += 1
@@ -413,6 +426,56 @@ def test_a_shorter_timeout_applies_on_the_next_tick():
     nav.app.device._cfg["timeout_page"] = 5
     nav._check_inactivity({})
     assert nav.calls["open_idle"] == [{"autostart": True}]
+
+
+# --- a page that holds the display lit -------------------------------------
+
+
+def _make_hold_nav(display_state="on"):
+    """A nav on a page that suspends auto dimming, with the display lit."""
+    nav = _make_nav()
+    nav.panel = DummyPanel("home")
+    nav.page = FakePage(page_id=3, started=True, dim_hold=True)
+    nav.app.device.device_info["display_state"] = display_state
+    nav._resume_pending = False
+    return nav
+
+
+def test_the_tick_rewinds_the_firmware_clock_while_the_page_holds_the_display():
+    nav = _make_hold_nav()
+
+    nav._check_inactivity({})
+    nav._check_inactivity({})
+
+    assert nav.app.device.interaction_resets == 2, "the display dims only when the hold ends"
+
+
+def test_a_page_that_does_not_hold_the_display_leaves_the_clock_alone():
+    nav = _make_hold_nav()
+    nav.page = FakePage(page_id=3, started=True)
+
+    nav._check_inactivity({})
+
+    assert nav.app.device.interaction_resets == 0
+
+
+def test_a_dark_display_is_never_woken_by_the_hold():
+    nav = _make_hold_nav(display_state="off")
+
+    nav._check_inactivity({})
+
+    assert nav.app.device.interaction_resets == 0
+
+
+def test_the_hold_does_not_touch_the_hub_activity_clock():
+    """It is the display's brightness, not the idle page or auto-navigate-home."""
+    nav = _make_hold_nav()
+    nav._activity_ts = time.monotonic() - 100
+
+    nav._check_inactivity({})
+
+    assert nav.calls["reset_activity"] == 0
+    assert time.monotonic() - nav._activity_ts > 99
 
 
 # --- idle status for the editor's diagnostics -------------------------------

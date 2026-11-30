@@ -5,6 +5,7 @@
  * ids for new custom themes, and the JSON file format behind Export / Import.
  */
 import { t } from './localize.js';
+import { rgb565ToHex } from './color-utils.js';
 
 export const THEME_FILE_VERSION = 1;
 
@@ -43,6 +44,23 @@ export function builtinThemeLabel(id) {
     violet: t("Violet"),
     sky: t("Sky"),
   }[id];
+}
+
+/**
+ * The page background of the theme a device shows, as a CSS hex colour, or ''
+ * when no library entry carries one. The id resolves like the theme's label: an
+ * unset one means the built-in dark theme, which is what the hub falls back to,
+ * so a swatch never names a colour the device does not paint.
+ *
+ * @param {string} themeId
+ * @param {Record<string, {colors?: Record<string, number>}>} builtinThemes
+ * @param {Record<string, {colors?: Record<string, number>}>} customThemes
+ */
+export function themeBackgroundColor(themeId, builtinThemes, customThemes) {
+  const id = String(themeId || 'dark');
+  const background = builtinThemes?.[id]?.colors?.background
+    ?? customThemes?.[id]?.colors?.background;
+  return typeof background === 'number' ? rgb565ToHex(background) : '';
 }
 
 /**

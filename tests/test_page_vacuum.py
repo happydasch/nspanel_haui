@@ -7,8 +7,10 @@ reaches the display and Home Assistant.
 
 from support.page_app import Entity, PageApp
 
+from custom_components.nspanel_haui.haui.abstract.haui_event import HAUIEvent
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
 from custom_components.nspanel_haui.haui.features import VacuumFeatures
+from custom_components.nspanel_haui.haui.mapping.const import NotifEvent
 from custom_components.nspanel_haui.haui.page.vacuum import VacuumPage
 from custom_components.nspanel_haui.haui.utils.icon import get_icon
 
@@ -23,7 +25,9 @@ def _show(vacuum, battery=None, **panel_cfg):
     entities = {"vacuum.robo": vacuum, "switch.mop": Entity("off", {"friendly_name": "Mop"})}
     if battery is not None:
         entities["sensor.battery"] = battery
-    app = PageApp(entities)
+    # The device default: a header slot the page leaves unnamed is free for the
+    # notification indicator.
+    app = PageApp(entities, device_settings={"show_notifications_button": True})
     cfg = {"type": "vacuum", "item": {"item": "vacuum.robo"}}
     cfg.update(panel_cfg)
     panel = HAUIPanel(app, cfg)
@@ -182,6 +186,49 @@ def test_no_battery_icon_without_a_battery_sensor():
     app, _page = _show(vacuum)
 
     assert "vis bFncRSec,1" not in app.cmds
+
+
+def test_a_full_battery_shows_the_full_icon():
+    vacuum = _vacuum()
+    app, _page = _show(vacuum, battery=_battery("100"), battery_sensor={"item": "sensor.battery"})
+
+    assert f'bFncRSec.txt="{get_icon("mdi:battery")}"' in app.cmds
+
+
+def test_an_empty_battery_shows_the_outline_icon():
+    vacuum = _vacuum()
+    app, _page = _show(vacuum, battery=_battery("3"), battery_sensor={"item": "sensor.battery"})
+
+    assert f'bFncRSec.txt="{get_icon("mdi:battery-outline")}"' in app.cmds
+
+
+def test_the_battery_slot_is_not_the_notification_indicator():
+    vacuum = _vacuum()
+    app, page = _show(
+        vacuum,
+        battery=_battery("87"),
+        battery_sensor={"item": "sensor.battery"},
+    )
+
+    battery = [
+        item for item in page.get_function_components().values() if item["fnc_name"] == "battery"
+    ]
+    assert [item["fnc_component"].name for item in battery] == ["bFncRSec"]
+    assert "vis bFncRSec,0" not in app.cmds
+
+
+def test_a_notification_event_leaves_the_battery_icon_alone():
+    vacuum = _vacuum()
+    app, page = _show(
+        vacuum,
+        battery=_battery("87"),
+        battery_sensor={"item": "sensor.battery"},
+    )
+
+    page.process_event(HAUIEvent(NotifEvent.NOTIF_CLEAR, value=None))
+
+    assert "vis bFncRSec,0" not in app.cmds
+    assert f'bFncRSec.txt="{get_icon("mdi:battery-90")}"' in app.cmds
 
 
 def test_secondary_item_button_opens_the_items_popup_like_grid():

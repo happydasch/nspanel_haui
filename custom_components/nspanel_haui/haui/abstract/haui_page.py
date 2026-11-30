@@ -71,6 +71,7 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         "cover": PopupPanelKey.POPUP_COVER,
         "climate": PopupPanelKey.POPUP_CLIMATE,
         "alarm_control_panel": PopupPanelKey.POPUP_ALARM,
+        "camera": PopupPanelKey.POPUP_CAMERA,
     }
 
     # item options a popup keeps from the item that opened it
@@ -410,6 +411,16 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
 
     def suspends_auto_page(self) -> bool:
         """Whether this page prevents automatic navigation to the idle page."""
+        return False
+
+    def suspends_auto_dimming(self) -> bool:
+        """Whether this page keeps the display lit instead of dimming out.
+
+        Dimming and display-off are the firmware's, driven by its single
+        interaction clock, so a page that suspends them has that clock rewound
+        on every inactivity tick: the panel stays at full brightness until the
+        page stops holding it.
+        """
         return False
 
     # items

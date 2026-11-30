@@ -205,4 +205,15 @@ export const POPUP_TO_USER_TYPE = {
   popup_vacuum: "vacuum",
   popup_timer: "timer",
   popup_alarm: "alarm",
+  popup_camera: "camera",
 };
+
+/**
+ * The page type a panel of `type` draws: a popup key draws its user type's page,
+ * every other type draws its own.
+ * @param {string} type
+ * @returns {string}
+ */
+export function panelPageType(type) {
+  return POPUP_TO_USER_TYPE[type] || type;
+}

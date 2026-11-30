@@ -178,6 +178,44 @@ def test_unknown_media_entity_shows_a_note_and_hides_power(monkeypatch):
     assert "vis bPrev,0" in page.cmds
 
 
+def test_a_player_without_a_track_says_nothing_playing(monkeypatch):
+    """A player between tracks names the player instead of leaving the rail blank."""
+    item = _MediaItem("off", {"friendly_name": "Kitchen"})
+
+    page = _show(monkeypatch, item)
+
+    assert 'tMTitle.txt="Nothing playing"' in page.cmds
+    assert 'tMInterpret.txt="Kitchen"' in page.cmds
+
+
+def test_a_player_without_a_track_names_its_source(monkeypatch):
+    item = _MediaItem("idle", {"source": "Spotify", "friendly_name": "Kitchen"})
+
+    page = _show(monkeypatch, item)
+
+    assert 'tMTitle.txt="Nothing playing"' in page.cmds
+    assert 'tMInterpret.txt="Spotify"' in page.cmds
+
+
+def test_the_channel_beats_the_player_name_when_nothing_plays(monkeypatch):
+    item = _MediaItem("standby", {"media_channel": "Radio 1", "friendly_name": "Kitchen"})
+
+    page = _show(monkeypatch, item)
+
+    assert 'tMInterpret.txt="Radio 1"' in page.cmds
+
+
+def test_a_paused_player_keeps_the_track_it_holds(monkeypatch):
+    """A player that still publishes its track shows it, not the idle text."""
+    item = _MediaItem("paused", {"media_title": "Morning Coffee", "media_artist": "Lo-Fi Beats"})
+
+    page = _show(monkeypatch, item)
+
+    assert 'tMTitle.txt="Morning Coffee"' in page.cmds
+    assert 'tMInterpret.txt="Lo-Fi Beats"' in page.cmds
+    assert not any("Nothing playing" in cmd for cmd in page.cmds)
+
+
 def test_track_controls_enabled_without_queue_attributes(monkeypatch):
     """Players other than Sonos expose no queue_position/queue_size."""
     features = F.PLAY | F.PAUSE | F.PREVIOUS_TRACK | F.NEXT_TRACK
@@ -600,6 +638,37 @@ def test_a_cover_that_could_not_be_fetched_leaves_the_icon():
     app.cover(None, RuntimeError("404"))
 
     assert "fill" not in " ".join(app.cmds)
+
+
+def test_a_cover_the_panel_painted_whole_is_kept_for_its_card():
+    """A card has neither the network nor the worker, so it replays this program.
+
+    The sleeve is a picture the panel paints, so a card of the media page has no
+    other way to show it: the program is kept under the URL and the rectangle the
+    panel really drew, and only once the whole pass arrived.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    program = ["fill 12,76,170,170,16", "fill 40,100,20,20,2016"]
+
+    app.cover(program)
+
+    assert app.covers == [{"url": _PICTURE, "rect": page.icon_rect, "runs": program}]
+
+
+def test_a_cover_that_did_not_land_whole_is_not_kept_for_a_card():
+    """A pass cancelled mid-way leaves the sleeve half-painted: not a picture."""
+    app = _cover_app(_PICTURE)
+    _show_cover(app)
+
+    def half_painted(runs, *, on_done=None):
+        on_done(False)
+        return True
+
+    app.controller["esphome"].draw_stream_frame = half_painted
+    app.cover(["fill 12,76,170,170,16"])
+
+    assert app.covers == []
     assert _icon_commands(app)
 
 

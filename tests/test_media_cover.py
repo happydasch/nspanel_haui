@@ -9,10 +9,12 @@ import random
 
 import pytest
 
+from custom_components.nspanel_haui.haui.page.media import ICON_RECT
 from custom_components.nspanel_haui.haui.utils.image_program import (
     PROGRESSIVE_PASSES,
     Rect,
     image_plan,
+    image_runs,
 )
 from custom_components.nspanel_haui.hub import media_cover
 from custom_components.nspanel_haui.hub.media_cover import (
@@ -23,9 +25,10 @@ from custom_components.nspanel_haui.hub.media_cover import (
 
 _RECT = Rect(12, 68, 50, 50)
 
-#: The two sleeves a cover is drawn into (``haui/page/media.py`` ``ICON_RECT``):
-#: the landscape page's, beside its track rail, and the portrait page's wider one.
-_SLEEVES = (Rect(12, 72, 170, 170), Rect(76, 150, 166, 166))
+#: The two sleeves a cover is drawn into, as the page declares them (``media.ICON_RECT``):
+#: the landscape page's, beside its track rail, and the portrait page's wider one. Read
+#: from the page instead of written here, so a test always draws where the panel draws.
+_SLEEVES = (ICON_RECT["landscape"], ICON_RECT["portrait"])
 
 
 def _png(size=(16, 16), colour=(200, 30, 30)):
@@ -75,14 +78,19 @@ def _photograph(size=(170, 170)):
     return buffer.getvalue()
 
 
-def _fills(rect, *args, **kwargs):
-    """The ``(x, y, w, h)`` each run of a program paints."""
+def _boxes(runs):
+    """The ``(x, y, w, h)`` each ``fill`` of a program paints."""
     boxes = []
-    for run in cover_runs(*args, **kwargs):
+    for run in runs:
         assert run.startswith("fill "), run
         x, y, w, h, _colour = run.removeprefix("fill ").split(",")
         boxes.append((int(x), int(y), int(w), int(h)))
     return boxes
+
+
+def _fills(rect, *args, **kwargs):
+    """The ``(x, y, w, h)`` each run of a program paints."""
+    return _boxes(cover_runs(*args, **kwargs))
 
 
 def test_a_full_url_is_fetched_as_it_is():
@@ -125,21 +133,46 @@ def test_a_cover_costs_at_most_its_run_budget(monkeypatch):
 def test_a_cover_appears_whole_before_it_sharpens(monkeypatch):
     """Coarse layers first, so the sleeve shows the picture at once and then refines.
 
-    Each pass opens with a clearing fill of the whole rectangle, so the passes are
-    where those fills are: the layers, then the picture over them. The middle one
-    is what a single coarse layer would miss - it is already recognisable, where
-    the first is a wash of big blocks.
+    The rectangle is cleared exactly once, by the first layer: every pass after it
+    corrects the blocks the one before got wrong instead of wiping the sleeve back
+    to the canvas colour, so a photographic cover is never a flat background for
+    the seconds its finer pass takes to cross the link. The middle layer is what a
+    single coarse layer would miss - it is already recognisable, where the first
+    one is a wash of big blocks.
     """
     monkeypatch.setattr(media_cover, "_download", lambda url: _photo())
 
     boxes = _fills(_RECT, "http://radio.example/cover.png", _RECT)
 
     whole = (_RECT.x, _RECT.y, _RECT.w, _RECT.h)
-    passes = [index for index, box in enumerate(boxes) if box == whole]
+    assert boxes[0] == whole, "the clear comes first"
+    assert boxes.count(whole) == 1, "the sleeve is cleared once per draw, not per pass"
+    # The layers and the picture still paint their blocks after it.
+    assert len(boxes) > len(PROGRESSIVE_PASSES)
 
-    assert len(passes) == len(PROGRESSIVE_PASSES) + 1
-    assert passes == sorted(set(passes)), "each pass starts after the one before it"
-    assert passes[-1] < len(boxes), "the picture has blocks of its own after its clear"
+
+@pytest.mark.parametrize("rect", _SLEEVES, ids=("landscape", "portrait"))
+def test_the_first_pass_is_the_picture_and_not_a_wash(rect):
+    """The first layer is what a sleeve shows until the sharper passes arrive.
+
+    A sleeve is 166-170 px, so the ladder's first step (``PROGRESSIVE_PASSES``) is
+    a tenth of it: 16-pixel blocks read as the picture, where 32-pixel ones are a
+    wash of five or six. A photograph's first layer starts a block in each of the
+    sleeve's eleven columns and rows - a 32-pixel one only in six - so the blocks
+    are measured off the runs instead of the constant.
+    """
+    programs = image_runs(
+        _photograph((rect.w, rect.h)),
+        rect,
+        budget=media_cover.COVER_RUN_BUDGET,
+        progressive=True,
+        tolerance=media_cover.COVER_TOLERANCE,
+    )
+
+    assert len(programs) > 1, "nothing sharpens the first layer"
+    boxes = _boxes(programs[0])[1:]  # the clearing fill covers the whole sleeve
+    assert len({x for x, _y, _w, _h in boxes}) >= 8
+    assert len({y for _x, y, _w, _h in boxes}) >= 8
 
 
 def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):
@@ -163,15 +196,12 @@ def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):
         )
         whole = (area.x, area.y, area.w, area.h)
         boxes = _fills(area, "http://radio.example/cover.png", area)
-        # Each pass opens by clearing its whole rectangle, so the clearing fills are
-        # where the passes begin: the coarse layers, then the picture over them.
-        wide = [index for index, box in enumerate(boxes) if box == whole]
 
-        assert len(wide) == len(PROGRESSIVE_PASSES) + 1, (
-            f"{area}: {len(wide)} clearing fills, wanted a layer per step and the picture"
-        )
-        assert 0 < wide[1] <= PROGRESSIVE_PASSES[0][1], f"{area}: the first layer is big"
-        assert wide[-1] < len(boxes), f"{area}: nothing sharpens the coarse layers"
+        # One clearing fill per draw, in front of everything else: the layers paint
+        # over each other instead of wiping the area between passes.
+        assert boxes[0] == whole, f"{area}: the clear is not the first run"
+        assert boxes.count(whole) == 1, f"{area}: {boxes.count(whole)} clearing fills"
+        assert len(boxes) > 1, f"{area}: nothing sharpens the coarse layers"
 
 
 @pytest.mark.parametrize("rect", _SLEEVES, ids=("landscape", "portrait"))
@@ -222,3 +252,43 @@ def test_a_cover_url_that_is_not_http_is_refused():
     """
     with pytest.raises(MediaCoverError, match="http"):
         media_cover._download("file:///etc/passwd")
+
+
+# the programs a card replays
+
+
+def test_a_cover_program_is_kept_under_the_picture_it_paints():
+    """A card asks for a picture by URL, and gets only the one the panel really drew.
+
+    Another track's program, and the same picture planned for another rectangle,
+    are not an answer: a card replays what is on the wall, or shows the icon.
+    """
+    sleeve = ICON_RECT["landscape"]
+    covers = media_cover.CoverPrograms()
+    covers.remember("http://radio.example/cover.png", sleeve, ["fill 12,76,170,170,16"])
+
+    assert covers.program("http://radio.example/cover.png", sleeve) == ["fill 12,76,170,170,16"]
+    assert covers.program("http://radio.example/other.png", sleeve) == []
+    assert covers.program("http://radio.example/cover.png", _RECT) == []
+
+
+def test_only_the_last_few_cover_programs_are_kept():
+    """A program is thousands of fills, so the cache is a handful, not a history."""
+    sleeve = ICON_RECT["landscape"]
+    covers = media_cover.CoverPrograms(limit=2)
+    for name in ("a", "b", "c"):
+        covers.remember(f"http://radio.example/{name}.png", sleeve, [f"fill 12,76,170,170,{name}"])
+
+    assert covers.program("http://radio.example/a.png", sleeve) == []
+    assert covers.program("http://radio.example/b.png", sleeve)
+    assert covers.program("http://radio.example/c.png", sleeve)
+
+
+def test_a_picture_that_was_never_drawn_keeps_nothing():
+    """No URL is the player publishing none, and a failed pass has no runs."""
+    sleeve = ICON_RECT["landscape"]
+    covers = media_cover.CoverPrograms()
+    covers.remember("", sleeve, ["fill 12,76,170,170,16"])
+    covers.remember("http://radio.example/cover.png", sleeve, [])
+
+    assert covers.program("http://radio.example/cover.png", sleeve) == []

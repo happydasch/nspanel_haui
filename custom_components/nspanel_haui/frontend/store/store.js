@@ -215,32 +215,32 @@ export function createStore({ client, storage, onToast }) {
 
   /**
    * The route Live started on. Live streams one device's running panel for as
-   * long as the editor keeps showing it, so switching device, opening the
-   * Panels view or any sidebar ends it: an edit must never run against the
-   * panel on screen. Null whenever the preview is not live.
+   * long as the editor keeps showing it, so switching device or opening the
+   * Panels view ends it: the preview it belongs to has left the screen. A
+   * sidebar over the preview, like any other overlay, neither ends Live nor
+   * restarts the session behind it — its scrim takes the pointer, so no touch
+   * reaches the panel on screen.
+   * Null whenever the preview is not live.
    * @type {string|null}
    */
   let liveAnchor = null;
 
   /**
-   * The route and the open sidebars as one comparable key.
+   * The route as one comparable key.
    * @param {StoreState} current
    */
   function liveAnchorKey(current) {
     const route = current.ui.route;
-    const sidebars = current.ui.overlays
-      .filter((overlay) => isSidebarOverlayKind(overlay.kind))
-      .map((overlay) => overlay.kind);
-    return JSON.stringify([route.view, route.device, route.panelView, route.panel, sidebars]);
+    return JSON.stringify([route.view, route.device, route.panelView, route.panel]);
   }
 
   /**
    * End Live the moment the state stops being the preview it started as.
    *
-   * Live only ever shows the device's own panel in the preview view with
-   * nothing open over it, so every commit is checked against that: the mode
-   * falls back to Simulated instead of leaving the editor a live control that
-   * acts on a panel it is no longer showing.
+   * Live only ever shows the device's own panel in the preview view, so every
+   * commit is checked against that: the mode falls back to Simulated instead of
+   * leaving the editor a live control that acts on a panel it is no longer
+   * showing.
    *
    * @param {StoreState} previous
    * @param {StoreState} next
@@ -252,8 +252,7 @@ export function createStore({ client, storage, onToast }) {
       return next;
     }
     const route = next.ui.route;
-    const previewable = route.view === 'device' && route.panelView === 'preview' && !route.panel
-      && !next.ui.overlays.some((overlay) => isSidebarOverlayKind(overlay.kind));
+    const previewable = route.view === 'device' && route.panelView === 'preview' && !route.panel;
     const anchor = previewable ? liveAnchorKey(next) : null;
     if (previous.ui.preview.mode !== 'live') liveAnchor = anchor;
     if (liveAnchor !== null && liveAnchor === anchor) return next;

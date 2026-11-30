@@ -124,6 +124,7 @@ class CameraPage(EntityBarMixin, HAUIPage):
             ),
             item_bar_option(6),
         ],
+        can_show_popup=True,
         icon="mdi:video-outline",
     )
 
@@ -208,6 +209,10 @@ class CameraPage(EntityBarMixin, HAUIPage):
 
     def suspends_auto_page(self) -> bool:
         """Keep the enlarged picture on screen while someone is watching it."""
+        return self._is_enlarged
+
+    def suspends_auto_dimming(self) -> bool:
+        """Keep the enlarged picture lit while someone is watching it."""
         return self._is_enlarged
 
     def show_placeholder(self) -> None:

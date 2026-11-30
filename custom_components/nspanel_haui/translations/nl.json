@@ -119,7 +119,7 @@
     },
     "send_notification": {
       "name": "Melding verzenden",
-      "description": "Toon een melding op het paneel met een titel, bericht, icoon, icoonkleur en geluid.",
+      "description": "Toon een melding op het paneel met een titel, bericht, icoon, icoonkleur, geluid en optioneel een afbeelding of een live camera.",
       "fields": {
         "device": {
           "name": "Apparaat",
@@ -160,6 +160,14 @@
         "text_size": {
           "name": "Tekstgrootte",
           "description": "Tekstgrootte van de pop-up: 'auto' (het grootste lettertype waarbij het hele bericht op één pagina past) of een lettergrootte 1-3."
+        },
+        "image": {
+          "name": "Afbeelding",
+          "description": "Afbeelding die in de pop-up van de melding verschijnt in plaats van het tekstvlak: een http(s)-URL, een bestand dat Home Assistant serveert (/local/...) of een geüploade afbeelding. Geef dit of een camera, niet beide."
+        },
+        "camera": {
+          "name": "Camera",
+          "description": "Camera die live in de pop-up van de melding wordt getoond zolang die open is, op de beeldkwaliteit van de meldingspop-up. Geef dit of een afbeelding, niet beide."
         }
       }
     },
@@ -309,21 +317,9 @@
           "name": "Height",
           "description": "Height of the rectangle, in display pixels."
         },
-        "fps": {
-          "name": "Frames per second",
-          "description": "How often to try for a new frame. A frame the panel is still drawing is skipped, never queued, so a value higher than the panel can draw simply skips more."
-        },
-        "cell": {
-          "name": "Detail",
-          "description": "Size of one rectangle, in display pixels: smaller is sharper and slower. The stream coarsens it on its own when a frame would exceed the rectangle limit, so this is the starting point."
-        },
-        "band": {
-          "name": "Change threshold",
-          "description": "How far a colour has to move before its rectangle is repainted, per channel. The default hides a camera's sensor noise and a flickering light; lower it for a fine gradient, raise it on a noisy camera that repaints too much."
-        },
-        "max_runs": {
-          "name": "Rectangles per frame",
-          "description": "The most rectangles one frame may cost. A frame over it is drawn coarser instead of taking longer."
+        "quality": {
+          "name": "Picture quality",
+          "description": "High, Mid or Low - how sharp the picture is and how often it tries for a new frame. High is a picture at the display's own resolution, about one frame a second, Mid 3 px at three, Low 6 px at six. A panel that cannot keep up draws it coarser by itself, and a calm scene asks the detail back; it never gets sharper than this."
         }
       }
     },

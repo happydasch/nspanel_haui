@@ -134,6 +134,10 @@ class QRPage(HAUIPage):
         """Keep the enlarged code on screen while it is being scanned."""
         return self._is_big
 
+    def suspends_auto_dimming(self) -> bool:
+        """Keep the enlarged code lit while it is being scanned."""
+        return self._is_big
+
     def render_panel(self, panel: HAUIPanel) -> None:
         essid = self.option(panel, "essid")
         password = self.option(panel, "password")

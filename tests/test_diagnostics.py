@@ -76,6 +76,54 @@ def test_config_entry_diagnostics_snapshot() -> None:
     assert device["connection"]["connected"] is True
     assert device["connection"]["state"] == "CONNECTED"
     assert device["panels"] == 0
+    assert device["camera_stream"] is None, "no stream, nothing to report"
+
+
+def test_a_panel_with_a_camera_stream_reports_what_it_draws(monkeypatch) -> None:
+    """The stream's own numbers, in the snapshot a bug report carries.
+
+    A frame's cost is the panel's, and the diagnostics are where a user's numbers
+    come from: the same data as the stream's summary line, without the log.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_program import Rect
+    from custom_components.nspanel_haui.hub import camera_stream
+
+    stream = MagicMock()
+    stream.entity_id = "camera.front_door"
+    stream.rect = Rect(65, 68, 320, 240)
+    stream.fps = 3.0
+    stream.age = 42.0
+    stream.cell = 3  # what the page asked for
+    stream.planner.cell = 4  # what a busy scene left the display with
+    stream.planner.band = 28
+    stream.averages.return_value = {
+        "fills": 312,
+        "snapshot_ms": 180,
+        "plan_ms": 6,
+        "ack_ms": 240,
+    }
+    stream.counters.return_value = {
+        "frames": 40,
+        "completed": 38,
+        "unchanged": 9,
+        "busy": 3,
+        "idle": 1,
+        "stale": 2,
+        "failed": 1,
+    }
+    monkeypatch.setattr(camera_stream, "stream_for", lambda app: stream)
+
+    state = diag._app_snapshot(_app_stub())["camera_stream"]
+
+    assert state["entity"] == "camera.front_door"
+    assert state["rect"] == {"x": 65, "y": 68, "w": 320, "h": 240}
+    assert state["cell"] == 4 and state["requested_cell"] == 3
+    # What a frame costs, and the rate it manages: 40 frames in 42 seconds.
+    assert state["fills"] == 312 and state["ack_ms"] == 240
+    assert state["rate"] == 0.95 and state["fps"] == 3.0
+    # Every counter the stream keeps reaches the diagnostics unchanged.
+    assert state["frames"] == 40 and state["unchanged"] == 9
+    assert state["busy"] == 3 and state["failed"] == 1
 
 
 def test_config_entry_diagnostics_unknown_entry_is_empty() -> None:

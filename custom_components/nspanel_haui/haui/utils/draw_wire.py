@@ -32,6 +32,10 @@ from typing import Final
 #: - or reports nothing, which is what a build without the decoder does - takes
 #: the display instructions themselves.
 DRAW_FORMAT_PACKED: Final = 2
+#: The ``draw_pipeline`` a firmware reports when it takes one program while
+#: another streams (``draw_pipeline()``). Read through ``draw_format``'s parser:
+#: absent or unreadable is "no pipeline", which is the one-program-at-a-time path.
+DRAW_PIPELINE: Final = 1
 #: Longest program (packed characters) one ``draw_runs`` call carries. The
 #: firmware stages it as a second copy, so this is the panel's RAM budget, not
 #: an API limit: a slice of 8 000 characters needs about 16 KB of heap.
@@ -240,14 +244,56 @@ def draw_format(reported: object) -> int:
     take display instructions, and whether it can draw at all is a separate
     question (``firmware_supports_draw_runs``).
     """
-    if isinstance(reported, bool) or not isinstance(reported, (int, str)):
-        return 1
-    try:
-        return int(str(reported).strip())
-    except ValueError:
-        return 1
+    return _reported_number(reported, absent=1)
 
 
 def run_packer(program_format: int) -> Callable[[str], str]:
     """The packing ``program_format`` takes: base-36 runs, or the instructions."""
     return pack_run if program_format >= DRAW_FORMAT_PACKED else display_run
+
+
+def draw_pipeline(reported: object) -> bool:
+    """Whether a firmware takes a second program while one streams.
+
+    ``device_info["draw_pipeline"]`` (``esphome/nspanel_haui/version.yaml``) is the
+    firmware's own statement that it holds one program behind the one it streams
+    and reports which program each fence belongs to (``draw_queue``,
+    ``image.yaml``). A panel that says nothing - any firmware before the queue - is
+    sent one program at a time, which is the path every hub has always used. The
+    virtual panel reports it too, so a Simulated preview takes the same path a
+    current panel does.
+
+    Nothing reported is *not* ``draw_format``'s "assume the oldest": there the safe
+    assumption is the plainest format, here it is no queue at all.
+
+    Args:
+        reported: The value the panel published, or ``None``.
+
+    Returns:
+        Whether the hub may send the next program before this one's fence.
+    """
+    return _reported_number(reported, absent=0) >= DRAW_PIPELINE
+
+
+def _reported_number(reported: object, *, absent: int) -> int:
+    """The number a firmware published in ``device_info``, or ``absent``.
+
+    Both capabilities are one number the firmware states about itself, and both
+    read the same way: a JSON string or an int, and nothing usable in anything
+    else - a boolean reads as ``True``/``1`` from JSON, which is never a format.
+
+    Args:
+        reported: The value the panel published, or ``None``.
+        absent: What "it said nothing readable" means to this caller. The two
+            differ on purpose: the oldest format is the safe assumption for a
+            format, and no queue at all is the safe one for a queue.
+
+    Returns:
+        The number, or ``absent``.
+    """
+    if isinstance(reported, bool) or not isinstance(reported, (int, str)):
+        return absent
+    try:
+        return int(str(reported).strip())
+    except ValueError:
+        return absent

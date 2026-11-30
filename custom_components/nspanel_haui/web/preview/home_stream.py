@@ -2,11 +2,11 @@
 
 A dashboard card in Home panel mode (``web/card.py``) is a viewer of its
 device's home stream. The stream runs the home panel on the device's virtual
-app the way a panel card render does (``virtual_panel._PanelRender``), apart
+app the way a panel card render does (``panel_render._PanelRender``), apart
 from the sandbox previews, but it does not stop once the page drew: the
 page's state listeners and timers redraw it as entities and the clock change,
 and each output goes to every viewer. It reads Home Assistant's real states
-only (``virtual_panel._StreamApp``).
+only (``panel_render._StreamApp``).
 
 The first viewer starts it and the last one stops it. A late viewer gets the
 page drawn from what the stream sent so far, the last write per target, as a

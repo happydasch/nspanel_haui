@@ -6,15 +6,7 @@ description: Two branches, one tag, the development firmware channel, and the CI
 # Release process
 
 `dev` is the integration branch; `master` holds stable code only and is the repository
-default, so a clone, a new pull request and any link without a ref read released code.
-Day-to-day work is committed to `dev`, directly or as a pull request whose six
-always-running checks are green. A stable release is a `dev` → `master` promotion pull
-request that the `Protect master` ruleset gates, plus a `vX.Y.Z` tag on the merge commit,
-which `release.yml` turns into the published release; afterwards `master` is merged back
-into `dev`, so the two branches converge and the next cycle starts even. **No release
-workflow pushes to `master`**: the stable workflow only publishes a tag on the promotion
-merge; the development workflow alone commits one version bump to `dev` and dispatches
-CI, so the branch manifest, the release tag and the image stay in step.
+default, so a clone, a new pull request and any link without a ref read released code. Day-to-day work is committed to `dev`, directly or as a pull request whose six always-running checks are green; a stable release is a `dev` → `master` promotion pull request that the `Protect master` ruleset gates, plus a `vX.Y.Z` tag on the merge commit, which `release.yml` turns into the published release, after which `master` is merged back into `dev`. **No release workflow pushes to `master`**: the stable workflow only publishes a tag on the promotion merge, and the development workflow alone commits one version bump to `dev` and dispatches CI, so the branch manifest, the release tag and the image stay in step.
 
 ## What a release ships
 
@@ -29,27 +21,20 @@ CI, so the branch manifest, the release tag and the image stay in step.
 | Release notes | `.github/release-notes/<tag>.md`, otherwise a pointer to `CHANGELOG.md` | `release.yml`; dev notes are written by the workflow | the body of the GitHub release |
 | Screen overview (`docs/screens.html`, `docs/assets/screens/`) | `scripts/preview_gallery/gen_preview_gallery.py --docs` | a pull request that changes what a screen draws | the screen gallery of the docs site |
 
-The five attached asset names are a frozen contract: `nspanel_haui.bin`, `nspanel_haui_ota.bin`, `firmware-manifest.json`, `nspanel_haui.tft` and `nspanel_haui_portrait.tft`. Renaming one breaks automatic updates for already-flashed panels; adding an asset is safe while the existing names stay unchanged. There is one display file per model — landscape or portrait — and no speed variant: both TFTs boot the display at 921600, the firmware starts its UART at the same rate and scans down only for an older TFT, so the two sides realign after every TFT upload.
+The five attached asset names are a frozen contract: `nspanel_haui.bin`, `nspanel_haui_ota.bin`, `firmware-manifest.json`, `nspanel_haui.tft` and `nspanel_haui_portrait.tft`. Renaming one breaks automatic updates for already-flashed panels; adding an asset is safe while the existing names stay unchanged. There is one display file per model — landscape or portrait — and no speed variant: the 921600 bps link is set inside that one TFT (`Program.s`, the firmware starting its UART at the same rate), both TFTs boot the display at 921600 and the firmware scans down only for an older TFT, so the two sides realign after every TFT upload. The repair pair does not reopen it: one page each, installed only when the normal file cannot be, never a build a panel runs day to day ([The repair TFTs](nextion-editor.md#the-repair-tfts)).
 
 The universal image needs no per-device build: `name_add_mac_suffix: true` appends the last six MAC digits at runtime, so every panel draws a unique hostname, mDNS name and setup access point from the same `.bin`. A build with your own credentials comes from `esphome/install.yaml` and the git-ignored `esphome/secrets.yaml` instead ([ESPHome Component](esphome.md#installation)).
 
-`haui/controller/update.py` installs the TFT the firmware reports as `tft_required_version`, resolved through the manifest's `tft.assets` entry for the device's `display_model` (an unknown model resolves to `eu`). It reads the manifest from the latest release by default. The manifest names `"variant": "universal"`, and the hub installs only a manifest whose variant equals the one the device reports (`custom` for `install.yaml` and `esphome/nspanel_haui_dev.yaml` builds). A missing variant on either side fails closed, so a custom build is never flashed the universal image.
+`haui/controller/update.py` installs the TFT the firmware reports as `tft_required_version`,
+resolved through the manifest's `tft.assets` entry for the device's `display_model` (an unknown model resolves to `eu`), and reads the manifest from the latest release by default. The manifest names `"variant": "universal"`, and the hub installs only a manifest whose variant equals the one the device reports (`custom` for `install.yaml` and `esphome/nspanel_haui_dev.yaml` builds); a missing variant on either side fails closed, so a custom build is never flashed the universal image.
 
-### How a panel picks the artifacts
-
-| Update channel | Manifest it follows | Firmware variant |
-|----------------|---------------------|------------------|
-| **Stable** (default) | `releases/latest/download/firmware-manifest.json` of the latest stable release | `universal` |
-| **Development** | the newest release in the cached GitHub release list that ships a manifest, dev prereleases included | `universal` |
-| **Custom manifest URL** | the URL set under **Update settings → Advanced**, which overrides the channel | whatever the build embeds |
-
-The **HAUI Firmware** and **HAUI Display** entities install from the selected manifest; the settings and the install order are in [Update Process](update-process.md#settings). When the selected manifest does not carry the TFT an installed firmware requires, the hub also reads the manifest of the release named like that firmware's version, and uses it only when firmware version and required TFT version match (the build variant is not compared, because a release ships one universal image but a TFT that serves both variants).
+Which manifest a panel follows per channel, and the settings that select it, are in [Where updates come from](update-process.md#where-updates-come-from): **Stable** (the default) reads `releases/latest/download/firmware-manifest.json` of the latest stable release with variant `universal`, **Development** the newest release in the cached GitHub release list that ships a manifest (dev prereleases included, variant `universal`), and a **Custom manifest URL** overrides the channel with whatever variant the build embeds. When the selected manifest does not carry the TFT an installed firmware requires, the hub also reads the manifest of the release named like that firmware's version, and uses it only when firmware version and required TFT version match (the build variant is not compared, because a release ships one universal image but a TFT that serves both variants).
 
 Outside the channels, both actions install one panel directly: `nspanel_haui.update_firmware` with `url` (an OTA image) or `version` (another release, older ones included), and `nspanel_haui.update_tft` with `url` or `version`. A local manifest written by `scripts/dev_release.py` carries no `tft` block, so a panel following a **Custom manifest URL** keeps its display unless you install one of these.
 
 ## Versioning and tags
 
-Semantic Versioning, and every version string the tooling writes must parse as PEP 440. A `-` separator is unparseable (`0.4.5-dev1`) and the hub withholds the update, so use a dot: `0.4.5.dev1`.
+Semantic Versioning, and every version string the tooling writes must parse as PEP 440: a `-` separator is unparseable (`0.4.5-dev1`) and the hub withholds the update, so use a dot (`0.4.5.dev1`).
 
 | File | Holds | Written by |
 |------|-------|------------|
@@ -60,18 +45,16 @@ Semantic Versioning, and every version string the tooling writes must parse as P
 | `nextion/nspanel_haui.tft`, `nextion/nspanel_haui_portrait.tft` | the embedded `system.tftVersion` | recompiled in the Nextion Editor |
 
 - `yaml_version` and `tft_version` are independent serials. The firmware reports the latter as `tft_required_version`, so a display fix can require a newer TFT than the firmware it ships with. Never rewrite the TFT version to match the firmware version.
-- `--tft-update` writes the **release** version into `tft_version`, so it is the wrong tool once the display serial has run ahead of the integration: both TFTs carry `1.1.0`, and running `python -m scripts.bump_version 0.6.0 --tft-update` would require the older `0.6.0` and send every panel an 11.5 MB download whose version counts backwards. Bump the display serial forward with `python -m scripts.bump_tft_version --version <serial>`, set `tft_version` to the same value by hand, and leave `--tft-update` for a release whose display serial is still the release version.
+- `--tft-update` writes the **release** version into `tft_version`, so it is the wrong tool once the display serial has run ahead of the integration: both TFTs carry `1.1.0`, and `python -m scripts.bump_version 0.6.0 --tft-update` would require the older `0.6.0` and send every panel an 11.5 MB download whose version counts backwards. Such a change is bumped forward with `python -m scripts.bump_tft_version --version <serial>` (same-length versions only, e.g. `python -m scripts.bump_tft_version --version X.Y.Z`), `tft_version` set to the same value by hand, both TFTs recompiled in the Nextion Editor, and HMI, TFT and `version.yaml` committed together; the run also rewrites the virtual layouts under `frontend/virtual/`, which carry the `tftVersion` text as a widget attribute. `1.1.0` is the current display serial: the next display change bumps it forward (`1.1.1`, `1.2.0`, …), never back to the release number.
 - `hub_api_version` is a third, separate number (currently `1.0`, in `esphome/nspanel_haui/version.yaml` and `haui/version.py`). It describes the handshake and event contract, and only an incompatible change to either bumps its major part.
-- A TFT change committed under an unchanged `tft_version` never reaches a panel that already reports that version. `scripts/verify_nextion/check_hmi_bump.py` fails the `tests (3.14)` job when an HMI or a TFT changed against the PR base and `tft_version` did not advance.
+- A TFT change committed under an unchanged `tft_version` never reaches a panel that already reports that version: `scripts/verify_nextion/check_hmi_bump.py` fails the `tests (3.14)` job when an HMI or a TFT changed against the PR base and `tft_version` did not advance.
 - Stable tags are `vX.Y.Z`, and the prepared notes file is named after the tag. `release.yml` fires on any `v*` tag and its preflight refuses one whose commit is not reachable from `master`, so a tag on a development commit can never become the latest stable release. A manual dispatch works only on a `v*` ref.
 - `scripts/bump_version.py --check` (`make version-check`) fails on drift between these files. Never edit a version file by hand.
-- Never push a tag to test firmware. Every `v*` tag becomes the *latest* release, which every panel with `firmware_auto_update` follows; test a build by dispatching **Development Firmware** and following it with a **Custom manifest URL** or the **Development** channel instead.
-
-A TFT change that lands under no release needs its own bump before the next build, because a panel never installs an image whose version it already reports: run `python -m scripts.bump_tft_version --version X.Y.Z` (same-length versions only), set `tft_version` to the same value, recompile both TFTs in the Nextion Editor, and commit HMI, TFT and `version.yaml` together. The run also rewrites the virtual layouts under `frontend/virtual/`, which carry the `tftVersion` text as a widget attribute — commit those with it. `1.1.0` is the current display serial: the next display change bumps it forward (`1.1.1`, `1.2.0`, …), never back to the release number (`--tft-update` does that, so it is off the table while the two serials are apart).
+- Never push a tag to test firmware: every `v*` tag becomes the *latest* release, which every panel with `firmware_auto_update` follows. Test a build by dispatching **Development Firmware** and following it with a **Custom manifest URL** or the **Development** channel instead.
 
 ## Published development firmware
 
-Dispatch **Actions → Development Firmware → Run workflow** on `dev`. The build takes the run number as a PEP 440 dev version, writes it into `manifest.json` and `version.yaml`, compiles the universal image, commits that bump to `dev`, tags the commit, publishes it as a prerelease and prunes the older ones:
+Dispatch **Actions → Development Firmware → Run workflow** on `dev`: the build takes the run number as a PEP 440 dev version and does the steps below on that commit. The workflow is dispatch-only on `dev` and fails before the compile on any other ref — pick `dev` in the dispatch form, which preselects `master`, the repository default — so the image carries the development code. A dispatch queues behind a running build rather than cancelling it, and a build that queued fast-forwards to the tip of `dev` first, so it continues that build's version rather than the one from when it was requested.
 
 ```text
 base version   the cycle the branch reports (manifest.json), raised to the newest
@@ -87,15 +70,13 @@ pruned         all but the newest 10 X.Y.Z.devN prereleases, so the latest stabl
                release never leaves the Marketplace's or the hub's release lists
 ```
 
-A patch cycle needs no input: the first build after a release reads the released version's next patch, and every later build repeats it. A minor or major cycle passes its base once, as that cycle's first dev version: `base: 0.6.0.dev0` builds `0.6.0.dev<run>`, and because the bot commit writes that version into the branch's `manifest.json`, every later dispatch continues `0.6.0` without the input — the build reads the cycle from the branch, not from the newest tag. A stable base is read as *its* next patch, so `base: 0.6.0` would build `0.6.1.dev<run>` and sort above the release the cycle is working toward. Nothing publishes a version that counts backwards: the newest `vX.Y.Z` tag stays a floor as its next patch, so a hotfix released from `master` before its pull request merges back into `dev` cannot be built over, and every `X.Y.Z.devN` tag already in the repository is a floor of its own — Home Assistant, the hub's **Development** channel and the GitHub release list all order releases by version, so a build below a dev release that is already out would read as the older one everywhere and never be offered as an update, and the next build continues that higher cycle with its own run number. A dispatch whose version would land below either floor fails before it compiles. A build that queued behind another one fast-forwards to the tip of `dev` first, so it continues that build's version rather than the one from when it was requested. The workflow is dispatch-only on `dev` and fails before the compile on any other ref — pick `dev` in the dispatch form, which preselects `master`, the repository default — so the image carries the development code; a dispatch queues behind a running build rather than cancelling it.
+A patch cycle needs no input: the first build after a release reads the released version's next patch and every later build repeats it. A minor or major cycle passes its base once, as that cycle's first dev version: `base: 0.6.0.dev0` builds `0.6.0.dev<run>`, and because the bot commit writes that version into the branch's `manifest.json`, every later dispatch continues `0.6.0` without the input — the build reads the cycle from the branch, not from the newest tag. A stable base is read as *its* next patch, so `base: 0.6.0` would build `0.6.1.dev<run>` and sort above the release the cycle is working toward.
 
-Opening a cycle is one commit on `dev` before its first dispatch: `ROADMAP.md` and `FEATURE_WISHLIST.md` name the new horizon, and `python -m scripts.bump_version X.Y.0.dev0` starts the version, so an integration installed from `dev` already reports the new cycle and no panel sees the closing patch's next number. Every later build repeats that branch version with its own run number, whether the cycle was opened by that commit or by the `base` input of a dispatch.
+Opening a cycle is one commit on `dev` before its first dispatch: `ROADMAP.md` and `FEATURE_WISHLIST.md` name the new horizon, and `python -m scripts.bump_version X.Y.0.dev0` starts the version, so an integration installed from `dev` already reports the new cycle and no panel sees the closing patch's next number.
 
-The bot commit is what makes a branch install work: the integration installed from `dev` (or from the tagged source) reports the same version as the firmware, and the hub finds the release's TFT manifest by that version. `pyproject.toml` and `tft_version` keep their released values until the stable prep, which moves them with the release.
+Nothing publishes a version that counts backwards: the newest `vX.Y.Z` tag is a floor as its next patch, so a hotfix released from `master` before its pull request merges back into `dev` cannot be built over, and every `X.Y.Z.devN` tag already in the repository is a floor of its own — Home Assistant, the hub's **Development** channel and the GitHub release list all order releases by version, so a build below a dev release that is already out would read as the older one everywhere and never be offered as an update. The next build continues that higher cycle with its own run number, and a dispatch whose version would land below either floor fails before it compiles.
 
-A panel follows the channel through its **Update channel**: **Development** reads the cached GitHub release list and follows the `firmware-manifest.json` of the newest release in it that ships one, dev prereleases included; a stable release of the same version supersedes its dev builds. There is no fixed dev manifest URL. The CI image is `universal`, so it cannot replace firmware reporting `firmware_variant: custom`.
-
-Because the development build versions the branch, an integration installed from `dev` reports the dev version; a panel that only switches its **Update channel** keeps the integration it has, usually the last stable release. That is deliberate: a development build never makes a stable version, and the stable promotion still moves `master` through its pull request and tag.
+The bot commit is what makes a branch install work: the integration installed from `dev` (or from the tagged source) reports the same version as the firmware, so the hub finds the release's TFT manifest by that version, while a panel that only switches its **Update channel** keeps the integration it has, usually the last stable release. That is deliberate — a development build never makes a stable version, and the stable promotion still moves `master` through its pull request and tag. `pyproject.toml` and `tft_version` keep their released values until the stable prep, which moves them with the release. The CI image is `universal`, so a development build cannot replace firmware reporting `firmware_variant: custom`; such a panel is rebuilt from `esphome/install.yaml` and served through its own manifest.
 
 ## Branches and cadence
 
@@ -106,8 +87,6 @@ Because the development build versions the branch, an integration installed from
 | Feature and fix branches | one change, when a pull request is wanted | cut from `dev`, PR with `--base dev`, merged with a merge commit |
 | `release/X.Y.Z` | release prep: version bump, changelog, notes, TFTs | cut from `dev`, PR with `--base dev`, merged with a merge commit |
 | `hotfix/X.Y.Z` | a fix for a released version | cut from `master`, PR with `--base master`, merged, tagged, then merged back into `dev` |
-
-The cycle: commit to `dev` → six checks green → promote `dev` into `master` with a pull request → checks green → merge with a merge commit → tag `vX.Y.Z` on that merge commit → `release.yml` publishes → merge `master` back into `dev`. Only the promotion and the following sync touch `master`; nothing else is a bot commit, and no workflow pushes a branch.
 
 No fixed calendar. Patch releases close regressions and gate failures; minor releases ship features and breaking changes. A breaking change ships a `docs/user/update.md` entry and a CHANGELOG *Breaking changes* section — no alias is kept, so the upgrade guide is the only migration path.
 
@@ -131,13 +110,7 @@ Commits and PR titles use [Conventional Commits](https://www.conventionalcommits
 
 ### Repository settings the release depends on
 
-Three settings are prerequisites, not conveniences, and none of them is visible from the code:
-
-- **`master` is the default branch**, so a clone, the pull request form and any request
-  without a ref read released code; **`dev`** accepts direct pushes and is the base every
-  feature or fix pull request names explicitly (`--base dev`), and only `master` is gated.
-- **"Protect master (release-only)"** must keep the six status checks and stay free of bypass actors, so a promotion or hotfix reaches `master` only through a pull request whose checks ran.
-- **"Allow GitHub Actions to create and approve pull requests"** may stay **off**: no workflow opens a pull request. Turn it on only if a future job needs to.
+Three settings are prerequisites, not conveniences, and none of them is visible from the code: **`master` is the default branch**, so a clone, the pull request form and any request without a ref read released code, while **`dev`** accepts direct pushes and is the base every feature or fix pull request names explicitly (`--base dev`) and only `master` is gated; **"Protect master (release-only)"** must keep the six status checks and stay free of bypass actors, so a promotion or hotfix reaches `master` only through a pull request whose checks ran; and **"Allow GitHub Actions to create and approve pull requests"** may stay **off**, since no workflow opens a pull request — turn it on only if a future job needs to.
 
 ### Run the same gates locally
 
@@ -153,7 +126,8 @@ make screens-check      # docs/screens.html and its PNGs against a fresh render 
 make esphome-config     # CONFIG defaults to esphome/nspanel_haui_universal.yaml
 ```
 
-`make screens-check` reproduces the screen overview when a change alters what a panel draws; commit the regenerated files in that pull request. It stays out of `make check` because a screenshot's bytes belong to the browser that took them.
+`make screens-check` reproduces the screen overview when a change alters what a panel draws;
+commit the regenerated files in that pull request. It stays out of `make check` because a screenshot's bytes belong to the browser that took them.
 
 ## Release runbook
 
@@ -167,7 +141,7 @@ python -m scripts.bump_version 0.6.0 --tft-update         # release with a new T
 python -m scripts.bump_version 0.6.0 --check --tft-update # dry run
 ```
 
-Every run updates `manifest.json`, `pyproject.toml` and `yaml_version`; only `--tft-update` also writes ESPHome `tft_version` and both HMI `system.tftVersion` values, which is legal only for a same-length version — a length-changing bump needs the Nextion Editor. Recompile both TFTs after `--tft-update`. Merge the prep branch into `dev` (`gh pr create --base dev`, merge commit) so the promotion carries the bump.
+Every run updates `manifest.json`, `pyproject.toml` and `yaml_version`; only `--tft-update` also writes ESPHome `tft_version` and both HMI `system.tftVersion` values, which is legal only for a same-length version — a length-changing bump needs the Nextion Editor. Recompile both TFTs after `--tft-update`, and merge the prep branch into `dev` (`gh pr create --base dev`, merge commit) so the promotion carries the bump.
 
 ### 2. Display assets, when the release carries them
 
@@ -200,7 +174,7 @@ gh pr create --base master --head dev --title "chore(release): Promote X.Y.Z"
 gh pr merge <n> --merge --body "Stable promotion for X.Y.Z"
 ```
 
-Merge with a **merge commit**, so the history `dev` gathered lands on `master` and the tagged commit carries it. The promotion PR is the only way into `master`, and its `tests (3.14)` run is the report `release.yml` relies on. Never let a CI-skip marker reach that body or any commit message: GitHub scans the whole tagged message, skips the `v*` tag push and `release.yml` never starts. Recover with `gh workflow run release.yml --ref vX.Y.Z`.
+Merge with a **merge commit**, so the history `dev` gathered lands on `master` and the tagged commit carries it; the promotion PR is the only way into `master`, and its `tests (3.14)` run is the report `release.yml` relies on. Never let a CI-skip marker reach that body or any commit message: GitHub scans the whole tagged message, skips the `v*` tag push and `release.yml` never starts — recover with `gh workflow run release.yml --ref vX.Y.Z`.
 
 Then tag the merge commit from a checkout of the canonical repository:
 
@@ -210,7 +184,8 @@ git tag -a v0.6.0 -m "NSPanel HAUI 0.6.0"
 git push origin v0.6.0
 ```
 
-`release.yml` refuses a `v*` tag whose commit is not on `master`, so a tag pushed to a development commit fails its preflight instead of publishing.
+`release.yml` refuses a `v*` tag whose commit is not on `master`, so a tag pushed to a
+development commit fails its preflight instead of publishing.
 
 ### 5. Post-release
 
@@ -244,15 +219,9 @@ gh release edit vX.Y.Z --draft     # withdraw it from the Marketplace and the pa
 
 ## Guardrails and known gaps
 
-- **A tag push runs no `ci.yml`.** Only `release.yml` reacts to a tag, so tag only the promotion merge commit that was green on its pull request; the preflight refuses a tag that is not on `master`.
-- **Release notes are a separate file.** Without `.github/release-notes/<tag>.md` the body is a pointer to the changelog, whose one-line entries carry no detail.
-- **An Actions run that fails before its jobs start cannot be re-run.** Close and reopen the PR (or push a new head commit) once GitHub is healthy, then re-run the failed workflow. Check [githubstatus.com](https://www.githubstatus.com) before a release.
-- **A failed docs deploy needs a new run, not a re-run.** When `deploy-docs` fails with `No artifacts named "github-pages"` ([actions/deploy-pages#451](https://github.com/actions/deploy-pages/issues/451)), a re-run uploads a second artifact and is refused; start a new run (`gh workflow run ci.yml --ref master`).
-- **The Nextion Editor is GUI-only.** TFT compilation cannot be scripted, the version bump is scripted only for same-length versions, and the gate can only verify the result.
-- **The portrait TFT derives from the landscape HMI.** Regenerate and recompile it after every landscape edit; a forgotten step ships a stale portrait or fails the gate.
-- **Asset names are frozen.** Add assets without renaming existing ones, and keep the display at one TFT per model — no high-speed or normal-speed variant.
-- **~120 MB of Nextion binaries live in git** (`nextion/`: both HMIs, both TFTs, fonts and images), kept there so the HMI sources stay available to whoever rebuilds a TFT. They are marked `export-ignore` in `.gitattributes`, so GitHub's source archives — the zip HACS installs — carry none of them: an install or update downloads ~15 MB instead of ~74 MB. Raw URLs and release assets are unaffected, and a rewrite of the history would save little because git already delta-compresses successive HMI and TFT revisions. Do not move a file the integration reads into `nextion/`.
-- **The universal image bakes a shared API key**, which also encrypts native OTA. The MAC suffix gives each device a unique name and access point, but the credentials are public: anyone on the LAN can reflash the panel. Use `install.yaml` with secrets for a private build.
-- **The development channel is universal-only.** A panel running a `custom` build never receives a dev or stable CI image; rebuild it from `esphome/install.yaml` and serve it through its own manifest.
-- **A dev build versions the branch, the tag and the firmware.** The dev workflow's one bot commit writes `manifest.json` and `version.yaml` on `dev`, then tags that commit; an integration installed from `dev` and custom firmware built from it report the same version and can find the release's TFT manifest. A panel that only follows the **Development** update channel keeps its installed integration.
-- **ESPHome is pinned.** `min_version` in `esphome/nspanel_haui/base.yaml` and the pin in `requirements-esphome.txt` move together.
+- **A tag push runs no `ci.yml`.** Only `release.yml` reacts to a tag, so tag only the promotion merge commit that was green on its pull request; the preflight refuses a tag that is not on `master`; **Release notes are a separate file.** Without `.github/release-notes/<tag>.md` the body is a pointer to the changelog, whose one-line entries carry no detail.
+- **An Actions run that fails before its jobs start cannot be re-run.** Close and reopen the PR (or push a new head commit) once GitHub is healthy, then re-run the failed workflow; check [githubstatus.com](https://www.githubstatus.com) before a release; **A failed docs deploy needs a new run, not a re-run.** When `deploy-docs` fails with `No artifacts named "github-pages"` ([actions/deploy-pages#451](https://github.com/actions/deploy-pages/issues/451)), a re-run uploads a second artifact and is refused; start a new run (`gh workflow run ci.yml --ref master`).
+- **The Nextion Editor is GUI-only.** TFT compilation cannot be scripted, the version bump is scripted only for same-length versions, and the gate can only verify the result; **The portrait TFT derives from the landscape HMI.** Regenerate and recompile it after every landscape edit; a forgotten step ships a stale portrait or fails the gate.
+- **~120 MB of Nextion binaries live in git** (`nextion/`: both HMIs, both TFTs, fonts and images), kept there so the HMI sources stay available to whoever rebuilds a TFT. They are marked `export-ignore` in `.gitattributes`, so GitHub's source archives — the zip HACS installs — carry none of them and an install or update downloads ~15 MB instead of ~74 MB. Raw URLs and release assets are unaffected, and a rewrite of the history would save little because git already delta-compresses successive HMI and TFT revisions. Do not move a file the integration reads into `nextion/`.
+- **The universal image bakes a shared API key**, which also encrypts native OTA. The MAC suffix gives each device a unique name and access point, but the credentials are public: anyone on the LAN can reflash the panel. Use `install.yaml` with secrets for a private build; **ESPHome is pinned.** `min_version` in `esphome/nspanel_haui/base.yaml` and the pin in `requirements-esphome.txt` move together.
+

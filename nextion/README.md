@@ -32,7 +32,7 @@ to the [TFT update action](../docs/user/actions.md).
 
 Both TFTs are attached to every GitHub release. The hub picks the one for a device
 from its `display_model` setting — see
-[Display Models](../docs/user/editor/display-models.md) and the
+[Display Models](../docs/user/editor/device.md#display-model) and the
 [Nextion Editor guide](../docs/develop/nextion-editor.md).
 
 Everything here is a build input, not runtime data: `.gitattributes` marks

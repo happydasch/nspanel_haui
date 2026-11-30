@@ -24,11 +24,23 @@ def _count(text: str, key: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _script(text: str, script_id: str) -> str:
+    """One script's own YAML: from its ``id:`` to the next script's."""
+    head = f"\n  - id: {script_id}\n"
+    assert head in text, f"no script {script_id}"
+    return text.split(head, 1)[1].split("\n  - id: ", 1)[0]
+
+
 def _component_default_ms(key: str) -> int | None:
     """The default the vendored component declares for ``key`` (e.g. max_queue_age)."""
     source = (ROOT.parent / "nextion_patch" / "nextion" / "display.py").read_text()
     match = re.search(rf'{key.upper()},\s*default="(\d+)ms"', source)
     return int(match.group(1)) if match else None
+
+
+def _nextion_source() -> str:
+    """The vendored component's C++, which the firmware's draw path relies on."""
+    return (ROOT.parent / "nextion_patch" / "nextion" / "nextion.cpp").read_text()
 
 
 def _load_tagged(path: Path) -> dict:
@@ -825,11 +837,13 @@ def test_a_draw_window_fits_the_display_receive_buffer():
 
     The window is the fills in flight - unsent or unacknowledged - and the pacer
     no longer slows their arrival: a run is at most the firmware's 40-byte fill
-    buffer, so a window of N is at most N × 40 bytes of the Nextion's 1 KB
-    receive buffer, leaving room for page commands interleaved with the stream.
+    buffer, so a window of N is at most N × 40 bytes of the Nextion's 1 KB receive
+    buffer. The window is the whole of it: every fill beyond these waits in the
+    queue, and the ones the display cannot hold are the band of a picture that
+    goes missing (``test_a_panel_that_drops_runs``).
     """
     window = int(_substitution(_read("image.yaml"), "draw_window"))
-    assert window * 40 <= 1024 / 2
+    assert window * 40 <= 1024
     size = _count(_read("display.yaml"), "max_queue_size")
     assert size is not None and window <= size
 
@@ -847,22 +861,104 @@ def test_one_unpaced_phase_sends_no_more_than_the_draw_window():
     assert window <= per_phase
 
 
+def test_a_phase_of_writes_never_has_to_block_the_loop():
+    """The display UART needs a transmit ring as big as one unpaced phase.
+
+    ESP-IDF's ``tx_buffer_size`` defaults to 0, and that means
+    ``uart_write_bytes()`` waits until the 128-byte hardware FIFO has taken the
+    whole write. One unpaced phase - ``max_commands_per_loop`` fills of up to 40
+    bytes - was therefore ~6 ms of the component loop, with every other
+    component and the next phase behind it. The vendored component defers a
+    command the ring has no room for instead of writing into a full one, so the
+    ring has to hold a whole phase: a smaller one would only turn blocking into
+    deferring.
+    """
+    ring = _count(_read("hardware.yaml"), "tx_buffer_size")
+    window = int(_substitution(_read("image.yaml"), "draw_window"))
+    per_phase = _count(_read("display.yaml"), "max_commands_per_loop")
+    assert ring is not None, "the display UART has no transmit ring; every write blocks"
+    assert per_phase is not None
+    assert ring >= window * 40 and ring >= per_phase * 40
+
+
+def test_the_component_waits_for_room_in_the_uart_ring():
+    """A command and its terminator go out in one piece, so wait for the room.
+
+    A partial write would leave the display parsing half an instruction, so the
+    component defers the whole command and the queue entry keeps it for the next
+    phase. The setup and handshake commands are exempt: nothing retries them, and
+    they run on a link that was just reset.
+    """
+    source = _nextion_source()
+    send = source.split("bool Nextion::send_command_", 1)[1].split("\n}", 1)[0]
+    assert "this->parent_->available_for_write()" in send
+    assert "command.size() + DELIMITER_SIZE" in send
+    assert "if (!this->connection_state_.ignore_is_setup_) {" in send
+
+
+def test_a_pending_pass_costs_the_pending_commands_not_the_queue_depth():
+    """The pass runs once per component phase - and a draw ACKs one per fill.
+
+    Walking the queue from the front made that pass cost the queue depth (up to
+    ``max_queue_size``) hundreds of times a second. The commands still waiting
+    are a run at the back, which is where the walk starts now.
+    """
+    pending = _nextion_source().split("void Nextion::process_pending_in_queue_()", 1)[1]
+    pending = pending.split("\n}\n", 1)[0]
+    assert "this->nextion_queue_.rbegin()" in pending
+    assert "for (auto *item : this->nextion_queue_)" not in pending
+    # Still transmitted in order, bounded by the component's own per-phase cap.
+    assert "max_commands_per_loop_" in pending
+
+
+def test_the_draw_poll_leaves_the_uart_as_the_slower_one():
+    """A freed place is taken by the next poll, so the poll must not set the rate.
+
+    An acknowledgement frees the place that lets the next run out; the poll only
+    tops the window back up. If it were slower than the link, the stream would
+    idle behind it - and halving its frequency is what pays the firmware back.
+    """
+    image = _read("image.yaml")
+    window = int(_substitution(image, "draw_window"))
+    poll = _ms(image, "draw_queue_poll")
+    baud = _count(_read("hardware.yaml"), "baud_rate")
+    assert poll is not None and baud is not None
+    # 10 bits on the line per byte, and a run is at most the component's 40-byte
+    # fill buffer.
+    carried = baud // 10 // 40
+    assert window * 1000 // poll >= carried
+
+
 def test_a_draw_streams_unpaced_and_every_way_it_ends_restores_the_pacer():
     """Only a draw leaves the pacer, and its report is the only way back.
 
     A refusal, a stalled display, a finished program and a page change all end
     in a restored spacing: a pacer left at zero would send page renders as fast
-    as the UART takes them.
+    as the UART takes them. The report restores it only when no program owns the
+    panel any more — a program that started behind the one reporting
+    (``haui_draw_follow``) is already streaming and must keep the pacer off, or
+    its remaining runs go out at the render pace instead of the display's.
     """
     image = _read("image.yaml")
     assert int(_substitution(image, "draw_spacing")) < _pace_ms()
     assert "id(haui_disp).set_command_spacing(${draw_spacing})" in image
-    report = image.split("id: haui_draw_report", 1)[1]
-    assert "set_command_spacing(${command_spacing_ms})" in report
+    report = image.split("id: haui_draw_report", 1)[1].split("- id:", 1)[0]
+    pacer = "set_command_spacing(${command_spacing_ms})"
+    assert f"if (!id(haui_draw_ok)) id(haui_disp).{pacer};" in report
+    # …and only after the ended program is forgotten, which is what makes "no
+    # program left" the question the guard asks.
+    assert report.index("id(haui_draw_ok) = false;") < report.index(pacer)
+    # A page change gives up the pass through the same script the hub uses, so
+    # the pacer comes back and the program the panel holds behind the streaming
+    # one goes with it. Cancelling stops every program, so it restores the pace
+    # unconditionally.
     goto = _read("scripts_display.yaml").split("id: goto_page", 1)[1].split("- id:", 1)[0]
-    assert "id(haui_draw_runs).stop();" in goto
-    assert "id(haui_draw_enqueue_batch).stop();" in goto
-    assert "set_command_spacing(${command_spacing_ms})" in goto
+    assert "script.execute: haui_draw_cancel" in goto
+    cancel = image.split("id: haui_draw_cancel", 1)[1].split("- id:", 1)[0]
+    assert "id(haui_draw_runs).stop();" in cancel
+    assert "id(haui_draw_enqueue_batch).stop();" in cancel
+    assert "set_command_spacing(${command_spacing_ms})" in cancel
+    assert "if (!id(haui_draw_ok)) id(haui_disp).set_command_spacing" not in cancel
 
 
 def test_a_run_is_counted_sent_only_when_the_queue_grew():
@@ -885,17 +981,19 @@ def test_a_finished_draw_is_forgotten_so_a_late_overflow_cannot_retry():
     published = report.index("publish_event_native")
     assert built < cleared < published
     assert "id(haui_draw_ok) = false;" in report
-    assert "id(haui_draw_awaiting) = false;" in report
+    # Only the program the panel still streams is forgotten here: one that started
+    # behind it owns those fields, and clearing them would truncate its runs.
+    assert "if (seq == id(haui_draw_seq)) {" in report
 
 
 def test_a_draw_retry_stays_one_shot():
     """The retry's guard must survive ``haui_draw_runs`` resetting its state."""
     scripts = _load_tagged(ROOT / "image.yaml")["script"]
     runs = next(script for script in scripts if script["id"] == "haui_draw_runs")
-    assert runs["parameters"] == {"program": "std::string", "retry": "bool"}
+    assert runs["parameters"] == {"program": "std::string", "seq": "int", "retry": "bool"}
     image = _read("image.yaml")
     assert "id(haui_draw_resent) = retry;" in image
-    assert "id(haui_draw_runs).execute(id(haui_draw_program), true);" in image
+    assert "id(haui_draw_runs).execute(id(haui_draw_program), id(haui_draw_seq), true);" in image
     actions = _load_tagged(ROOT / "api.yaml")["api"]["actions"]
     draw = next(action for action in actions if action["action"] == "draw_runs")
     parameters = [
@@ -919,8 +1017,24 @@ def test_the_hub_packs_only_numbers_the_firmware_decoder_accepts():
         packed = pack_run(run)
         assert all(0 <= int(part, 36) <= 65535 for part in packed.split(","))
         assert unpack_run(packed) == run
-    # The decoder rejects a field before it can overflow the packed number.
-    assert "field[index] > 65535 / 36" in _read("image.yaml")
+    # The decoder rejects a field before it can overflow the packed number, and
+    # the bound is exact: floor(65535 / 36) would let 65555 through, a colour
+    # above RGB565 and a coordinate past the panel.
+    image = _read("image.yaml")
+    assert "field[index] > (65535 - digit) / 36" in image
+
+
+def test_a_programs_run_count_is_its_non_empty_segments():
+    """A stray ``;`` is not a run, and counting it fails a slice sent whole.
+
+    The count decides ``ok`` (``sent == run_count``) while the enqueue pass skips
+    empty segments, so a trailing or doubled separator would report a finished
+    program as failed and cost the hub a whole repaint.
+    """
+    image = _read("image.yaml")
+    assert "program[i] != ';' && (i == 0 || program[i - 1] == ';')" in image
+    # The enqueue pass skips the same empty segments it does not count.
+    assert "if (!packed.empty()) {" in image
 
 
 def test_a_draw_that_stalls_is_reported_instead_of_polling_forever():
@@ -928,7 +1042,7 @@ def test_a_draw_that_stalls_is_reported_instead_of_polling_forever():
 
     The queue's own ``max_queue_age`` would clear a stuck window after eight
     seconds; the draw fails itself after ``draw_stall_polls`` passes instead, a
-    second at one pass per component phase.
+    second of ``draw_queue_poll`` (8 ms) polls.
     """
     image = _read("image.yaml")
     polls = int(_substitution(image, "draw_stall_polls"))
@@ -948,3 +1062,108 @@ def test_the_draw_fence_reads_the_same_variable_as_the_res_val_sensor():
     """The fence reply can only arrive after the program's last run was sent."""
     assert "component_name: system.resVal" in _read("image.yaml")
     assert "component_name: system.resVal" in _read("sensor.yaml")
+
+
+# ── the program queue a pipelining hub uses (``draw_pipeline``) ───────────────
+
+
+def test_the_firmware_reports_the_program_queue_it_keeps():
+    """The hub sends one program ahead only to a panel that says it holds one.
+
+    Both handshakes carry the capability - an older hub ignores the field, and a
+    hub that hears nothing keeps the one-program-at-a-time path
+    (``haui/utils/draw_wire.draw_pipeline``).
+    """
+    from custom_components.nspanel_haui.haui.utils.draw_wire import DRAW_PIPELINE
+
+    version = _read("version.yaml")
+    assert int(_substitution(version, "draw_pipeline")) == DRAW_PIPELINE
+    events = _read("scripts_event.yaml")
+    assert events.count('root["draw_pipeline"]') == 2
+    assert events.count("int draw_pipeline_val = ${draw_pipeline};") == 2
+
+
+def test_a_queued_program_is_held_and_started_by_the_fence_of_the_one_before_it():
+    """The panel never idles between two programs of one pass.
+
+    A program that arrives while one streams is held (depth 1), and it starts when
+    that one's fence is *queued* - not when the answer comes back: the display
+    keeps painting while the hub hears about the program that just ended.
+    """
+    scripts = _load_tagged(ROOT / "image.yaml")["script"]
+    ids = [script["id"] for script in scripts]
+    assert {"haui_draw_queue", "haui_draw_follow", "haui_draw_cancel"} <= set(ids)
+
+    image = _read("image.yaml")
+    queue = _script(image, "haui_draw_queue")
+    assert "id(haui_draw_pending) = program;" in queue, "a program is held, not dropped"
+    assert "id(haui_draw_pending_queued) = true;" in queue
+    assert "id(haui_draw_start_now) = true;" in queue, "an idle panel starts it at once"
+
+    # The fence and the handover are the tail of the enqueue chain: the one ends
+    # the program, the other starts the next.
+    chain = _script(image, "haui_draw_enqueue_batch")
+    fence = chain.index("system.resVal.val=%d")
+    follow = chain.index("script.execute: haui_draw_follow")
+    assert fence < follow, "the fence is queued first, so the answer names this program"
+
+
+def test_the_report_of_a_program_is_taken_when_its_fence_is_queued():
+    """A program behind this one resets the counters before the answer is parsed.
+
+    Two programs are outstanding on a pipelining panel, so the answer to a fence
+    cannot read the live counters: they belong to the program that is streaming
+    by then. The readback reports the numbers taken when its own read was queued.
+    """
+    image = _read("image.yaml")
+    fence = image.split("id: haui_draw_fence", 1)[1].split("- id:", 1)[0]
+    assert "id(haui_draw_report).execute(id(haui_fence_ok), id(haui_fence_elapsed_ms)," in fence
+    assert "id(haui_draw_sent)" not in fence, "the answer must not read the live counters"
+
+    chain = _script(image, "haui_draw_enqueue_batch")
+    assert chain.index("id(haui_fence_ok) =") < chain.index("system.resVal.val=%d")
+    assert "id(haui_fence_seq) = id(haui_draw_seq);" in chain
+
+
+def test_every_way_a_program_ends_names_it_in_its_report():
+    """The hub matches reports to programs by number, so both carry one."""
+    image = _read("image.yaml")
+    assert 'root["seq"] = seq;' in image
+    runs = _script(image, "haui_draw_runs")
+    # The number arrives as a parameter, so no global carries it across a start.
+    assert "seq: int" in runs, "a program is started under the number it was sent"
+    assert "if (!retry) id(haui_draw_seq) = seq;" in runs, (
+        "a re-send keeps the number of the program it re-sends"
+    )
+    assert "haui_draw_next_seq" not in image, "the number travels as a parameter"
+
+
+def test_a_failed_program_drops_the_one_held_behind_it():
+    """The hub repaints whole after a refusal; the held program must not paint."""
+    report = _read("image.yaml").split("id: haui_draw_report", 1)[1].split("- id:", 1)[0]
+    assert "if (!ok) {" in report
+    assert 'id(haui_draw_pending) = "";' in report
+    assert "id(haui_draw_pending_queued) = false;" in report
+
+
+def test_a_program_sent_while_one_is_finishing_is_still_started():
+    """The report is a start point too, not only the fence of the program before.
+
+    A program can arrive after the streaming one already queued its fence and its
+    handover found nothing to start: without this step it would sit in the slot
+    until the hub gave up on it, and the pass would fail for nothing.
+    """
+    report = _script(_read("image.yaml"), "haui_draw_report")
+
+    assert "id(haui_draw_pending_queued) && !id(haui_draw_ok)" in report
+    assert "script.execute: haui_draw_follow" in report
+
+
+def test_the_queue_actions_are_declared_for_the_hub():
+    """``draw_queue`` numbers a program; ``draw_cancel`` drops what is held."""
+    api = _load_tagged(ROOT / "api.yaml")
+    actions = {action["action"]: action for action in api["api"]["actions"]}
+
+    assert actions["draw_queue"]["variables"] == {"program": "string", "seq": "int"}
+    assert "variables" not in actions["draw_cancel"]
+    assert "script.execute: haui_draw_cancel" in _read("api.yaml")

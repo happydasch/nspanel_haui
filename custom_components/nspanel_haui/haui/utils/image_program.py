@@ -1,32 +1,15 @@
 """Rasterise an image into a bounded program of Nextion ``fill`` instructions.
 
-A run is one ``fill x1,y1,x2,y2,color`` instruction covering a rectangle of equal
-colour, and its count is what an image costs: the panel paints them one after
-another, so a budget of runs is a budget of time - at most
-``draw_wire.COMMAND_SPACING_MS`` per run, the pace this plans against, while the
-firmware streams a draw faster than that at the display's own
-acknowledgement rate. This module's job is to spend that count without
-pretending the result is a photograph: runs buy detail, so the same budget gives
-a sharp icon and a coarse mosaic for a full page.
+A run is one ``fill x,y,w,h,colour`` rectangle, and its count is the image's cost:
+the panel paints them one after another, so a run budget is a time budget. The
+grid is never finer than one pixel per cell; the budget decides how close a large
+rectangle gets to the display's own resolution.
 
-The grid is never finer than one pixel per cell, so the best a rectangle can get
-is the image at the display's own resolution - and the budget is what caps how
-close a large rectangle gets to it. Length is no longer a limit: the program is
-sent in slices (``draw_wire.DRAW_SLICE_CHARS``), so more runs cost time and
-nothing else.
-
-The rectangle is painted in two steps. One ``fill`` covers all of it in the
-picture's own most common colour (``_dominant_colour``) - the letterbox margins
-and the largest flat area come free that way - and only the blocks that colour
-does not already cover follow. Dropping those blocks is what a canvas buys, and
-the picture's own colour is the best one available, so it is found rather than
-fixed.
-
-A **progressive** draw paints that same rectangle twice more before the picture:
-coarse layers of 32- and 8-pixel blocks, each drawn over the one before it
-(``PROGRESSIVE_PASSES``), so a picture that takes seconds to cross the link shows
-something at once instead of leaving its area empty. The layers come out of the
-runs the picture does not need, so they never cost it detail.
+A program paints the rectangle in two steps: one fill in the picture's most common
+colour (``_dominant_colour``), then the blocks that colour does not already cover.
+A progressive draw places coarse layers in front of the picture, each correcting
+the one before instead of clearing, so a large image shows something immediately
+and never flashes back to a flat colour between passes.
 
 Pure and synchronous, no Home Assistant and no asyncio: the service calls it in
 the executor, the firmware streams what it returns.
@@ -36,60 +19,43 @@ from __future__ import annotations
 
 import io
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Final, cast
+from typing import Final, NamedTuple
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageDraw, UnidentifiedImageError
 
 from .color import rgb565_to_rgb, rgb_to_rgb565
 from .draw_wire import COMMAND_SPACING_MS, pack_program
 
-# Latency is at most ``runs * COMMAND_SPACING_MS`` (the pacer's pace, see
-# ``draw_wire``), so the run budget is a time budget in the worst case.
+# Latency is at most ``runs * COMMAND_SPACING_MS`` at the pacer's pace.
 TARGET_DRAW_MS: Final = 600
 RUN_BUDGET: Final = TARGET_DRAW_MS // COMMAND_SPACING_MS
-# The ``quality`` service option's range: a coarser image in 0.12 s, or as fine
-# as a caller is willing to wait. The top is a time budget, not a format or
-# memory limit - the program is sliced (``draw_wire``) - planned at the pacer's
-# 2 ms per run (``COMMAND_SPACING_MS``): 12 000 runs is 24 s at that pace, and a
-# draw is streamed at the display's own, faster rate. The grid still cannot get
-# finer than one rectangle per display pixel (a full 480x320 page at that detail
-# is 153 600 pixels, so its cell size is always what the budget allows). Raise it
-# only together with the service range in ``services.yaml``, ``strings.json`` and
-# the translations.
+# The ``quality`` service option's range, planned at the pacer's 2 ms per run.
+# Raise it only together with the service range in ``services.yaml``,
+# ``strings.json`` and the translations.
 MIN_RUN_BUDGET: Final = 60
 MAX_RUN_BUDGET: Final = 12000
-# Per-channel delta that still merges into one run. Flat art, gradients and
-# anti-aliased edges are where the runs are, and this is cheap detail to lose.
+# Per-channel delta that still merges into one run: cheap detail to lose.
 COLOUR_TOLERANCE: Final = 8
-# Above this a cell reads as a mosaic. The service logs a warning instead of
-# pretending a full-page photograph is supported.
+# Above this a cell reads as a mosaic; the service warns instead of pretending a
+# full-page photograph is supported.
 MAX_RECOMMENDED_CELL_PX: Final = 12
-# The coarse layers a progressive draw paints before the picture itself, as
-# ``(cell, runs)``: the first covers the rectangle in big blocks, the second
-# sharpens them, and the picture then paints over both. A layer is drawn at its own
-# cell or coarser, so the steps are the same whatever the picture is - a media
-# panel's sleeve shows it in 32-pixel blocks, then in 8 - and the layers only ever
-# spend runs the picture's own plan left over, so they cost it no detail
-# (``_progressive_plan``).
-PROGRESSIVE_PASSES: Final = ((32, 160), (8, 1200))
-# The canvas the picture is composited onto is its own most common colour
-# (``_dominant_colour``): the margins a letterbox leaves are then the colour it
-# already is, and every block that colour covers costs no run at all - one
-# clearing fill paints them (``_compile``). The histogram is counted on a sample
-# of at most this many pixels a side, so it costs the same whatever the size of
-# the picture and counts cells rather than single pixels, which is the scale a
-# program is drawn at.
+# Coarse layers a progressive draw paints before the picture, as ``(cell, runs)``,
+# coarsest first. A layer spends only runs the picture's plan left over. The steps
+# halve, so the picture sharpens in even jumps whatever it is: on a media sleeve a
+# photograph shows 16-pixel blocks after 0.1 s, 8 after 0.5 s, 4 after 1.4 s, and
+# then itself - where two steps left it on 8-pixel blocks for the seven or more
+# seconds the whole paint takes.
+PROGRESSIVE_PASSES: Final = ((16, 320), (8, 1200), (4, 2600))
+# The canvas is the picture's most common colour (``_dominant_colour``), counted
+# on a sample of at most this many pixels a side.
 CANVAS_SAMPLE: Final = 64
-# Bits kept per channel while counting: four leaves a bucket 16 wide, which is
-# the +/-``COLOUR_TOLERANCE`` a cell may differ from the canvas by and still be
-# counted as a block the clear already paints.
+# Bits kept per channel while counting; four leaves a bucket 16 wide, the scale
+# ``COLOUR_TOLERANCE`` covers.
 CANVAS_BUCKET_BITS: Final = 4
-# Ceiling on the source image's pixel count. Pillow's own decompression-bomb
-# guard sits far above this (89 million by default), and a small PNG can decode
-# to gigabytes; the service downloads up to 4 MiB, so the dimension check is what
-# bounds memory before ``load()``.
+# Ceiling on the source image's pixel count, checked before ``load()``: a small
+# file can decode to a canvas far larger than the panel will use.
 MAX_SOURCE_PIXELS: Final = 16_000_000
 
 # Display geometry of the two TFTs (``nextion/nspanel_haui*.HMI``).
@@ -143,7 +109,7 @@ def display_size(portrait: bool) -> tuple[int, int]:
 
 @dataclass(slots=True)
 class _Span:
-    """A rectangle of one colour, grown as rows repeat it."""
+    """A rectangle of one colour, in display pixels."""
 
     x: int
     y: int
@@ -152,8 +118,29 @@ class _Span:
     rgb: tuple[int, int, int]
 
 
-def _close(a: tuple[int, int, int], b: tuple[int, int, int], tolerance: int) -> bool:
-    """Whether two colours may become one run."""
+class CellRect(NamedTuple):
+    """A rectangle of one colour in grid coordinates, measured in cells.
+
+    Attributes:
+        top: First row of the rectangle.
+        left: First column of the rectangle.
+        height: Rows the rectangle spans.
+        width: Columns the rectangle spans.
+    """
+
+    top: int
+    left: int
+    height: int
+    width: int
+
+
+def close_colours(a: tuple[int, int, int], b: tuple[int, int, int], tolerance: int) -> bool:
+    """Whether two colours may become one run.
+
+    The one definition of "the same colour" for everything that merges cells into
+    ``fill`` rectangles - this module's passes and a camera stream's frames
+    (``image_stream``), which work in RGB565 and decode first.
+    """
     return (
         abs(a[0] - b[0]) <= tolerance
         and abs(a[1] - b[1]) <= tolerance
@@ -161,21 +148,75 @@ def _close(a: tuple[int, int, int], b: tuple[int, int, int], tolerance: int) -> 
     )
 
 
+def cover_rectangles(
+    rows: int,
+    cols: int,
+    *,
+    same: Callable[[int, int, int, int], bool],
+    wanted: Callable[[int, int], bool] | None = None,
+) -> list[CellRect]:
+    """Cover the cells of a grid with rectangles of one colour, top to bottom.
+
+    A rectangle grows right from an uncovered cell, then down over that whole width,
+    and every cell it grows over is compared with the rectangle's **own** starting
+    colour - never with the cell before it, which would let the error walk across
+    the picture. A flat area therefore costs one run, and a photograph comes out as
+    blocks rather than stripes: joining a row to the one above only where it split
+    into the very same columns strips a picture into one run per row wherever
+    neighbouring cells differ slightly, and the display shows that as horizontal
+    lines.
+
+    Args:
+        rows: Rows in the grid.
+        cols: Columns in the grid.
+        same: Whether the cell at ``(row, col)`` may join a rectangle whose first
+            cell is ``(origin_row, origin_col)``.
+        wanted: Whether a cell has to be painted at all; ``None`` covers the whole
+            grid. A rectangle only ever covers cells this allows, so an area the
+            display already shows costs no run.
+
+    Returns:
+        The rectangles, top to bottom and left to right.
+    """
+    covered = [bytearray(cols) for _ in range(rows)]
+    rects: list[CellRect] = []
+    for row in range(rows):
+        for col in range(cols):
+            if covered[row][col] or (wanted is not None and not wanted(row, col)):
+                continue
+            width = 1
+            while (
+                col + width < cols
+                and not covered[row][col + width]
+                and (wanted is None or wanted(row, col + width))
+                and same(row, col + width, row, col)
+            ):
+                width += 1
+            height = 1
+            while row + height < rows and all(
+                not covered[row + height][col + i]
+                and (wanted is None or wanted(row + height, col + i))
+                and same(row + height, col + i, row, col)
+                for i in range(width)
+            ):
+                height += 1
+            for filled in covered[row : row + height]:
+                filled[col : col + width] = b"\x01" * width
+            rects.append(CellRect(row, col, height, width))
+    return rects
+
+
 def decode_image(data: bytes) -> Image.Image:
     """Decode image bytes into an RGB image.
 
-    The dimensions are checked before ``load()``: a 4 MiB file can describe a
-    canvas far larger than the panel will ever use, and decoding it would spend
-    the executor's memory on pixels no draw could address.
-
-    Public because a camera stream receives the same encoded bytes - Home
-    Assistant's ``camera.async_get_image`` hands back the picture's JPEG, not
-    pixels - and must decode one frame per tick without re-encoding it just to
-    reach this function through ``image_plan``. Call it off the event loop.
+    The dimensions are checked before ``load()``, so a small file cannot spend the
+    executor's memory on a canvas no draw could address. Public because a camera
+    stream receives encoded bytes and decodes one frame per tick; call it off the
+    event loop.
 
     Raises:
-        ImageProgramError: When the bytes are not a decodable image, or the
-            image decodes to more than ``MAX_SOURCE_PIXELS`` pixels.
+        ImageProgramError: When the bytes are not a decodable image, or it decodes
+            to more than ``MAX_SOURCE_PIXELS`` pixels.
     """
     if not data:
         raise ImageProgramError("the image is empty")
@@ -200,15 +241,10 @@ def decode_image(data: bytes) -> Image.Image:
 def _dominant_colour(picture: Image.Image) -> int:
     """The picture's most common colour, as the display's RGB565.
 
-    Counted on a sample (``CANVAS_SAMPLE``) with ``CANVAS_BUCKET_BITS`` per
-    channel, so the answer is the colour of the largest area at the scale the
-    program is drawn at instead of the one pixel value that happens to repeat,
-    and the cost does not grow with the picture. The bucket's mean is the colour:
-    it sits in the middle of the values that filled it, which is what the
-    tolerance around the canvas covers.
-
-    Ties go to the highest bucket, so the answer never depends on the order the
-    picture's colours happened to be counted in.
+    Counted on a sample with ``CANVAS_BUCKET_BITS`` per channel, so the answer is
+    the largest area at the scale the program is drawn at, not the one pixel value
+    that happens to repeat. The bucket's mean is used, and ties go to the highest
+    bucket so the answer never depends on counting order.
 
     Returns:
         The colour as RGB565, the value a ``fill`` instruction carries.
@@ -244,18 +280,16 @@ def cover_image(
 ) -> Image.Image:
     """Crop ``image`` to ``rect``, centred, so it fills the rectangle edge to edge.
 
-    The camera path, split out of ``fit_image`` because a stream crops a frame
-    every tick and needs neither the letterbox canvas nor the picture's dominant
-    colour (its clear is the most common cell of its own grid, ``image_stream``).
+    Split out of ``fit_image`` because a stream crops every tick and needs neither
+    the letterbox canvas nor the dominant colour; its clear is the most common cell
+    of its own grid.
 
     Args:
         image: The decoded picture, any mode Pillow can convert to RGB.
         rect: Where the picture goes, in display pixels.
-        resample: How the picture is scaled down. ``LANCZOS`` for a still image
-            drawn once; ``BOX`` where the result is reduced to a grid of cells
-            anyway - it averages the pixels it replaces instead of fitting a
-            windowed kernel to them, which is both the right filtering for that
-            and several times cheaper (a stream does this per frame).
+        resample: How the picture is scaled. ``LANCZOS`` for a still drawn once;
+            ``BOX`` when the result is reduced to a grid of cells anyway, where it
+            averages the replaced pixels and is several times cheaper.
 
     Returns:
         The ``rect.w`` x ``rect.h`` picture.
@@ -273,22 +307,16 @@ def cover_image(
 def fit_image(image: Image.Image, rect: Rect, *, cover: bool = False) -> tuple[Image.Image, int]:
     """Composite ``image`` into ``rect``, letterboxed or cropped to fill, on its own colour.
 
-    The margins take the picture's most common colour (``_dominant_colour``)
-    rather than a fixed one: they are then the colour the picture already is, so
-    the clearing fill paints them and they cost no run of their own. Opaque, too
-    - a PNG with alpha must not punch through the page's widgets.
-
-    Public because a camera stream composites one frame per tick and must not
-    re-encode it just to reach this through the bytes path: same letterbox or
-    crop, same canvas colour, so a stream frame looks exactly like a still of the
-    same picture.
+    The margins take the picture's most common colour, so the clearing fill paints
+    them and they cost no run. The result is opaque: a PNG with alpha must not
+    punch through the page's widgets. Public for the camera stream, whose frames
+    must look exactly like a still of the same picture.
 
     Args:
         image: The decoded picture, any mode Pillow can convert to RGB.
         rect: Where the picture goes, in display pixels.
         cover: Crop the picture to the rectangle instead of letterboxing it. A
-            camera page is the case for it: the panel's picture area is far
-            taller than a camera's frame, and margins there would spend the
+            camera page is the case for it: margins in a tall area would spend the
             display's few pixels on empty bands instead of on the picture.
 
     Returns:
@@ -312,14 +340,16 @@ def fit_image(image: Image.Image, rect: Rect, *, cover: bool = False) -> tuple[I
 def _cells(canvas: Image.Image, cols: int, rows: int) -> list[list[tuple[int, int, int]]]:
     """Average the canvas down to one colour per grid cell.
 
-    ``BOX`` averages each cell, so 1-px noise cannot cost a run of its own, and
-    the averages are kept as they are: the display shows 65 536 colours, so a
-    gradient stays a gradient instead of banding into a poster. The run budget is
-    spent on cell size alone (``_compile``).
+    ``BOX`` averages each cell, so 1-px noise cannot cost a run of its own, and the
+    averaged colour is kept: the display shows 65 536 colours, so a gradient stays
+    a gradient instead of banding into a poster.
     """
-    small = canvas.resize((cols, rows), Image.Resampling.BOX)
+    pixels = canvas.resize((cols, rows), Image.Resampling.BOX).tobytes()
     return [
-        [cast("tuple[int, int, int]", small.getpixel((col, row))) for col in range(cols)]
+        [
+            (pixels[at], pixels[at + 1], pixels[at + 2])
+            for at in range(row * cols * 3, (row + 1) * cols * 3, 3)
+        ]
         for row in range(rows)
     ]
 
@@ -330,72 +360,65 @@ def _spans(
     cell: int,
     tolerance: int,
     canvas: tuple[int, int, int],
+    painted: list[list[tuple[int, int, int]]] | None = None,
 ) -> list[_Span]:
-    """Merge the cell grid into rectangles, top to bottom.
+    """The grid as display-pixel rectangles, drops included (``cover_rectangles``).
 
-    Three merges, in the order that buys the most runs: equal cells within a row,
-    a row span the next row repeats (vertical, so a flat block is one run and not
-    one per row), and neighbours within ``tolerance``.
+    The covering itself is the shared helper, so a still picture and a camera
+    frame never disagree about how cells become runs; this adds what only the
+    still side has - the rectangle's place on the display, and the two drops.
 
-    The spans that ``canvas`` already covers are dropped at the end - the
-    clearing fill in front of the program paints them (``_compile``), and
-    dropping them is the whole point of choosing the canvas. Whole spans, never
-    cells: a flat area is one span wherever it is, and breaking a span up to drop
-    a piece of it would cost the merges that made it cheap.
+    Without ``painted`` the spans the canvas colour already covers are dropped: the
+    clearing fill in front of the program paints them. With ``painted`` - the cell
+    grid an earlier pass of the same draw left on the display - only cells beyond
+    the tolerance from that state are merged at all, so a pass never repaints a cell
+    that is already right. Nothing is cleared in front of such a pass, so a cell it
+    leaves alone stays as it is.
     """
-    spans: list[_Span] = []
-    previous: dict[tuple[int, int], _Span] = {}
-    for row, row_cells in enumerate(cells):
-        y = rect.y + row * cell
-        if y >= rect.bottom:
-            break
-        height = min(cell, rect.bottom - y)
-        current: list[_Span] = []
-        for col, rgb in enumerate(row_cells):
-            x = rect.x + col * cell
-            if x >= rect.right:
-                break
-            width = min(cell, rect.right - x)
-            if current and _close(current[-1].rgb, rgb, tolerance):
-                current[-1].w += width
-                continue
-            current.append(_Span(x, y, width, height, rgb))
-        # A span grows down into the row above it when that row has one with the
-        # same width and a colour within tolerance: a flat block is then one run.
-        merged: dict[tuple[int, int], _Span] = {}
-        for span in current:
-            above = previous.get((span.x, span.w))
-            if above is not None and _close(above.rgb, span.rgb, tolerance):
-                above.h += span.h
-                merged[(above.x, above.w)] = above
-                continue
-            merged[(span.x, span.w)] = span
-            spans.append(span)
-        # Grown spans are already in ``spans``; only new ones are appended.
-        previous = merged
-    spans.sort(key=lambda span: (span.y, span.x))
-    return [span for span in spans if not _close(span.rgb, canvas, tolerance)]
+    rows = len(cells)
+    cols = len(cells[0]) if rows else 0
+    wanted: Callable[[int, int], bool] | None = None
+    if painted is not None:
+        shown = painted
+
+        def wanted(row: int, col: int) -> bool:
+            """Whether that cell is off from what the panel shows."""
+            return not close_colours(cells[row][col], shown[row][col], tolerance)
+
+    spans = [
+        _Span(
+            rect.x + cover.left * cell,
+            rect.y + cover.top * cell,
+            min(cover.width * cell, rect.right - (rect.x + cover.left * cell)),
+            min(cover.height * cell, rect.bottom - (rect.y + cover.top * cell)),
+            cells[cover.top][cover.left],
+        )
+        for cover in cover_rectangles(
+            rows,
+            cols,
+            same=lambda row, col, origin_row, origin_col: close_colours(
+                cells[row][col], cells[origin_row][origin_col], tolerance
+            ),
+            wanted=None if painted is None else wanted,
+        )
+    ]
+    if painted is not None:
+        return spans
+    return [span for span in spans if not close_colours(span.rgb, canvas, tolerance)]
 
 
 def fill_run(x: int, y: int, w: int, h: int, colour: int) -> str:
     """One Nextion ``fill`` instruction: a rectangle of one RGB565 colour.
 
-    The wire format lives here and nowhere else, so a still image
-    (``clear_run``, ``_program``) and a stream frame (``image_stream``) cannot
-    disagree about it. ``fill`` takes ``x,y,w,h`` - width and height, not a
-    second corner (``fill 20,20,150,50,1024`` paints 150x50 from (20,20), per the
-    instruction set). ``draw`` and ``line`` use corners; ``fill`` does not.
+    ``fill`` takes ``x,y,w,h`` - width and height, not a second corner. The wire
+    format lives here so a still image (``clear_run``, ``_program``) and a stream
+    frame (``image_stream``) cannot disagree about it.
     """
     return f"fill {x},{y},{w},{h},{colour}"
 
 
 def clear_run(rect: Rect, colour: int) -> str:
-    """One ``fill`` covering the whole rectangle.
-
-    The cheapest run there is, and the one an image program starts with: it
-    paints the canvas colour over everything the blocks after it do not cover.
-    ``clear_image`` sends it alone, in the page's background colour.
-    """
+    """One ``fill`` covering the whole rectangle, in ``colour``."""
     return fill_run(rect.x, rect.y, rect.w, rect.h, colour)
 
 
@@ -405,14 +428,23 @@ def _program(spans: Iterable[_Span]) -> list[str]:
 
 
 #: How far below the bisection's answer ``_compile`` looks for a finer grid that
-#: still fits. The run count is *not* monotone in the cell size - tolerance
-#: merging and the canvas drop make a coarser grid sometimes cost more runs (a
-#: measured photo: 162 runs at cell 6, 231 at cell 7, 242 at cell 8, 194 at cell
-#: 10) - so a bisection over "does it fit" can stop at a grid that is both coarser
-#: and dearer than one below it. Eight steps covers every dip measured on real
-#: pictures; each probe is one grid reduction, the same work the bisection
-#: already does per step.
+#: still fits. The run count is not monotone in the cell size - tolerance merging
+#: and the canvas drop make a coarser grid sometimes cost more runs - so each probe
+#: is a grid reduction, and the finest fitting grid wins.
 _FINEST_PROBE_STEPS: Final = 8
+
+
+@dataclass(frozen=True, slots=True)
+class _Pass:
+    """One pass of a draw: its runs, its cell, and the blocks it paints.
+
+    ``spans`` is the pass as rectangles, which is what the next pass is planned
+    against (``_painted``); a program's runs are the display's format.
+    """
+
+    runs: list[str]
+    cell: int
+    spans: list[_Span]
 
 
 def _compile(
@@ -424,55 +456,51 @@ def _compile(
     min_cell: int = 1,
     max_cell: int | None = None,
     tolerance: int = COLOUR_TOLERANCE,
-) -> tuple[list[str], int] | None:
-    """Find the finest grid whose program fits ``budget`` runs and the firmware.
+    painted: Image.Image | None = None,
+) -> _Pass | None:
+    """Find the finest grid whose program fits ``budget``.
 
-    Cell size is searched by bisection - at worst one cell covers the whole
-    rectangle, so a fitting size exists inside any bounds that leave room for one
-    - and the search floor is one display pixel: the grid is never finer than the
-    rectangle, so the best possible result is the image at the screen's own
-    resolution. Every cell keeps the colour the display can show, which is where
-    the remaining detail is. The result is verified, never truncated: a grid over
-    the budget is made coarser instead.
+    The cell size is found by bisection between ``min_cell`` and the rectangle's
+    larger side (or ``max_cell``), then probed downwards because the run count is
+    not monotone. The floor is one pixel per cell, so the result never gets finer
+    than the display's own resolution, and a result is always verified against the
+    budget, never truncated.
 
-    The program is the clearing fill in ``colour`` followed by the blocks of the
-    grid that colour does not already cover, and the clear counts as one of the
-    budget's runs. Dropping the covered cells is what makes the grid affordable:
-    at the same budget it is finer than a grid that paints every cell.
+    Without ``painted`` the program clears to ``colour`` and then paints the spans
+    that colour does not cover; the clear counts as one run. With ``painted`` -
+    the state an earlier pass left - it paints only what that state has wrong, so
+    a draw carried in passes never wipes its own picture back to the canvas.
 
-    ``min_cell`` and ``max_cell`` bound the grid from both sides, and both are for
-    the passes around a picture rather than for the picture itself: a progressive
-    layer is drawn at its own step or coarser (``min_cell``), so its blocks really
-    are blocks, and a pass may not be coarser than the one it paints over
-    (``max_cell``), so a layer never replaces a sharper picture with a blunter one.
-    Only a pass that cannot fit inside those bounds returns ``None`` - a caller
-    with a share of the budget left can then drop it instead of painting a worse
-    approximation.
+    ``min_cell`` and ``max_cell`` bound the passes around a picture: a layer is at
+    its own step or coarser, and never coarser than the pass after it. A pass that
+    cannot fit those bounds returns ``None``.
 
-    Because the run count is not monotone in the cell size, the bisection's
-    answer is then probed downwards (``_FINEST_PROBE_STEPS``) and the finest grid
-    that fits wins - which is what "the finest grid" in this docstring means.
+    Because the run count is not monotone, the bisection's answer is probed down
+    (``_FINEST_PROBE_STEPS``) and the finest grid that fits wins.
 
     Returns:
-        The ``fill`` instructions and the cell size in display pixels, or
-        ``None`` when no grid between the two bounds fits ``budget``.
+        The pass - its ``fill`` instructions, its cell size in display pixels and
+        the blocks it paints - or ``None`` when no grid fits ``budget``.
     """
     finest = max(1, min_cell)
     worst = max(rect.w, rect.h)
     if max_cell is not None:
         worst = max(finest, min(worst, max_cell))
     base = rgb565_to_rgb(colour)
-    cache: dict[int, tuple[list[str], int] | None] = {}
+    cache: dict[int, _Pass | None] = {}
 
-    def attempt(cell: int) -> tuple[list[str], int] | None:
+    def attempt(cell: int) -> _Pass | None:
         if cell not in cache:
             cols = math.ceil(rect.w / cell)
             rows = math.ceil(rect.h / cell)
             cache[cell] = None
-            spans = _spans(_cells(canvas, cols, rows), rect, cell, tolerance, base)
-            program = [clear_run(rect, colour), *_program(spans)]
-            if len(program) <= budget:
-                cache[cell] = (program, cell)
+            shown = _cells(painted, cols, rows) if painted is not None else None
+            spans = _spans(_cells(canvas, cols, rows), rect, cell, tolerance, base, shown)
+            runs = _program(spans)
+            if painted is None:
+                runs = [clear_run(rect, colour), *runs]
+            if len(runs) <= budget:
+                cache[cell] = _Pass(runs, cell, spans)
         return cache[cell]
 
     low, high = finest, worst
@@ -500,30 +528,23 @@ def image_plan(
     progressive: bool = False,
     tolerance: int = COLOUR_TOLERANCE,
 ) -> tuple[list[list[str]], int]:
-    """The draw programs for ``data`` and the cell size the finest one is drawn at.
+    """The programs for ``data`` and the cell size the finest one is drawn at.
 
     Args:
         data: The encoded image (any format Pillow decodes).
         rect: Where to paint, in display pixels.
         budget: Total run budget for the draw; latency is at most
-            ``budget * COMMAND_SPACING_MS``. With ``progressive`` the coarse
-            layers come out of it, so the passes together stay inside it. The grid
-            never gets finer than one pixel per cell, so at the top of the range a
-            small rectangle is drawn at the display's own resolution.
-        progressive: Paint the picture in coarse layers first, so it appears in
-            ~0.1 s instead of leaving the rectangle empty for the whole draw and
-            then sharpens (``PROGRESSIVE_PASSES``). A layer is not a prefix of the
-            picture: it is coarser, and the pass after it paints over it.
+            ``budget * COMMAND_SPACING_MS``. With ``progressive`` the layers come
+            out of it, so the passes stay inside it.
+        progressive: Paint coarse layers first, so the area shows something at
+            once instead of staying empty until the picture arrives.
         tolerance: Per-channel delta that still merges into one run.
 
     Returns:
         The programs, the first one coarse, and the cell size of the finest pass.
-        Each program is a list of ``fill`` instructions that covers the whole
-        rectangle on its own - one clearing fill in the picture's canvas colour,
-        then the blocks that colour does not cover - so a pass never leaves a
-        hole for the one after it to fill. The last program is always the one
-        ``progressive=False`` returns: the layers in front of it are what the plan
-        left over, and a picture that leaves nothing over is drawn once.
+        The first program clears the rectangle; every later one paints only the
+        blocks the pass before got wrong, so the draw is never blanked back to the
+        background. The last program is the picture.
 
     Raises:
         ImageProgramError: When the image cannot be decoded, the rect has no
@@ -536,7 +557,8 @@ def image_plan(
     canvas, colour = fit_image(decode_image(data), rect)
     if progressive:
         return _progressive_plan(canvas, rect, colour, budget=budget, tolerance=tolerance)
-    return _one_pass(canvas, rect, colour, budget=budget, tolerance=tolerance)
+    picture = _one_pass(canvas, rect, colour, budget=budget, tolerance=tolerance)
+    return [picture.runs], picture.cell
 
 
 def _one_pass(
@@ -546,12 +568,38 @@ def _one_pass(
     *,
     budget: int,
     tolerance: int,
-) -> tuple[list[list[str]], int]:
+) -> _Pass:
     """The picture as the single program the whole budget buys."""
     compiled = _compile(canvas, rect, colour, budget=budget, tolerance=tolerance)
     if compiled is None:  # pragma: no cover - a single cell fits every budget
         raise ImageProgramError(f"no grid fits {budget} runs")
-    return [compiled[0]], compiled[1]
+    return compiled
+
+
+def _painted(
+    colour: int,
+    rect: Rect,
+    previous: Image.Image | None,
+    spans: Iterable[_Span],
+) -> Image.Image:
+    """What the rectangle shows after a pass: the state before it, with ``spans`` down.
+
+    ``previous`` is ``None`` for the pass that clears, so the state starts at the
+    canvas colour. Everything a pass drops is still covered by the pass before it,
+    which is what lets the next pass be planned against this state.
+    """
+    painted = (
+        Image.new("RGB", (rect.w, rect.h), rgb565_to_rgb(colour))
+        if previous is None
+        else previous.copy()
+    )
+    draw = ImageDraw.Draw(painted)
+    for span in spans:
+        left = span.x - rect.x
+        top = span.y - rect.y
+        # ``fill`` takes a rectangle of width and height, not a second corner.
+        draw.rectangle((left, top, left + span.w - 1, top + span.h - 1), fill=span.rgb)
+    return painted
 
 
 def _progressive_plan(
@@ -564,20 +612,42 @@ def _progressive_plan(
 ) -> tuple[list[list[str]], int]:
     """The picture, with coarse layers in front of it that cost it no detail.
 
-    The picture is planned first and keeps its grid, and the layers may only spend
-    the runs that plan left over (``_layers``): a ``quality`` with no spare run is
-    drawn in one pass. A preview is worth seeing, never worth a coarser picture.
+    The picture is planned first and keeps its cell; the layers may only spend the
+    runs that plan left over. Only the first pass clears: every pass after it
+    corrects what the one before got wrong, so the rectangle never blinks back to
+    a flat colour between passes. The passes stay inside one budget together.
     """
-    picture, cell = _one_pass(canvas, rect, colour, budget=budget, tolerance=tolerance)
+    picture = _one_pass(canvas, rect, colour, budget=budget, tolerance=tolerance)
     layers = _layers(
         canvas,
         rect,
         colour,
-        budget=budget - len(picture[0]),
-        picture_cell=cell,
+        budget=budget - len(picture.runs),
+        picture=picture,
         tolerance=tolerance,
     )
-    return _without_repeats([*(runs for runs, _cell in layers), picture[0]]), cell
+    finest = picture
+    while layers:
+        spent = sum(len(layer.runs) for layer, _state in layers)
+        over = _compile(
+            canvas,
+            rect,
+            colour,
+            budget=budget,
+            min_cell=picture.cell,
+            # The picture keeps the grid its own plan bought, over the layers too.
+            max_cell=picture.cell,
+            tolerance=tolerance,
+            painted=layers[-1][1],
+        )
+        if over is not None and spent + len(over.runs) <= budget:
+            finest = over
+            break
+        # The picture over this layer was dearer than the picture alone (the layer
+        # guessed wrong in more places than it saved): give the layer back.
+        layers.pop()
+    programs = [*(layer.runs for layer, _state in layers), finest.runs]
+    return _without_repeats(programs), picture.cell
 
 
 def _layers(
@@ -586,23 +656,21 @@ def _layers(
     colour: int,
     *,
     budget: int,
-    picture_cell: int,
+    picture: _Pass,
     tolerance: int,
-) -> list[tuple[list[str], int]]:
-    """The coarse passes to paint before the picture, coarsest first.
+) -> list[tuple[_Pass, Image.Image]]:
+    """The coarse passes in front of the picture, coarsest first, and the state each leaves.
 
-    Each is drawn at its own step or coarser (``_compile(min_cell=...)``), so the
-    picture arrives in 32-pixel blocks, then in 8, and then as itself instead of
-    jumping from a colour wash to the finished draw - and each is strictly coarser
-    than the pass after it, so the picture never sharpens only to blur again.
-    ``budget`` is what the picture's own plan left over: a layer that does not fit
-    in it is not drawn at all.
+    Each layer is at its own step or coarser, and strictly coarser than the pass
+    after it. ``budget`` is what the picture's plan left over; a layer that does
+    not fit is not drawn.
     """
     remaining = budget
-    layers: list[tuple[list[str], int]] = []
+    layers: list[tuple[_Pass, Image.Image]] = []
+    painted: Image.Image | None = None
     for step, runs in PROGRESSIVE_PASSES:
-        ceiling = layers[-1][1] - 1 if layers else None
-        floor = max(step, picture_cell + 1)
+        ceiling = layers[-1][0].cell - 1 if layers else None
+        floor = max(step, picture.cell + 1)
         if remaining <= 0 or (ceiling is not None and floor > ceiling):
             break
         layer = _compile(
@@ -613,25 +681,27 @@ def _layers(
             min_cell=floor,
             max_cell=ceiling,
             tolerance=tolerance,
+            painted=painted,
         )
         if layer is None:
             break
-        layers.append(layer)
-        remaining -= len(layer[0])
+        painted = _painted(colour, rect, painted, layer.spans)
+        layers.append((layer, painted))
+        remaining -= len(layer.runs)
     return layers
 
 
 def _without_repeats(programs: list[list[str]]) -> list[list[str]]:
-    """Drop a pass that paints exactly what the pass after it paints.
+    """Drop a pass that paints nothing, or exactly what the pass after it paints.
 
-    Flat art reaches its finest grid at every cell size, so each layer's program is
-    the same clearing fill as the picture's: sending them would paint one picture
-    three times.
+    A layer over a rectangle it already matches has nothing to correct, and flat
+    art reaches its finest grid at every cell size: sending such a pass would
+    paint one picture several times, or tell the panel to draw nothing.
     """
     kept: list[list[str]] = []
     for index, program in enumerate(programs):
         following = programs[index + 1] if index + 1 < len(programs) else None
-        if program != following:
+        if program and program != following:
             kept.append(program)
     return kept
 

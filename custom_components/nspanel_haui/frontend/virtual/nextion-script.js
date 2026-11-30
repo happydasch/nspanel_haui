@@ -8,11 +8,13 @@
  *   `sysN` globals, page-qualified `page.obj.attr` and indexed `b[expr].attr`
  * - `if(...)` / `else` and `for(init;cond;step)` blocks with braces on their own
  *   lines
- * - the commands `vis`, `click`, `tsw`, `ref`, `xpic`, `cirs`, `fill`, `cls`,
+ * - the commands `vis`, `click`, `tsw`, `ref`, `xpic`, `cirs`, `fill`,
  *   `covx`, `page`, `sendme`, `doevents`
  *
  * Arithmetic is integer and strictly left to right, as on the Nextion.
- * Anything else is reported through `host.warn()`, never silently skipped.
+ * Anything else is reported through `host.warn()`, never silently skipped - a
+ * command the panel has but this table does not (`cls`, `prints`) is one the
+ * display model cannot apply, so it must be reported, not accepted here.
  *
  * The interpreter knows nothing about pages or rendering; it talks to a host
  * (see nextion-display.js) through `getAttr`, `setAttr`, `command` and `warn`.
@@ -21,10 +23,15 @@
 const ASSIGN_RE = /^([A-Za-z_][\w]*(?:\[[^\]]+\])?(?:\.[A-Za-z_]\w*)*)\s*([+\-*/%]?=)(?!=)(.*)$/;
 const COMMAND_RE = /^([a-z_]\w*)(?:\s+(.*))?$/;
 
-/** Commands handled by the host; their arguments are evaluated first. */
+/** Commands handled by the host; their arguments are evaluated first.
+ *
+ * `covx` never reaches the host: it writes into its destination variable itself
+ * (`runStatement`). Every other name here has a branch in
+ * `NextionDisplay.command`; one without it would warn at runtime instead.
+ */
 const COMMANDS = new Set([
-  'vis', 'click', 'tsw', 'ref', 'xpic', 'cirs', 'fill', 'cls', 'covx', 'page',
-  'sendme', 'doevents', 'printh', 'prints',
+  'vis', 'click', 'tsw', 'ref', 'xpic', 'cirs', 'fill', 'covx', 'page',
+  'sendme', 'doevents',
 ]);
 
 // ---------------------------------------------------------------------------

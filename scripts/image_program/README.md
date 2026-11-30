@@ -23,22 +23,22 @@ picture.
 ```bash
 source .venv/bin/activate
 python -m scripts.image_program.gen_image_preview nextion/images/logo_ha.png \
-  --x 20 --y 60 --w 160 --h 160 --progressive
+  --x 20 --y 60 --w 160 --h 160 --progressive --budget 600
 ```
 
 ```
-layer 1    8 runs     115 chars  ~16 ms planned, 1 slice(s)
-layer 2   40 runs     577 chars  ~80 ms planned, 1 slice(s)
-full     252 runs    3642 chars  ~504 ms planned, 1 slice(s)  drawn in 3 px blocks
-rasterised in 29 ms here, rect at (20, 60) 160x160
+layer 1   24 runs     342 chars  ~48 ms planned, 1 slice(s)
+layer 2   62 runs     891 chars  ~124 ms planned, 1 slice(s)
+full     469 runs    6751 chars  ~938 ms planned, 1 slice(s)  drawn in 2 px blocks
+rasterised in 25 ms here, rect at (20, 60) 160x160, 600 runs at tolerance 8
 wrote .dev/image-preview.png — tiles: ideal fit | layer 1 | layer 2 | full
 ```
 
-A progressive draw is three passes: two coarse layers (32-pixel blocks, then 8)
-and the picture over them, so the sheet gets a tile per pass. The layers may only
-use the runs the picture's own plan leaves over, so they never cost it detail —
-`full` above is 252 runs at cell 3, where sharing its budget with a preview drew
-it at cell 4.
+A progressive draw is up to four passes (`PROGRESSIVE_PASSES`): a 16-pixel
+layer, an 8-pixel one, a 4-pixel one, and the picture over them, so the sheet gets
+a tile per pass. The layers may only use the runs the picture's own plan leaves
+over, so they never cost it detail — `full` above is 469 runs at cell 2 — and a
+layer that those runs do not pay for is not drawn.
 
 | Option | Default | Meaning |
 |--------|---------|---------|

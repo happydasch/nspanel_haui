@@ -306,9 +306,9 @@ class MediaPage(HAUIPage):
             return
         self._cover_shown = True
         self._cover_draw = token
-        self.draw_runs(runs, rect=self.icon_rect, on_done=partial(self._cover_drawn, token))
+        self.draw_runs(runs, rect=self.icon_rect, on_done=partial(self._cover_drawn, token, runs))
 
-    def _cover_drawn(self, token: object, ok: bool) -> None:
+    def _cover_drawn(self, token: object, runs: list[str], ok: bool) -> None:
         if token is not self._cover_draw:
             return
         self._cover_draw = None
@@ -318,8 +318,12 @@ class MediaPage(HAUIPage):
             # A new page can cancel a draw before its acknowledgement: do not send
             # a widget command to a display that may already have switched pages.
             self._cover_shown = False
-        elif not self._cover_shown:
-            self.send_cmd(f"ref {self.COMPONENTS.t_icon.name}")
+        else:
+            # the pass is on the display whole: a card of this picture replays it
+            # instead of fetching it again
+            self.app.remember_cover(self._cover_url, self.icon_rect, runs)
+            if not self._cover_shown:
+                self.send_cmd(f"ref {self.COMPONENTS.t_icon.name}")
 
     def _paint_sleeve(self) -> None:
         """Give the sleeve the theme's card colour, whether or not a cover is drawn in it.
@@ -523,6 +527,18 @@ class MediaPage(HAUIPage):
                     media_interpret = media_channel
                 else:
                     media_interpret = self.translate("Unknown Interpret")
+        else:
+            # a player that publishes no track still says what it is, so the rail
+            # never sits blank between tracks
+            if not media_title:
+                media_title = self.translate("Nothing playing")
+            if not media_interpret:
+                media_interpret = (
+                    item.get_item_attr("source", "")
+                    or media_channel
+                    or item.get_item_attr("friendly_name", "")
+                    or ""
+                )
         # the player's cover art takes the icon's place; the icon only goes back
         # where no picture is on the display, which ``_paint_icon`` decides
         self._apply_cover(str(item.get_item_attr("entity_picture", "") or ""))

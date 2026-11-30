@@ -568,7 +568,8 @@ class HAUINavigationController(HAUIBase):
         self._cancel_timer("_buffer_overflow_timer")
         self._cancel_timer("_close_timeout")
 
-    # inactivity: one level-triggered check for auto-navigate-home and the idle page
+    # inactivity: one level-triggered check for auto-navigate-home, the idle
+    # page and a page that holds the display lit
 
     def prepare_resume(self) -> None:
         """Start the inactivity clock again after a (re)connect.
@@ -598,9 +599,25 @@ class HAUINavigationController(HAUIBase):
             return
         if self.panel is None or self.page is None:
             return
+        self._hold_display()
         age = time.monotonic() - self._activity_ts
         self._check_nav_home(age)
         self._maybe_open_idle(age)
+
+    def _hold_display(self) -> None:
+        """Keep the display lit while the current page suspends auto dimming.
+
+        Dimming and display-off belong to the firmware and follow its
+        interaction clock, so rewinding that clock every second is the only
+        lever the hub has - and all it needs: an enlarged QR code or camera
+        picture stays readable for as long as it is on. A dark display is left
+        dark, and never woken by the hold.
+        """
+        if self.page is None or not self.page.suspends_auto_dimming():
+            return
+        if not self.app.device.display_visible:
+            return
+        self.app.device.reset_interaction_timer()
 
     def _maybe_open_idle(self, age: float) -> None:
         """Open the idle page when every condition holds, else do nothing."""
@@ -1124,13 +1141,20 @@ class HAUINavigationController(HAUIBase):
         ok = bool(payload.get("ok", False))
         runs = int(payload.get("runs", 0) or 0)
         elapsed = int(payload.get("elapsed_ms", 0) or 0)
+        seq = payload.get("seq")
         rate = f", {runs * 1000 // elapsed} runs/s" if elapsed > 0 and runs else ""
         self.log(f"Draw program finished: {runs} runs, ok={ok}, {elapsed} ms{rate}")
         # An image is drawn in slices, and this is the fence that ends one: the
-        # ESPHome controller sends the next slice, or drops the rest.
+        # ESPHome controller sends the next slice, or drops the rest. A panel that
+        # takes one program ahead numbers them, and the number is how the report
+        # finds the program it belongs to.
         esp_ctrl = self.app.controller.get("esphome")
         if esp_ctrl is not None:
-            esp_ctrl.on_draw_report(ok, runs=runs if "runs" in payload else None)
+            esp_ctrl.on_draw_report(
+                ok,
+                runs=runs if "runs" in payload else None,
+                seq=int(seq) if seq is not None else None,
+            )
 
     def _handle_buffer_overflow_event(self, _event: HAUIEvent) -> None:
         """esphome.buffer_overflow — Nextion RX buffer overflowed, commands lost.

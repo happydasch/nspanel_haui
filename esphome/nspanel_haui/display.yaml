@@ -8,15 +8,20 @@ display:
     wake_up_page: 0
     # Bound the queue: 800 entries absorb a full config+render burst plus
     # concurrent updates without drops, and an RX overflow cannot pile up
-    # orphaned entries and fragment the heap.
+    # orphaned entries and fragment the heap. The queue depth costs the firmware
+    # nothing per pass - process_pending_in_queue_() starts at the commands that
+    # are still waiting, which a draw keeps at ``draw_window``.
     max_queue_size: 800
     # How many queued commands one component phase may transmit. With the pacer
     # in force this never binds (it allows one per phase); it is what bounds a
     # phase while a draw runs unpaced (``draw_spacing`` in image.yaml), where
     # it matches ``draw_window`` so a phase writes at most that many fills -
-    # about 300 bytes, inside the display's 1 KB receive buffer. It also bounds
-    # how many replies the firmware parses from the display per loop.
-    max_commands_per_loop: 12
+    # about 600 bytes for the fills a picture is made of, inside the display's
+    # 1 KB receive buffer and inside the UART's transmit ring (``tx_buffer_size``
+    # in hardware.yaml), which the component waits for instead of blocking on.
+    # It also bounds how many replies the firmware parses from the display per
+    # loop.
+    max_commands_per_loop: 24
     # One command per component phase keeps bursts from overrunning the
     # display's 1 KB RX buffer; ``loop_interval`` in base.yaml is the pace this
     # turns into (2 ms per command), so the two belong together. A draw sets

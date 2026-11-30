@@ -10,30 +10,32 @@ import {
 } from './device-diagnostics.js';
 import { infoTile, toggleHoverCard, closeHoverCard } from './info-tile.js';
 import { rssiBarCount, rssiStrengthClass, fmtRssi } from '../device-info.js';
-import { deviceConnectionState } from '../device-status.js';
+import { deviceConnectionState, hasUpdateAvailable } from '../device-status.js';
 
 /**
- * The Device side stack of the Preview view: the connection and device facts,
- * Diagnostics, and below them the buttons that open a sidebar of their own
- * (Themes, Logs, Updates and Backups). Device facts and diagnostics come from
+ * The Device side stack of the Preview view: one dock of four tools (Themes, Logs, Updates and
+ * Backups) that each open a sidebar of their own, then the connection and device facts and
+ * Diagnostics. Device facts and diagnostics come from
  * the real status payload: facts the device did not report stay "Unknown", and
  * while it is offline they are marked stale.
  *
  * @param {{ name: string, status: any, hass?: any,
  *   onLogs?: () => void, onBackups?: () => void, onUpdates: () => void, onEditTheme?: () => void,
  *   onCopyReport?: () => void, detailsExpanded?: boolean, onToggleDetails?: () => void,
- *   updatesDetail?: string, themeDetail?: string,
+ *   updatesDetail?: string, themeDetail?: string, themeColor?: string,
  *   diagnosticsExpanded?: boolean, onToggleDiagnostics?: () => void,
  *   showEntities?: boolean, onShowEntities?: (show: boolean) => void,
  *   previewTools?: import('./device-diagnostics.js').PreviewTools|null,
  *   onOpenPage?: (() => void)|null, statusError?: string|null }} data
  *   `onOpenPage` shows the device's current page in the simulated preview; the
  *   Current page tile runs it on a click. `statusError` says why the last
- *   status poll failed: the facts shown are then the last ones read.
+ *   status poll failed: the facts shown are then the last ones read. The dock
+ *   paints `themeColor` as the Themes cell's swatch and marks Updates while the
+ *   status reports one.
  */
 export function deviceDetails({
   name, status, hass, onLogs, onBackups, onUpdates, onEditTheme,
-  updatesDetail = '', themeDetail = '',
+  updatesDetail = '', themeDetail = '', themeColor = '',
   onCopyReport,
   detailsExpanded = true, onToggleDetails, diagnosticsExpanded = false, onToggleDiagnostics,
   showEntities = false, onShowEntities, previewTools = null, onOpenPage = null, statusError = null,
@@ -64,7 +66,12 @@ export function deviceDetails({
       facts: [[t('SSID'), info.ssid || unknown], [t('Wi-Fi signal'), fmtRssi(info.rssi)]],
     }),
   ];
-  return html`${surface({
+  // The dock heads the stack, before the cards that describe the device: the four tools are what a
+  // tap reaches first, and folding either card never moves them.
+  return html`${sideActions({
+    onLogs, onBackups, onUpdates, onEditTheme, updatesDetail, themeDetail, themeColor,
+    updateAvailable: hasUpdateAvailable(status?.update),
+  })}${surface({
     title: t('Connection'),
     subtitle: name,
     className: 'haui-device-details',
@@ -86,37 +93,54 @@ export function deviceDetails({
         status, hass, expanded: true, onLogs, onCopyReport, showEntities, onShowEntities, previewTools,
       })
       : undefined,
-  }) : nothing}${sideActions({
-    onLogs, onBackups, onUpdates, onEditTheme, updatesDetail, themeDetail,
-  })}`;
+  }) : nothing}`;
 }
 
 /**
- * The buttons below the side stack's cards, as content without a card of their own. **Themes** and
- * **Updates** also name what they open on their trailing edge — the selected theme's name, what the
- * update settings hold; **Backups** opens the device's YAML export and import, **Themes** the theme
- * library with the device's theme selected, **Logs** the hub's log lines with this device selected.
- * The width decides how many of them share a line (`styles/device-panel-styles.js`), and a phone has
- * no room for the trailing value: it stays in each button's name for a screen reader.
+ * The four tools as one dock at the head of the side stack, above the Connection and Diagnostics
+ * cards: an icon over its label, one cell per tool, on a ground of the card's own. **Themes** and
+ * **Updates** carry a mark instead of the value they used to show on their trailing edge — the
+ * current theme's background colour, a warn dot when an update is waiting. **Backups** opens the
+ * device's YAML export and import, **Themes** the theme library with the device's theme selected,
+ * **Logs** the hub's log lines with this device selected. What each one opens stays in its name for
+ * a screen reader (`detail`) and in the hover title, so nothing is lost while the cells are too
+ * narrow to show it; only the icon remains below 400px of column
+ * (`styles/device-panel-styles.js`).
  *
  * @param {{ onLogs?: () => void, onBackups?: () => void, onUpdates: () => void,
- *   updatesDetail?: string, onEditTheme?: (() => void)|null, themeDetail?: string }} data
+ *   updatesDetail?: string, onEditTheme?: (() => void)|null, themeDetail?: string,
+ *   themeColor?: string, updateAvailable?: boolean }} data
  */
 function sideActions({
   onLogs, onBackups, onUpdates, onEditTheme, updatesDetail = '', themeDetail = '',
+  themeColor = '', updateAvailable = false,
 }) {
-  return html`<div class="haui-details-actions">${onEditTheme ? button({
+  // One computed custom property on the dock: the swatch the Themes cell paints, which CSS cannot
+  // read otherwise. An unknown theme leaves it unset, so the cell carries no mark at all.
+  const swatch = themeColor ? `--haui-theme-swatch: ${themeColor}` : nothing;
+  /** @param {{ label: unknown, iconName: string, detail?: unknown, className?: string,
+   *   onClick?: (() => void)|null }} tool */
+  const cell = ({ label, iconName, detail = '', className = '', onClick }) => button({
+    label, iconName, detail, onClick,
+    className: `haui-dock-action ${className}`.trim(),
+    title: String(detail ? `${label} – ${detail}` : label),
+  });
+  // An update waiting says so first, and the settings summary stays behind it: a cell has no room
+  // for the value, so its name is the only place either fact is readable.
+  const updatesText = updateAvailable
+    ? [t('Update available'), updatesDetail].filter(Boolean).join(' · ')
+    : updatesDetail;
+  return html`<div class="haui-details-actions" style=${swatch}>${onEditTheme ? cell({
     label: t('Themes'), iconName: 'color', detail: themeDetail,
-    onClick: onEditTheme,
-  }) : nothing}${onLogs ? button({
-    label: t('Logs'), iconName: 'log',
-    onClick: onLogs,
-  }) : nothing}${button({
-    label: t('Updates'), iconName: 'update', detail: updatesDetail,
-    onClick: onUpdates,
-  })}${onBackups ? button({
-    label: t('Backups'), iconName: 'backup-restore',
-    onClick: onBackups,
+    className: themeColor ? 'is-theme' : '', onClick: onEditTheme,
+  }) : nothing}${onLogs ? cell({
+    label: t('Logs'), iconName: 'log', onClick: onLogs,
+  }) : nothing}${cell({
+    label: t('Updates'), iconName: 'update',
+    detail: updatesText,
+    className: updateAvailable ? 'is-pending' : '', onClick: onUpdates,
+  })}${onBackups ? cell({
+    label: t('Backups'), iconName: 'backup-restore', onClick: onBackups,
   }) : nothing}</div>`;
 }
 

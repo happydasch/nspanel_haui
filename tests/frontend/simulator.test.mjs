@@ -232,4 +232,10 @@ test('a camera card shows the picture it is given and keeps none', async (t) => 
   // A picture is out of date by the next mount, and far too big to hold with the
   // other kept renders: the card waits for the hub's own instead of reusing one.
   assert.equal(lastPanelRender(host, panel, false), null);
+
+  // The camera popup is a panel type of its own, and keeps no picture either.
+  const popup = { key: 'popup_camera', type: 'popup_camera' };
+  assert.deepEqual(await loadPanelRender(host, popup, false), render);
+  t.mock.timers.tick(500);
+  assert.equal(lastPanelRender(host, popup, false), null);
 });

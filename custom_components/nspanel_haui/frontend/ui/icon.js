@@ -13,6 +13,7 @@ const ICONS = Object.freeze({
   network: 'lan', search: 'magnify', log: 'text-box-outline', lightning: 'lightning-bolt-outline',
   upload: 'upload', file: 'file-document-outline', github: 'github', help: 'help-circle-outline',
   notification: 'bell-outline', menu: 'menu', color: 'palette-outline',
+  camera: 'camera-outline', image: 'image-outline',
   duplicate: 'content-duplicate', delete: 'delete-outline',
   brightness: 'white-balance-sunny', dimming: 'brightness-6', displayOff: 'monitor-off',
   sound: 'volume-high', mute: 'volume-off',

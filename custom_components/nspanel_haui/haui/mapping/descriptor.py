@@ -112,8 +112,8 @@ class PageDescriptor:
     can_show_popup: bool = False
     """True if this panel type supports overlay (popup) display.
 
-    Single-entity panels (light, climate, media, cover, vacuum, timer)
-    and system popup panels set this to True. Multi-entity panels (grid,
+    Single-entity panels (light, climate, media, cover, vacuum, timer,
+    camera) and system popup panels set this to True. Multi-entity panels (grid,
     row, clock, weather) set this to False — they display as full-page
     subpanels when show_in_navigation is False.
     """

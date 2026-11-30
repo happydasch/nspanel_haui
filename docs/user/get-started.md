@@ -1,61 +1,50 @@
 ---
-title: Quick Start Guide
-description: Get your NSPanel up and running in a few steps
+title: Quick Start
+description: A working panel in three steps
 ---
 
-# Quick Start Guide
+# Quick Start
 
-This is the short version. The [Installation Guide](install.md) has every detail.
+Flash the panel, install the integration, create your first panel. Every detail is in
+[Installation](install.md).
 
-## What you need
-
-- Home Assistant 2026.11 or later (with the Marketplace)
-- A Sonoff NSPanel
-- A USB-UART adapter (first flash only)
-- `nspanel_haui.bin` from the [latest release](https://github.com/happydasch/nspanel_haui/releases/latest)
+**You need:** Home Assistant 2026.11 or later, a Sonoff NSPanel, a USB-UART adapter (first flash
+only) and `nspanel_haui.bin` from the [latest release](https://github.com/happydasch/nspanel_haui/releases/latest).
 
 ## 1. Flash the panel
 
 1. Open the panel and connect the USB-UART adapter with GND to IO0.
 2. Flash `nspanel_haui.bin` with the [ESP Web Flasher](https://web.esphome.io/).
-3. Join the panel's Wi-Fi access point, for example `nspanel-haui-a1b2c3`, and enter your Wi-Fi details.
-4. Add the panel to Home Assistant's **ESPHome** integration. If it asks for an encryption key, use the one in the [Installation Guide](install.md#flash-the-panel).
+3. Join the panel's access point, for example `nspanel-haui-a1b2c3`, and enter your Wi-Fi details.
+4. Add the panel in Home Assistant's **ESPHome** integration. If it asks for an encryption key, use
+   the one in [Installation](install.md#flash-the-panel).
 
 ## 2. Install the integration
 
-1. Go to **Settings → Marketplace → Add from link**.
-2. Enter `happydasch/nspanel_haui` and select **Add**.
-3. Install **NSPanel HAUI** and restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration** and add **NSPanel HAUI**.
+1. Go to **Settings → Marketplace → Add from link** and enter `happydasch/nspanel_haui`.
+2. Install **NSPanel HAUI** and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration** and add **NSPanel HAUI**.
 
-**Configure** on the card renames the hub and sets the time and date formats every panel inherits ([Hub settings](hub-settings.md)).
+**Configure** on the integration's card renames the hub and sets the time and date formats every
+panel inherits; see [Hub settings](install.md#hub-settings).
 
 ## 3. Add your first panel
 
 1. Open **NSPanel HAUI** in the Home Assistant sidebar (administrators only).
 2. Under **Discovered Devices**, add your panel and open it.
-3. On **Panels**, select **Set up this device**. **Add panel** builds a page yourself.
-4. Pick a configuration, adjust its choices and select **Create**.
+3. On **Panels**, select **Set up this device**, or **Add panel** to build a page yourself.
+4. Pick a configuration, adjust it and select **Create**.
 
-The setup fills its pages from your Home Assistant. Optional pages without entities are left out, and the banner names a required entity that is missing. **Theme** sets the device colours; change everything later in the editor.
-
-=== "Light"
-
-    <img src="../assets/readme/editor-quick-start-light.png" alt="Quick start dialog in the light theme over a device without panels, listing one card per configuration with the hub's render of the home page it creates" width="800" height="500">
-
-=== "Dark"
-
-    <img src="../assets/readme/editor-quick-start-dark.png" alt="Quick start dialog in the dark theme over a device without panels, listing one card per configuration with the hub's render of the home page it creates" width="800" height="500">
-
-The second step lists the pages the configuration creates, each with its render and its role:
+The setup fills its pages from your Home Assistant: optional pages without entities are left out,
+and a banner names a required entity that is missing. **Theme** sets the device colours.
 
 === "Light"
 
-    <img src="../assets/readme/editor-quick-start-pages-light.png" alt="Second step of the quick start in the light theme: the chosen configuration, its switches and the five pages it creates with each page's render and role" width="800" height="500">
+    <img src="../assets/readme/editor-quick-start-light.png" alt="Quick start dialog in the light theme, one card per configuration with the hub's render of the home page it creates" width="800" height="500">
 
 === "Dark"
 
-    <img src="../assets/readme/editor-quick-start-pages-dark.png" alt="Second step of the quick start in the dark theme: the chosen configuration, its switches and the five pages it creates with each page's render and role" width="800" height="500">
+    <img src="../assets/readme/editor-quick-start-dark.png" alt="Quick start dialog in the dark theme, one card per configuration with the hub's render of the home page it creates" width="800" height="500">
 
 | Configuration | What it sets up |
 | --- | --- |
@@ -68,7 +57,7 @@ The second step lists the pages the configuration creates, each with its render 
 
 ## Next steps
 
-- Browse all [panel types](panels/README.md) and the [Screens overview](screens.md)
-- Read the [Editor overview](editor/README.md)
-- Set a home panel and an idle (screensaver) panel in **Device Settings → Home & idle**
-- Check the [FAQ](faq.md) if something is not working
+- [Panel types](panels/README.md) — what each type shows
+- [Editor](editor/README.md) — where everything is changed
+- **Device Settings → Home & idle** — set a home panel and a screensaver
+- [Troubleshooting](troubleshooting.md) — when something does not work

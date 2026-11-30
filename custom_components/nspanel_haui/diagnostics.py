@@ -18,6 +18,8 @@ def _app_snapshot(app: Any) -> dict[str, Any]:
     read synchronously from app state; the app runs on its own worker thread,
     so this is a best-effort snapshot (acceptable for diagnostics).
     """
+    from .hub.camera_stream import stream_snapshot
+
     connection = app.controller.get("connection")
     update = app.controller.get("update")
 
@@ -49,6 +51,10 @@ def _app_snapshot(app: Any) -> dict[str, Any]:
             ),
         },
         "update": update_state,
+        # The same numbers the stream's summary line logs, read the way
+        # ``connection`` and ``update`` are: a stream lives on the event loop, so
+        # this is a copy of counters that keep moving.
+        "camera_stream": stream_snapshot(app),
     }
 
 

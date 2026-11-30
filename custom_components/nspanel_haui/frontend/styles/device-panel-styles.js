@@ -198,6 +198,8 @@ export const devicePanelStyles = css`  /* The Panels view's side stack: the sele
   .haui-device-details .haui-diag-tiles .is-good { color: var(--haui-good-text); }
   .haui-device-diagnostics .is-danger { color: var(--haui-bad-text); }
   .haui-diag-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0; }
+  /* The camera stream's tile reads across both columns: its numbers are a breakdown, not a pair. */
+  .haui-diag-tiles > .haui-diag-tile-wide { grid-column: 1 / -1; min-width: 0; }
   .haui-diag-tile { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 8px 12px; border: 0; border-radius: var(--haui-radius-control); color: var(--primary-text-color); background: var(--haui-surface-soft); font: inherit; text-align: start; }
   button.haui-diag-tile { cursor: pointer; }
   .haui-diag-tile-label { color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
@@ -241,6 +243,12 @@ export const devicePanelStyles = css`  /* The Panels view's side stack: the sele
   .haui-surface.haui-device-details { overflow: visible; container: haui-device-details / inline-size; }
   /* A tile's card opens past the bottom of the Diagnostics card too. */
   .haui-surface.haui-diagnostics-card { overflow: visible; }
+  /* These two cards ground on the dock's colour, not on the band their heading shares with every other
+     surface: a folded card is then one surface of the column's own, while the band would read as a grey
+     strip between the white dock and the white body. Only the card's own heading - the connection card
+     that opens inside it keeps the band its tooltip needs to hold its facts apart. */
+  .haui-surface.haui-device-details > .haui-surface-heading,
+  .haui-surface.haui-diagnostics-card > .haui-surface-heading { background: none; }
   .haui-device-details .haui-surface-heading { position: relative; }
   .haui-conn-status { --conn-tone: var(--secondary-text-color); --conn-ring: var(--conn-tone); flex: 0 0 auto; }
   .haui-conn-status.online { --conn-tone: var(--haui-good); }
@@ -294,35 +302,34 @@ export const devicePanelStyles = css`  /* The Panels view's side stack: the sele
   .haui-device-details .haui-diag-tiles.is-stale .haui-diag-tile-value { color: var(--secondary-text-color); }
   /* Offline is the current state, not a stale reading. */
   .haui-device-details .haui-diag-tiles .haui-diag-tile-value.is-danger { color: var(--haui-bad-text); }
-  /* The buttons below the Device stack's cards, as content without a card of their own, naming their
-     sidebar on the inline start edge and what it opens on its trailing edge - what the update settings
-     hold, the selected theme's name. The wide side column gives each one a line of its own; the width
-     one row underneath the workspace has does not, so it pairs them and a phone turns them into tiles. */
-  .haui-details-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .haui-details-actions .haui-button { justify-content: flex-start; min-width: 0; }
-  .haui-details-actions .haui-button-detail { margin-left: auto; }
-  /* Two by two: the value keeps the trailing edge and gives way first, with an ellipsis. */
-  @container haui-editor (max-width: 980px) {
-    .haui-details-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* The tools at the foot of the side stack as one dock: icon over label, one cell per tool, on the
+     card ground and radius the cards above end on - so the column closes on a band instead of
+     floating four pill rows. The value each tool opens has no room in a cell, so it stays in the
+     button's name for a screen reader and in the hover title; below 400px of column even the label
+     goes and the cell is the glyph alone, which is where four Polish labels stop fitting (the
+     longest, "Kopie zapasowe", needs 410px across the four cells). */
+  .haui-details-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 4px; border: 1px solid var(--divider-color); border-radius: var(--haui-card-radius); background: var(--card-background-color); }
+  .haui-details-actions .haui-button { position: relative; min-width: 0; min-height: 56px; flex-direction: column; gap: 4px; padding: 8px 4px; border: 0; border-radius: var(--haui-radius-control); background: transparent; font-size: var(--haui-text-caption); line-height: var(--haui-line-height-tight); text-align: center; white-space: normal; overflow-wrap: anywhere; --mdc-icon-size: 20px; }
+  .haui-details-actions .haui-button > ha-icon { flex: 0 0 auto; color: var(--secondary-text-color); }
+  /* A grid cell keeps its label on the icon's line only while it fits; the value is never shown. */
+  .haui-details-actions .haui-button-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; white-space: nowrap; }
+  .haui-details-actions .haui-button:hover:not(:disabled) { background: var(--haui-surface-soft); border-color: transparent; }
+  .haui-details-actions .haui-button:focus-visible { outline-offset: -2px; }
+  /* The two marks ride on the glyph's corner: the theme the device paints, and an update waiting.
+     Both are pure decoration on a fact the button already names, so neither adds text. */
+  .haui-details-actions .haui-button.is-theme::after,
+  .haui-details-actions .haui-button.is-pending::after {
+    content: ""; position: absolute; top: 8px; left: calc(50% + 6px); width: 7px; height: 7px;
+    border-radius: var(--haui-radius-round); box-shadow: 0 0 0 2px var(--card-background-color);
   }
-  /* A phone: one row of tiles, the icon over the label, one column per button the device has. The
-     trailing value has no room here, so it stays in the button's name for a screen reader rather than
-     disappearing with the box that showed it; the sidebar each one opens names it in its own title.
-     The label keeps the whole track (no padding) so the longest translation still fits one line: Polish
-     "Aktualizacje" needs 66px of the 73px a 355px screen leaves, and anything longer breaks inside its
-     own tile instead of spilling over the next one. */
-  @container haui-editor (max-width: 560px) {
-    .haui-details-actions { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-    .haui-details-actions .haui-button {
-      position: relative; flex-direction: column; justify-content: center; gap: 4px; min-height: 64px;
-      padding: 8px 0; border-radius: var(--haui-card-radius); font-size: var(--haui-text-caption);
-      line-height: var(--haui-line-height-tight); overflow-wrap: anywhere; text-align: center;
-      white-space: normal; --mdc-icon-size: 18px;
-    }
-    .haui-details-actions .haui-button-detail {
-      position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
-      margin: 0; white-space: nowrap;
-    }
+  .haui-details-actions .haui-button.is-theme::after { background: var(--haui-theme-swatch); box-shadow: 0 0 0 1px var(--haui-border-strong), 0 0 0 3px var(--card-background-color); }
+  .haui-details-actions .haui-button.is-pending::after { background: var(--haui-warn); }
+  .haui-details-actions .haui-button.is-pending > ha-icon { color: var(--haui-warn-icon); }
+  @container haui-side (max-width: 400px) {
+    .haui-details-actions .haui-button { min-height: 40px; padding: 4px 0; }
+    .haui-details-actions .haui-button > span:not(.haui-button-detail) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .haui-details-actions .haui-button.is-theme::after,
+    .haui-details-actions .haui-button.is-pending::after { top: 6px; }
   }
   /* A tile shows its label and value; hover, focus or a tap opens its facts below it (ui/info-tile.js), a right-hand tile's aligned to its right edge. */
   .haui-tile-info { position: relative; min-width: 0; }

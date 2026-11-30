@@ -1,7 +1,7 @@
 ---
 substitutions:
   # Version of this yaml config file (source of truth: manifest.json)
-  yaml_version: '0.6.0'
+  yaml_version: '0.6.1'
   # Display TFT version required by this firmware; bump only with --tft-update.
   # Dev builds copy it from the HMIs' system.tftVersion (dev-firmware.yml).
   tft_version: '1.1.7'
@@ -14,3 +14,10 @@ substitutions:
   # it decodes - a firmware that reports nothing is sent instructions - so bump
   # this in the same commit as the decoder change.
   draw_format: '2'
+  # Whether this firmware takes a second program while one streams (1) and
+  # reports which program a fence belongs to (``draw_queue``, image.yaml). The hub
+  # sends the next program as soon as this one was accepted instead of after its
+  # fence, so the panel never idles between two programs of one pass. A hub that
+  # hears nothing keeps the one-program-at-a-time path, which is why this is a
+  # capability and not a version check.
+  draw_pipeline: '1'

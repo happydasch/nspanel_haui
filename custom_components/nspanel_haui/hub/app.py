@@ -28,6 +28,7 @@ from ..haui.version import (
     integration_version_mismatch,
 )
 from .adapter import HAAdapter
+from .media_cover import CoverPrograms
 
 if TYPE_CHECKING:
     from ..haui.utils.image_program import Rect
@@ -78,6 +79,8 @@ class NSPanelHAUI(HAAdapter):
         self._preview_state_lock = threading.Lock()
         # update requests waiting for their answer (event loop only)
         self._update_requests: set[asyncio.Future[dict[str, Any]]] = set()
+        # the cover programs this panel drew, for the cards that replay them
+        self._covers = CoverPrograms()
 
     def _apply_themes(
         self, device_cfg: dict[str, Any], themes: dict[str, dict[str, Any]] | None = None
@@ -401,6 +404,26 @@ class NSPanelHAUI(HAAdapter):
 
         request_cover(self, url, rect, on_done)
 
+    def remember_cover(self, url: str, rect: Rect, runs: list[str]) -> None:
+        """Keep a cover program this panel painted whole, for its card (worker).
+
+        A card render replays what the hub sent - it may not reach the network or
+        this worker - so the program a panel confirmed is the only picture it can
+        show. The page confirms it once the pass arrived whole
+        (``MediaPage._cover_drawn``); the program is kept with the URL and the
+        rectangle it was planned for, so a card of another track keeps its icon.
+        """
+        self._covers.remember(url, rect, runs)
+
+    def cover_program(self, url: str, rect: Rect) -> list[str]:
+        """The program this panel drew for that picture, for a card (worker).
+
+        Empty when the panel never drew it: a render then shows the page's own
+        stand-in - the player's icon, the info page's picture name - as on a panel
+        that is still waiting for the picture.
+        """
+        return self._covers.program(url, rect)
+
     async def _async_update_request(self, method: str, **kwargs: Any) -> dict[str, Any]:
         """Await an updater operation whose network stage completes off-worker."""
         loop = asyncio.get_running_loop()
@@ -629,6 +652,13 @@ class NSPanelHAUI(HAAdapter):
         result["active_timers"] = active_timers
         result["active_timer_count"] = len(active_timers)
 
+        # A camera page's stream, with the numbers its summary line logs: the
+        # editor's Diagnostics card shows them instead of asking for the log
+        # (``camera_stream.stream_snapshot``, which the bug report reads too).
+        from .camera_stream import stream_snapshot
+
+        result["camera_stream"] = stream_snapshot(self)
+
         return result
 
     # callbacks
@@ -733,7 +763,7 @@ class NSPanelHAUI(HAAdapter):
         if event.name in (ESPEvent.DISPLAY_STATE, ESPEvent.PAGE):
             self.publish_preview_state({**self.get_preview_state(), "event": event.name})
         elif event.name in (NotifEvent.NOTIF_ADD, NotifEvent.NOTIF_REMOVE, NotifEvent.NOTIF_CLEAR):
-            # The sandbox preview mirrors the queue (web/preview/virtual_panel.py).
+            # The sandbox preview mirrors the queue (web/preview/panel_follow.py).
             self.publish_preview_state({**self.get_preview_state(), "event": "notifications"})
 
     def callback_connection(self, connected: bool) -> None:

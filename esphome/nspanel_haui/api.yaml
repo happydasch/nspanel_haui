@@ -69,9 +69,33 @@ api:
         - script.execute:
             id: haui_draw_runs
             program: !lambda 'return program;'
+            # A slice sent this way carries no number: 0 is the one no report can
+            # match (``haui_draw_queue`` is what numbers a program).
+            seq: !lambda 'return 0;'
             # A hub slice starts a fresh one-shot overflow guard; only
             # haui_draw_retry passes true.
             retry: !lambda 'return false;'
+
+    # Stream a program and take the next one while it runs (``draw_pipeline``).
+    # ``seq`` is the hub's number for this program, echoed in its report so the
+    # hub knows which program a fence belongs to; a program that arrives while
+    # one streams is held and starts the moment that one's fence is queued.
+    - action: draw_queue
+      variables:
+        program: string
+        seq: int
+      then:
+        - script.execute:
+            id: haui_draw_queue
+            program: !lambda 'return program;'
+            seq: !lambda 'return seq;'
+
+    # Drop the program streaming and the one held behind it (``draw_cancel``):
+    # the hub gave up on the pass - a page change, a rectangle gone, a failed
+    # program - and nothing of it may follow onto the display.
+    - action: draw_cancel
+      then:
+        - script.execute: haui_draw_cancel
 
     # Batch: send every command, then flush once
     - action: send_commands

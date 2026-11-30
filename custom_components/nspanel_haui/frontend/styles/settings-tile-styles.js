@@ -10,11 +10,11 @@ export const settingsTileStyles = css`
   }
   .haui-settings-tile {
     display: grid;
-    /* Keep the category and navigation cue together; its summary spans below. */
+    /* One line: the icon, the group's name with the values it holds, then the chevron. */
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "icon name go" "value value value";
+    grid-template-areas: "icon text go";
     align-items: center;
-    gap: var(--haui-space-1);
+    gap: var(--haui-space-2);
     width: 100%;
     min-width: 0;
     box-sizing: border-box;
@@ -38,28 +38,36 @@ export const settingsTileStyles = css`
     background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
     color: var(--primary-color, #03a9f4);
   }
-  /* The name column yields to the chevron, keeping long translations readable. */
-  .haui-settings-tile-name {
-    display: -webkit-box;
-    grid-area: name;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  /* The name and the values that follow it share one line, clipped at the tile's edge. */
+  .haui-settings-tile-text {
+    display: block;
+    grid-area: text;
+    min-width: 0;
     overflow: hidden;
+    white-space: nowrap;
     font-size: var(--haui-text-body);
-    font-weight: 500;
     line-height: var(--haui-line-height-tight);
   }
-  .haui-settings-tile-value {
-    /* Two lines at most, aligned with the icon row and secondary to the group name. */
-    display: -webkit-box;
-    grid-area: value;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+  /* A name wider than the tile ends in an ellipsis. The ellipsis lives on the name, not on
+     the line: a line whose values are hidden must end where the name does. */
+  .haui-settings-tile-name {
+    display: inline-block;
+    max-width: 100%;
     overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    font-weight: 500;
+  }
+  /* What the group currently holds, secondary to the name it follows. */
+  .haui-settings-tile-value {
+    margin-inline-start: var(--haui-space-2);
     color: var(--secondary-text-color);
     font-size: var(--haui-text-caption);
-    line-height: var(--haui-line-height-copy);
   }
+  /* The landing shows the values on every tile or on none of them: one group whose
+     values do not fit takes them off the whole list. They stay in the box, so the next
+     measurement still knows their width. */
+  .haui-settings-tile.is-name-only .haui-settings-tile-value { visibility: hidden; }
   .haui-settings-tile-go { grid-area: go; display: grid; color: var(--secondary-text-color); }
   .haui-settings-tile-go > * { --mdc-icon-size: 16px; }
   .haui-settings-tile:hover {

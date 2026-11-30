@@ -13,6 +13,13 @@ Usage:
     python -m scripts.image_program.gen_image_preview logo.png
     python -m scripts.image_program.gen_image_preview logo.png \\
         --x 20 --y 60 --w 160 --h 160 --budget 300 --progressive --portrait
+    python -m scripts.image_program.gen_image_preview cover.png --cover --progressive
+
+``--cover`` draws the media page's sleeve the way the page draws a cover: its
+rectangle for the chosen orientation, its run budget and its tolerance
+(``hub/media_cover.py``). Both are worth naming: ``show_image`` merges within the
+module's own ``COLOUR_TOLERANCE`` while a cover uses a wider one, so a recipe that
+leaves the tolerance out understates how far the sleeve's picture collapses.
 
 Prints one line per pass (runs, program characters, panel latency, cell size)
 and writes ``.dev/image-preview.png``: the ideal fit first, then one tile per
@@ -33,6 +40,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
+from custom_components.nspanel_haui.haui.page.media import ICON_RECT  # noqa: E402
 from custom_components.nspanel_haui.haui.utils.color import (  # noqa: E402
     rgb565_to_rgb,
     rgb_to_rgb565,
@@ -43,6 +51,7 @@ from custom_components.nspanel_haui.haui.utils.draw_wire import (  # noqa: E402
     program_slices,
 )
 from custom_components.nspanel_haui.haui.utils.image_program import (  # noqa: E402
+    COLOUR_TOLERANCE,
     MAX_RECOMMENDED_CELL_PX,
     MIN_RUN_BUDGET,
     RUN_BUDGET,
@@ -53,6 +62,10 @@ from custom_components.nspanel_haui.haui.utils.image_program import (  # noqa: E
     fit_image,
     image_plan,
     program_length,
+)
+from custom_components.nspanel_haui.hub.media_cover import (  # noqa: E402
+    COVER_RUN_BUDGET,
+    COVER_TOLERANCE,
 )
 
 # What the page shows outside the rectangle. This renderer models the picture
@@ -100,21 +113,24 @@ def load_image(source: str) -> bytes:
     return Path(source).read_bytes()
 
 
-def paint(portrait: bool, runs: list[str]) -> Image.Image:
+def paint(portrait: bool, runs: list[str], onto: Image.Image | None = None) -> Image.Image:
     """A display-sized canvas with every ``fill`` of one pass drawn on it.
 
-    The runs are replayed in the order the panel receives them, the clearing fill
-    in front of a pass included, so the tile is what the display shows and not a
-    second rasteriser that could disagree with it.
+    The runs are replayed in the order the panel receives them, so the tile is what
+    the display shows and not a second rasteriser that could disagree with it. Only
+    the first pass of a draw clears its rectangle (``image_program``), so a pass
+    goes onto the one before it (``onto``): a fresh page per pass would show the
+    later passes with their blocks missing.
 
     Args:
         portrait: Draw on the 320x480 display instead of the 480x320 one.
         runs: ``fill x,y,w,h,color`` instructions, as the rasteriser emits them.
+        onto: The canvas the pass before this one left, or ``None`` for the first.
 
     Returns:
         The canvas, in RGB like the display.
     """
-    canvas = Image.new("RGB", display_size(portrait), PAGE_RGB)
+    canvas = Image.new("RGB", display_size(portrait), PAGE_RGB) if onto is None else onto.copy()
     draw = ImageDraw.Draw(canvas)
     for run in runs:
         _keyword, geometry = run.split(" ")
@@ -147,17 +163,22 @@ def render_preview(
     portrait: bool,
     scale: int,
     out: Path,
+    tolerance: int = COLOUR_TOLERANCE,
 ) -> list[tuple[str, list[str]]]:
     """Rasterise an image, write the comparison sheet and report the passes.
 
     Args:
         data: The encoded image.
         rect: Where the call would paint it.
-        budget: The service's ``quality`` option.
+        budget: The service's ``quality`` option, or a cover's run budget.
         progressive: Whether the call draws the coarse layers too.
         portrait: Draw on the portrait display.
         scale: Integer zoom of the saved tiles, so a 1 px cell is visible.
         out: Where to write the sheet.
+        tolerance: Per-channel delta that still merges into one run. The page's
+            pictures use ``image_program.COLOUR_TOLERANCE``, a cover art's the wider
+            ``media_cover.COVER_TOLERANCE``; the sheet is judged against the one the
+            call really uses.
 
     Returns:
         ``[(pass name, runs)]``, the coarse layers first and the picture last when
@@ -175,7 +196,9 @@ def render_preview(
             f"{width}x{height} display"
         )
     started = time.perf_counter()
-    programs, cell = image_plan(data, rect, budget=budget, progressive=progressive)
+    programs, cell = image_plan(
+        data, rect, budget=budget, progressive=progressive, tolerance=tolerance
+    )
     elapsed_ms = (time.perf_counter() - started) * 1000
 
     passes = [
@@ -201,9 +224,16 @@ def render_preview(
             f"       a mosaic at {cell} px per block: draw it smaller, or use a picture "
             "background for a full-page image"
         )
-    print(f"rasterised in {elapsed_ms:.0f} ms here, rect at ({rect.x}, {rect.y}) {rect.w}x{rect.h}")
+    print(
+        f"rasterised in {elapsed_ms:.0f} ms here, rect at ({rect.x}, {rect.y}) "
+        f"{rect.w}x{rect.h}, {budget} runs at tolerance {tolerance}"
+    )
 
-    frames = [ideal_tile(data, rect, portrait), *(paint(portrait, runs) for _n, runs in passes)]
+    frames = [ideal_tile(data, rect, portrait)]
+    shown: Image.Image | None = None
+    for _name, runs in passes:
+        shown = paint(portrait, runs, onto=shown)
+        frames.append(shown.copy())
     sheet = Image.new(
         "RGB",
         (len(frames) * width * scale + (len(frames) - 1) * 8, height * scale),
@@ -220,6 +250,38 @@ def render_preview(
     return passes
 
 
+def _recipe(args: argparse.Namespace) -> tuple[Rect, int, int]:
+    """The rectangle, run budget and tolerance the flags add up to.
+
+    ``--cover`` is a recipe rather than a mode: it fills in the media page's
+    sleeve, the run budget a cover is drawn with and its tolerance, and a flag
+    named beside it still wins. Drawing a cover with ``show_image``'s own numbers
+    is what made the offline sheet flatter than the sleeve, so the two recipes
+    are one choice here.
+
+    Args:
+        args: The parsed command line.
+
+    Returns:
+        ``(rect, budget, tolerance)`` for ``render_preview``.
+    """
+    sleeve = ICON_RECT["portrait" if args.portrait else "landscape"]
+    default = sleeve if args.cover else Rect(20, 20, 160, 160)
+    rect = Rect(
+        default.x if args.x is None else args.x,
+        default.y if args.y is None else args.y,
+        default.w if args.w is None else args.w,
+        default.h if args.h is None else args.h,
+    )
+    budget = args.budget
+    if budget is None:
+        budget = COVER_RUN_BUDGET if args.cover else RUN_BUDGET
+    tolerance = args.tolerance
+    if tolerance is None:
+        tolerance = COVER_TOLERANCE if args.cover else COLOUR_TOLERANCE
+    return rect, budget, tolerance
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the renderer from the command line.
 
@@ -231,15 +293,30 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("image", help="path or http(s) URL of the image to rasterise")
-    parser.add_argument("--x", type=int, default=20, help="left edge (default 20)")
-    parser.add_argument("--y", type=int, default=20, help="top edge (default 20)")
-    parser.add_argument("--w", type=int, default=160, help="rectangle width (default 160)")
-    parser.add_argument("--h", type=int, default=160, help="rectangle height (default 160)")
+    parser.add_argument("--x", type=int, help="left edge (default 20, the sleeve's with --cover)")
+    parser.add_argument("--y", type=int, help="top edge (default 20, the sleeve's with --cover)")
+    parser.add_argument("--w", type=int, help="width (default 160, the sleeve's with --cover)")
+    parser.add_argument("--h", type=int, help="height (default 160, the sleeve's with --cover)")
     parser.add_argument(
         "--budget",
         type=int,
-        default=RUN_BUDGET,
-        help=f"the service's quality option, at least {MIN_RUN_BUDGET} (default {RUN_BUDGET})",
+        help=(
+            f"runs the program may cost, at least {MIN_RUN_BUDGET} "
+            f"(default {RUN_BUDGET}, a cover's {COVER_RUN_BUDGET} with --cover)"
+        ),
+    )
+    parser.add_argument(
+        "--tolerance",
+        type=int,
+        help=(
+            "per-channel delta that still merges into one run "
+            f"(default {COLOUR_TOLERANCE}, a cover's {COVER_TOLERANCE} with --cover)"
+        ),
+    )
+    parser.add_argument(
+        "--cover",
+        action="store_true",
+        help="draw a media page's sleeve: its rectangle, the cover's budget and tolerance",
     )
     parser.add_argument(
         "--progressive",
@@ -256,13 +333,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    rect = Rect(args.x, args.y, args.w, args.h)
+    rect, budget, tolerance = _recipe(args)
     try:
         data = load_image(args.image)
         render_preview(
             data=data,
             rect=rect,
-            budget=args.budget,
+            budget=budget,
+            tolerance=tolerance,
             progressive=args.progressive,
             portrait=args.portrait,
             scale=max(1, args.scale),

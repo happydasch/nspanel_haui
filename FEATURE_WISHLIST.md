@@ -417,7 +417,7 @@ These are covered today; the linked docs show how.
   presets, `select`).
 - **Climate presets, fan mode, swing mode**, and hvac-mode buttons trimmed to what
   the entity actually supports —
-  [Climate panel](docs/user/panels/panel_climate.md).
+  [Climate panel](docs/user/panels/entities.md#climate).
 - **Light effects** and per-light `rgb_color` colouring.
 - **Media panel** with multi-room grouping, Sonos favourites, shuffle and repeat,
   and a source picker.

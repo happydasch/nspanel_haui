@@ -20,4 +20,12 @@ uart:
   # The TFT boots the display at 921600; older or stock TFTs are found by the
   # boot scan in display_baud.yaml.
   baud_rate: 921600
+  # A transmit ring, the size of the display's own 1 KB instruction buffer, so
+  # uart_write_bytes() copies and returns instead of blocking: on ESP-IDF a
+  # buffer size of 0 (the default) makes every write wait until the 128-byte
+  # hardware FIFO has taken all of it, i.e. ~6 ms for the 600-byte burst one
+  # unpaced phase sends (``draw_window`` in image.yaml) - with every component,
+  # the scheduler tail and the next phase behind it. The nextion patch writes
+  # only what this ring has room for, so a write never has to block.
+  tx_buffer_size: 1024
   id: haui_uart

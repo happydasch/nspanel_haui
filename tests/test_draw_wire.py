@@ -11,6 +11,7 @@ from custom_components.nspanel_haui.haui.utils.draw_wire import (
     decode_program,
     display_run,
     draw_format,
+    draw_pipeline,
     pack_program,
     pack_run,
     parse_base36,
@@ -159,6 +160,28 @@ def test_a_slice_is_sized_by_the_format_the_panel_decodes() -> None:
 def test_the_format_a_firmware_reports_is_read_from_the_handshake(reported, format_) -> None:
     assert draw_format(reported) == format_
     assert run_packer(format_) is (pack_run if format_ == 2 else display_run)
+
+
+@pytest.mark.parametrize(
+    "reported,pipelines",
+    [
+        pytest.param(1, True, id="the queue"),
+        pytest.param("1", True, id="the queue as text"),
+        pytest.param(0, False, id="a firmware that declines it"),
+        pytest.param(None, False, id="firmware that predates the field"),
+        pytest.param("", False, id="an empty field"),
+        pytest.param("queue", False, id="unreadable"),
+        pytest.param(True, False, id="a boolean is not a capability"),
+    ],
+)
+def test_the_queue_a_firmware_reports_is_read_from_the_handshake(reported, pipelines) -> None:
+    """A program is only sent ahead to a panel that says it holds one.
+
+    The default is the opposite of ``draw_format``'s: there, saying nothing means
+    the plainest format; here it means no queue at all, because a program handed to
+    a firmware that cannot hold it would be painted half.
+    """
+    assert draw_pipeline(reported) is pipelines
 
 
 def test_a_program_is_decoded_by_the_shape_of_its_runs() -> None:

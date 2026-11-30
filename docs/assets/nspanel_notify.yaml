@@ -1,0 +1,122 @@
+alias: NSPanel Notify
+description: >-
+  Show a notification on an NSPanel display. `type` picks the icon colour, the
+  sound, and whether the notification is persistent.
+icon: mdi:tablet
+fields:
+  device:
+    name: Target display
+    description: Which NSPanel shows the message.
+    required: true
+    selector:
+      device:
+        integration: nspanel_haui
+  title:
+    name: Title
+    description: Short title shown on the panel. Keep it to one word where possible; a title wider than the header widget is cut to fit and ends in `..`.
+    required: true
+    selector:
+      text:
+        type: text
+  message:
+    name: Message
+    description: Optional body below the title. Empty = title only.
+    default: ""
+    selector:
+      text:
+        type: text
+        multiline: true
+  icon:
+    name: Icon
+    description: Material Design icon (e.g. mdi:bell). Empty = no icon shown.
+    default: ""
+    selector:
+      icon:
+  type:
+    name: Type
+    description: >-
+      info, warning, alert, critical or silent. Sets the icon colour and the
+      sound; critical also loops the sound until dismissed.
+    default: info
+    selector:
+      select:
+        options: [info, warning, alert, critical, silent]
+  timeout:
+    name: Auto-dismiss after
+    description: >-
+      Optional timeout in seconds, counted from when the notification is queued.
+      A notification can expire while waiting to be shown. Use 0 to keep it
+      until dismissed on the panel.
+    default: 0
+    selector:
+      number:
+        min: 0
+        max: 3600
+        unit_of_measurement: s
+        mode: box
+  text_size:
+    name: Text size
+    description: '"auto" or a font size 1-3.'
+    default: auto
+    selector:
+      select:
+        options: ["auto", "1", "2", "3"]
+  image:
+    name: Picture
+    description: Optional picture shown in the popup instead of the message (an http(s) URL, a /local/... file or an uploaded picture). Give this or a camera, not both.
+    default: ""
+    selector:
+      text:
+        type: text
+  camera:
+    name: Camera
+    description: Optional camera shown live in the popup while it is open, at the notification popup's picture quality. Give this or a picture, not both.
+    default: ""
+    selector:
+      entity:
+        domain: camera
+variables:
+  presets:
+    info:
+      icon_color: ""
+      sound: notification
+      persistent: false
+      force_show: false
+    warning:
+      icon_color: "#f69d31"
+      sound: notification
+      persistent: false
+      force_show: false
+    alert:
+      icon_color: "#4aa5ee"
+      sound: alert
+      persistent: false
+      force_show: true
+    critical:
+      icon_color: "#4aa5ee"
+      sound: alert
+      persistent: true
+      force_show: true
+    silent:
+      icon_color: ""
+      sound: none
+      persistent: false
+      force_show: false
+sequence:
+  - variables:
+      preset: "{{ presets.get(type | default('info', true) | lower, presets.info) }}"
+  - action: nspanel_haui.send_notification
+    data:
+      device: "{{ device }}"
+      title: "{{ title }}"
+      message: "{{ message | default('') }}"
+      icon: "{{ icon | default('') }}"
+      icon_color: "{{ preset.icon_color }}"
+      sound: "{{ preset.sound }}"
+      persistent: "{{ preset.persistent }}"
+      force_show: "{{ preset.force_show }}"
+      timeout: "{{ timeout | default(0) | int(0) }}"
+      text_size: "{{ text_size | default('auto') }}"
+      image: "{{ image | default('') }}"
+      camera: "{{ camera | default('') }}"
+mode: single

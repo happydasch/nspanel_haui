@@ -201,6 +201,8 @@
  * @property {string} [message]
  * @property {string} [icon]
  * @property {string} [type]
+ * @property {string} [image]
+ * @property {string} [camera]
  * @property {"added"|"removed"} [state]
  */
 

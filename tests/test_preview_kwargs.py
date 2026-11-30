@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from custom_components.nspanel_haui.web.preview.virtual_panel import preview_kwargs
+from custom_components.nspanel_haui.web.preview.preview_kwargs import preview_kwargs
 
 
 def test_a_list_with_entries_is_previewed_as_it_is():

@@ -23,6 +23,7 @@ import { updateProgress } from '../../custom_components/nspanel_haui/frontend/ui
 import { rolloutCard } from '../../custom_components/nspanel_haui/frontend/ui/rollout-card.js';
 import { panelSideCard } from '../../custom_components/nspanel_haui/frontend/ui/panel-info.js';
 import { panelRoleMarker } from '../../custom_components/nspanel_haui/frontend/ui/panel-role.js';
+import { notificationItem } from '../../custom_components/nspanel_haui/frontend/ui/notification-item.js';
 
 const noop = () => {};
 const DIAGNOSTICS_DEMO = {
@@ -71,7 +72,7 @@ const DIAGNOSTICS_DEMO = {
   onLogs: noop, onCopyReport: noop, onToggleDiagnostics: noop,
 };
 
-/** The editor's text levels, largest first (docs/develop/frontend-visuals.md → Text sizes). */
+/** The editor's text levels, largest first (docs/develop/frontend.md → Text sizes). */
 const TEXT_LEVELS = [
   ['--haui-text-headline', 500, 'page title (title bar and dialogs at 400)', 'Living Room'],
   ['--haui-text-title', 500, 'sidebar title', 'Device settings'],
@@ -103,7 +104,7 @@ class UiPrimitivesPreview extends LitElement {
       <p>Test-only page. It uses the shipped Lit renderers and editor styles; focus controls or resize the browser to inspect states.</p>
       <div class="gallery-grid">
         <section class="gallery-card"><h2>Text sizes</h2>
-          <p>Each level from <code>docs/develop/frontend-visuals.md</code> → Text sizes, at its token and weight.</p>
+          <p>Each level from <code>docs/develop/frontend.md</code> → Text sizes, at its token and weight.</p>
           <div class="gallery-stack">${TEXT_LEVELS.map(([token, weight, role, sample]) => html`<div>
             <div style=${`font-size: var(${token}); font-weight: ${weight}; text-transform: ${token === '--haui-text-eyebrow' ? 'uppercase' : 'none'}`}>${sample}</div>
             <code class="haui-text-caption">${token} · ${weight} · ${role}</code>
@@ -229,12 +230,16 @@ class UiPrimitivesPreview extends LitElement {
             ${valueTile({ label: 'Auto dimming', iconName: 'dimming', value: 'Off', muted: true })}
           </dl>
         </section>
-        <section class="gallery-card"><h2>Settings tiles: a group, its name and one value line</h2>
+        <section class="gallery-card"><h2>Settings tiles: the values beside the name, or — with one group too wide — on none of the tiles</h2>
           <div class="haui-settings-grid">
             ${settingsTile({ key: 'general', iconName: 'settings', label: 'General', summary: 'EU (landscape) · English · Dark', onClick() {} })}
             ${settingsTile({ key: 'screen', iconName: 'dimming', label: 'Screen', summary: 'Full 100% · dimmed 15% · off after 120 s', onClick() {} })}
             ${settingsTile({ key: 'sounds', iconName: 'sound', label: 'Sounds', summary: 'Startup on · notifications off', onClick() {} })}
-            ${settingsTile({ key: 'advanced', iconName: 'tuneVariant', label: 'Advanced', summary: 'Log level: INFO · page settle 0.3 s', onClick() {} })}
+          </div>
+          <div class="haui-settings-grid">
+            ${settingsTile({ key: 'general', iconName: 'settings', label: 'General', summary: 'EU (landscape) · English · Dark', nameOnly: true, onClick() {} })}
+            ${settingsTile({ key: 'screen', iconName: 'dimming', label: 'Screen', summary: 'Full 100% · dimmed 15% · off after 120 s', nameOnly: true, onClick() {} })}
+            ${settingsTile({ key: 'sounds', iconName: 'sound', label: 'Sounds', summary: 'Startup on · notifications off', nameOnly: true, onClick() {} })}
           </div>
         </section>
         <section class="gallery-card"><h2>Update progress: transferring, past its estimate, failed</h2>
@@ -262,6 +267,13 @@ class UiPrimitivesPreview extends LitElement {
             { name: 'kitchen', kind: 'firmware', state: 'failed', error: 'The panel did not reboot.' },
             { name: 'office', kind: 'tft', state: 'not_started', error: null },
           ] } })}
+        </section>
+        <section class="gallery-card"><h2>Notification items: camera picture, still picture, text only</h2>
+          <div class="haui-notification-list">
+            ${notificationItem({ id: '1', device: 'kitchen', title: 'Doorbell', message: 'Someone is at the front door', camera: 'camera.front_door', icon: 'mdi:doorbell' }, noop)}
+            ${notificationItem({ id: '2', device: 'kitchen', title: 'Parcel', image: '/local/parcel.jpg' }, noop)}
+            ${notificationItem({ id: '3', device: 'office', title: 'Washing machine', message: 'Finished', persistent: true }, noop)}
+          </div>
         </section>
         <section class="gallery-card"><h2>Persistent editor footer</h2>${renderFooter({})}</section>
       </div>

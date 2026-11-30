@@ -107,6 +107,10 @@ class _DrawingProxy(_Proxy):
     def publish(self, name: str, value: Any = "") -> bool:
         if name == "draw_runs":
             self.programs.append(str(value))
+        elif name == "draw_queue":
+            # A pipelining panel is handed one numbered program per call; the
+            # program is the same packed string as a ``draw_runs`` slice.
+            self.programs.append(str(value["program"]))
         return super().publish(name, value)
 
 
@@ -559,6 +563,30 @@ def test_the_picture_does_not_grow_for_the_length_of_a_stream() -> None:
     assert controller.picture_commands(*area) == [whole], "one whole paint describes it again"
 
 
+def test_a_whole_paint_without_a_clear_declares_the_area_it_covers() -> None:
+    """A stream's full paint has no clear in front of it, so it names its rectangle.
+
+    Every span of the picture is a fill of its own, which says nothing about what
+    the pass repainted - the first one is a corner of the picture. The stream
+    declares the area instead, so the replay is describable again after it, and the
+    fills the completed pass painted over go with it.
+    """
+    controller, _proxy, _app = _drawing(draw_format=2)
+    area = Rect(0, 0, 64, 48)
+    before = ["fill 0,0,8,8,1024", "fill 8,0,8,8,2048"]
+    controller.draw_stream_frame(before, full=True, covers=area)
+    controller.on_draw_report(True)
+    assert controller.picture_commands(0, 0, 64, 48) == before
+
+    picture = ["fill 0,0,8,8,3000", "fill 8,0,16,16,4000", "fill 0,8,64,40,5000"]
+    controller.draw_stream_frame(picture, full=True, covers=area)
+    controller.on_draw_report(True)
+
+    assert controller.picture_commands(0, 0, 64, 48) == picture, (
+        "the picture, and nothing the pass painted over"
+    )
+
+
 def test_a_page_fill_tells_the_owner_of_that_rectangle() -> None:
     """A fill from anywhere else wipes what a camera stream holds there.
 
@@ -663,3 +691,160 @@ def test_a_late_failure_after_the_last_slice_does_not_repaint() -> None:
     controller.on_draw_report(False)
 
     assert len(proxy.programs) == sent
+
+
+# ── a panel that takes one program ahead (``draw_pipeline``) ──────────────────
+
+
+class _QueueProxy(_Proxy):
+    """Records the numbered programs a pipelining panel is handed, and its cancels."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        #: Every program in the order it went out, which is what ``_sent`` decodes.
+        self.programs: list[str] = []
+        self.queued: list[tuple[int, str]] = []
+        #: Un-numbered ``draw_runs`` slices: the path this panel must not use.
+        self.plain = 0
+        self.cancelled = 0
+
+    def publish(self, name: str, value: Any = "") -> bool:
+        if name == "draw_queue":
+            self.queued.append((int(value["seq"]), str(value["program"])))
+            self.programs.append(str(value["program"]))
+        elif name == "draw_runs":
+            self.plain += 1
+            self.programs.append(str(value))
+        elif name == "draw_cancel":
+            self.cancelled += 1
+        return _Proxy.publish(self, name, value)
+
+
+def _queued(*, draw_pipeline: int | None = 1) -> tuple[HAUIESPHomeController, _QueueProxy, _App]:
+    """A panel on the packed format, with or without the program queue."""
+    proxy = _QueueProxy()
+    app = _App()
+    info: dict[str, Any] = {"draw_format": 2}
+    if draw_pipeline is not None:
+        info["draw_pipeline"] = draw_pipeline
+    app.device.device_info = info
+    controller = HAUIESPHomeController(app, {"device_name": "kitchen"}, proxy, lambda e: None)
+    return controller, proxy, app
+
+
+def test_a_program_queue_is_only_used_by_a_panel_that_reports_one() -> None:
+    """A camera frame is the same one-program-at-a-time pass on every other panel.
+
+    The queue is the firmware's, not the hub's: a panel that says nothing - an
+    older build - is handed a slice and answers it before it sees the next.
+    """
+    for pipeline in (None, 0):
+        controller, proxy, _app = _queued(draw_pipeline=pipeline)
+
+        controller.draw_stream_frame(_runs(1200), on_done=lambda ok: None)
+
+        assert proxy.queued == [], "no numbered program to a panel without a queue"
+        assert len(proxy.programs) == 1, "one slice at a time, as before"
+        assert proxy.plain == 1
+        assert len(controller._draw_programs) == 0
+
+
+def test_a_pipelining_panel_is_sent_one_program_ahead() -> None:
+    """The display goes from one program straight into the next.
+
+    The panel streams one program and holds the next, so the hub hands the next
+    one over as soon as this one was accepted: the fence of each comes back while
+    the following program paints, instead of the display idling between them.
+    """
+    controller, proxy, app = _queued()
+    runs = _runs(1200)
+
+    controller.draw_stream_frame(runs, on_done=lambda ok: None)
+
+    assert len(proxy.queued) == 2, "the one streaming and the one held"
+    assert [seq for seq, _program in proxy.queued] == [1, 2], "each program is numbered"
+    assert proxy.plain == 0, "``draw_runs`` is not used on this path"
+    assert controller.drawing
+    assert controller._draw_timer is not None, "a program with no fence is still caught"
+
+    # Every report advances one program and tops the queue back up.
+    while controller._draw_slices or controller._draw_programs:
+        controller.on_draw_report(True)
+
+    assert [run for part in _sent(proxy) for run in part] == runs, "every run arrived once"
+    assert len({seq for seq, _program in proxy.queued}) == len(proxy.queued), (
+        "no program number is used twice"
+    )
+
+
+def test_a_pass_is_only_finished_by_the_report_of_its_last_program() -> None:
+    """The frame commits on the fence that ends it, not on the first one back."""
+    controller, _proxy, _app = _queued()
+    results: list[bool] = []
+
+    controller.draw_stream_frame(_runs(1200), on_done=results.append)
+    controller.on_draw_report(True)
+
+    assert results == [], "the pass is still painting"
+    assert controller.drawing
+
+    while controller._draw_slices or controller._draw_programs:
+        controller.on_draw_report(True)
+
+    assert results == [True]
+    assert not controller.drawing
+
+
+def test_the_draw_timeout_of_a_pipelined_frame_fails_it() -> None:
+    """A frame's baseline is a confirmed one: a fence nobody sends is a no."""
+    controller, _proxy, app = _queued()
+    results: list[bool] = []
+    controller.draw_stream_frame(_runs(1200), on_done=results.append)
+    ((callback, kwargs),) = app.timers.values()
+
+    callback(**kwargs)
+
+    assert results == [False]
+    assert not controller.drawing
+    assert controller.draw_failures == 1
+
+
+def test_a_report_for_a_program_that_is_not_owed_drops_the_pass() -> None:
+    """Two programs are outstanding, so a number the hub cannot place is damage.
+
+    A fence whose answer never came leaves exactly this: a report for a program
+    that is not the oldest one owed. Nothing can be matched to a picture after
+    that, so the pass ends in a whole paint (``draw_failures``).
+    """
+    controller, proxy, _app = _queued()
+    results: list[bool] = []
+    controller.draw_stream_frame(_runs(1200), on_done=results.append)
+    held = [seq for seq, _program in proxy.queued]
+
+    controller.on_draw_report(True, seq=held[1])
+
+    assert results == [False]
+    assert controller.draw_failures == 1
+    assert proxy.cancelled == 1, "the program the panel still holds is dropped"
+
+
+def test_a_pass_that_is_dropped_takes_the_program_the_panel_holds_with_it() -> None:
+    """A program nobody owns any more must not start on the next fence."""
+    controller, proxy, _app = _queued()
+    controller.draw_stream_frame(_runs(1200), on_done=lambda ok: None)
+
+    controller.cancel_draw()
+
+    assert proxy.cancelled == 1
+    assert not controller.drawing
+
+
+def test_a_pass_the_panel_took_whole_is_not_told_to_cancel() -> None:
+    """A pass that ended through its own last report leaves no program behind."""
+    controller, proxy, _app = _queued()
+    controller.draw_stream_frame(_runs(20), on_done=lambda ok: None)
+
+    controller.on_draw_report(True)
+
+    assert not controller.drawing
+    assert proxy.cancelled == 0

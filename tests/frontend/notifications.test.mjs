@@ -41,6 +41,33 @@ test('notification centre renders a dismissible popover and an empty state', () 
 import { notificationsView } from '../../custom_components/nspanel_haui/frontend/views/notifications.js';
 
 
+test('a queued notification names the picture its popup shows', () => {
+  const camera = flatten(notificationsView({
+    open: true,
+    notifications: [{ id: '1', device: 'kitchen', title: 'Doorbell', camera: 'camera.front_door' }],
+    onDismiss() {},
+    onClose() {},
+  }));
+  const image = flatten(notificationsView({
+    open: true,
+    notifications: [{ id: '2', device: 'kitchen', title: 'Parcel', image: '/local/parcel.jpg' }],
+    onDismiss() {},
+    onClose() {},
+  }));
+  const text = flatten(notificationsView({
+    open: true,
+    notifications: [{ id: '3', device: 'kitchen', title: 'Plain', message: 'No picture' }],
+    onDismiss() {},
+    onClose() {},
+  }));
+
+  assert.match(camera, /Camera: camera\.front_door/);
+  assert.match(image, /Image: \/local\/parcel\.jpg/);
+  // a notification without a picture says nothing about one
+  assert.doesNotMatch(text, /Camera:|Image:/);
+});
+
+
 test('the notification inbox loads the current server queue', async () => {
   const notification = { id: '42', device: 'kitchen', title: 'Doorbell' };
   const host = makeHost(panels, (method, path) => {
@@ -94,4 +121,31 @@ test('live notification events add and remove inbox entries', async () => {
 
   stopNotificationSubscription(host);
   assert.equal(unsubscribed, true);
+});
+
+test('a live notification event carries the picture the popup shows', async () => {
+  let callback;
+  const host = makeHost(panels, () => { throw new Error('no fetch'); });
+  host.hass.connection = {
+    subscribeEvents(handler) {
+      callback = handler;
+      return Promise.resolve(() => {});
+    },
+  };
+
+  subscribeNotifications(host);
+  await Promise.resolve();
+  callback({
+    data: {
+      id: '43',
+      device: 'kitchen',
+      state: 'added',
+      title: 'Doorbell',
+      image: '',
+      camera: 'camera.front_door',
+    },
+  });
+
+  assert.equal(host._notifications[0].camera, 'camera.front_door');
+  assert.equal(host._notifications[0].image, '');
 });

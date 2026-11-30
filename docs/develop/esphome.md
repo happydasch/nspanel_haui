@@ -31,7 +31,7 @@ make esphome-size                                 # newest image against its app
 
 Once the device is in Home Assistant, install the TFT with **Install** on its **HAUI Display** update entity, or let the hub install the version the firmware needs about a minute after connecting.
 
-`esphome/nextion_patch/` is the stock `nextion` component at 2026.11.0 plus two local changes: `upload_first_chunk_sent_` is never reset, so a TFT upload that fails and is retried requests the whole file again and stops after the first 4 KB with `Invalid range end`; and the upload names its own failures (`tft_upload_error_`) and marks the display's side of them (`tft_upload_display_fault()`), which is what lets the firmware retry at 115200 bps only what a lower rate can fix. Every config overrides the stock component through `external_components` with a **local source** (`path: nextion_patch`), never a git ref: a local path resolves against the config's own directory, so an installed panel that fetches this package at any ref compiles the patch that came with it. A git source instead let a build pair a fresh `display.yaml` with an older patch (`[tft_upload_http_buffer_size_tx] is an invalid option`), and once the patch carried C++ the firmware calls, a package from `dev` failed to compile against the patch of `master` (`no member named 'tft_upload_display_fault'`). Remove the patch and its override blocks once a released ESPHome contains the fix (conditions in `esphome/nextion_patch/README.md`), moving `min_version` and the `requirements-esphome.txt` pin together.
+`esphome/nextion_patch/` is the stock `nextion` component at 2026.11.0 plus two local changes: `upload_first_chunk_sent_` is never reset, so a TFT upload that fails and is retried requests the whole file again and stops after the first 4 KB with `Invalid range end`; and the upload names its own failures (`tft_upload_error_`) and marks the display side of them (`tft_upload_display_fault()`), which is what lets the firmware retry at 115200 bps only what a lower rate can fix. Every config overrides the stock component through `external_components` with a **local source** (`path: nextion_patch`), never a git ref: a local path resolves against the config’s own directory, so an installed panel that fetches this package at any ref compiles the patch that came with it. A git source instead let a build pair a fresh `display.yaml` with an older patch (`[tft_upload_http_buffer_size_tx] is an invalid option`), and once the patch carried C++ the firmware calls, a package from `dev` failed to compile against the patch of `master` (`no member named 'tft_upload_display_fault'`). Remove the patch and its override blocks once a released ESPHome contains the fix (conditions in `esphome/nextion_patch/README.md`), moving `min_version` and the `requirements-esphome.txt` pin together.
 
 ## Config
 
@@ -45,21 +45,21 @@ Once the device is in Home Assistant, install the TFT with **Install** on its **
 | `ap_password` | `!secret` | Fallback access point, SSID `$name` |
 | `tft_update_url` | release TFT URL | Compile-time fallback; the hub sends the URL of the TFT it installs |
 
-`esphome: loop_interval` is set to `2ms` instead of ESPHome's 16 ms default: the nextion pacer leaves at most one command per component phase, so the loop interval is the display's command spacing ([Nextion component](nextion.md#command-pacing-costs-one-component-phase-per-command)).
+`esphome: loop_interval` is set to `2ms` instead of ESPHome's 16 ms default: the nextion pacer leaves at most one command per component phase, so during a page render the loop interval is the display's command spacing ([Nextion component](nextion.md#command-pacing-costs-one-component-phase-per-command)). It is a whole-firmware knob rather than a display setting — every looping component runs at that rate, idle or not — and it is not a ceiling either: the display's own replies wake the loop, and a wake runs a complete component phase, so a draw runs the firmware at the panel's acknowledgement rate whatever the interval says ([Nextion component](nextion.md#every-acknowledgement-runs-a-component-phase)).
 
 ### Display baud
 
-The UART starts at 921600, the rate both shipped TFTs set in `Program.s`, or at the rate found on the previous boot. After boot the firmware waits 8 s for the Nextion; when it does not answer, `display_baud.yaml` power-cycles the display and probes the remembered rate, 921600, 115200, 9600 and the remaining Nextion rates, then stores the rate that answered. Every probe re-enables command returns (`bkcmd=3`): a display that was just power-cycled is back on its power-on defaults and answers no `get` otherwise, which would make a correct rate look silent. When no rate answers, the UART stays at 115200 — the rate every TFT before 0.4.6 and the stock one use — and the scan runs up to three more times a minute apart, so a missed banner cannot leave the panel without a display. A scan costs 8 s of handshake wait, 4 s of power cycle and 1.6 s per rate probed (100 ms flush, 1.5 s probe), so about 15 s when it finds the rate and about 35 s for a full sweep that finds none. Only the boot applies the rate remembered from the last one: a retry waits at whatever the last scan settled on, so a scan's 115200 fallback gets its window instead of being overwritten by the rate nothing answered at. Whichever path found the display republishes the device state with `display_baud` set to the live `id(haui_uart).get_baud_rate()`, so the editor's Diagnostics card shows the link speed the panel actually runs at; while no display answers it reports `0`, and the card shows **Unknown** rather than a rate nothing listens at. This is what lets a panel with an older 115200 TFT update over the air, and what makes the new rate survive a TFT upload (the upload reboots the ESP, so the same scan runs again). Do not lower `baud_rate` in `hardware.yaml` without rebuilding both TFTs; the scan is a fallback, not a substitute for matching rates.
+The UART starts at 921600, the rate both shipped TFTs set in `Program.s`, or at the rate found on the previous boot. After boot the firmware waits 8 s for the Nextion; when it does not answer, `display_baud.yaml` power-cycles the display and probes the remembered rate, 921600, 115200, 9600 and the remaining Nextion rates, then stores the rate that answered. Every probe re-enables command returns (`bkcmd=3`), because a display that was just power-cycled is back on its power-on defaults and answers no `get` otherwise, which would make a correct rate look silent. When no rate answers, the UART stays at 115200 (the rate every TFT before 0.4.6 and the stock one use) and the scan runs up to three more times a minute apart, so a missed banner cannot leave the panel without a display. A scan costs 8 s of handshake wait, 4 s of power cycle and 1.6 s per rate probed (100 ms flush, 1.5 s probe): about 15 s when it finds the rate, about 35 s for a full sweep that finds none. Only the boot applies the rate remembered from the last one; a retry waits at whatever the last scan settled on, so a scan 115200 fallback gets its window instead of being overwritten by the rate nothing answered at. Whichever path found the display republishes the device state with `display_baud` set to the live `id(haui_uart).get_baud_rate()`, so the editor Diagnostics card shows the link speed the panel actually runs at; while no display answers it reports `0` and the card shows **Unknown**. This is what lets a panel with an older 115200 TFT update over the air, and what makes the new rate survive a TFT upload (the upload reboots the ESP, so the same scan runs again). Do not lower `baud_rate` in `hardware.yaml` without rebuilding both TFTs; the scan is a fallback, not a substitute for matching rates.
 
 ### TFT transfer baud
 
-`upload_tft()` transfers at the rate the link runs at, 921600 with a current TFT. `prepare_tft_upload` (`scripts_common.yaml`) retries a transfer that the display itself failed once at 115200, the rate every TFT before 0.4.6 and the stock one use: a failed transfer leaves the Nextion waiting for data, so the retry power-cycles it through `screen_power` first. Only the display's own failures are retried — marked by `tft_upload_display_fault()` when the display refuses the upload, rejects a chunk or stops acknowledging one — because a download, range or heap error repeats at any rate and every retry costs another full transfer. The retry is also skipped when the link already runs at 115200, and it republishes `tft_upload_started`, so the hub re-arms its install timeout and a retry that outlives the first window is still one install. Nothing is remembered: a transfer starts at the link rate again, and the panel reboots after a successful upload and rescans anyway.
+`upload_tft()` transfers at the rate the link runs at, 921600 with a current TFT. `prepare_tft_upload` (`scripts_common.yaml`) retries a transfer that the display itself failed once at 115200, the rate every TFT before 0.4.6 and the stock one use: a failed transfer leaves the Nextion waiting for data, so the retry power-cycles it through `screen_power` first. Only the display’s own failures are retried — marked by `tft_upload_display_fault()` when the display refuses the upload, rejects a chunk or stops acknowledging one — because a download, range or heap error repeats at any rate and every retry costs another full transfer. The retry is skipped when the link already runs at 115200, and it republishes `tft_upload_started`, so the hub re-arms its install timeout and a retry that outlives the first window is still one install. Nothing is remembered: a transfer starts at the link rate again, and the panel reboots after a successful upload and rescans anyway.
 
 ### Encrypted native OTA
 
-Wireless installs (dashboard **Install → Wirelessly**, `esphome run`, `esphome upload`) use native OTA, encrypted with the device's API key: `base.yaml` sets a bare `encryption:` block that inherits `api_encryption_key`. There is no OTA password — next to an API key ESPHome warns that one wastes significant flash and RAM. The `on_begin` hook that suspends device activities still runs before every OTA, and the separate `http_request` OTA platform behind the hub's **HAUI Firmware** entity stays; wired flashing and hub firmware updates do not use native OTA.
+Wireless installs (dashboard **Install → Wirelessly**, `esphome run`, `esphome upload`) use native OTA, encrypted with the device API key: `base.yaml` sets a bare `encryption:` block that inherits `api_encryption_key`. There is no OTA password — next to an API key ESPHome warns that one wastes significant flash and RAM. The `on_begin` hook that suspends device activities still runs before every OTA, and the separate `http_request` OTA platform behind the hub **HAUI Firmware** entity stays; wired flashing and hub firmware updates do not use native OTA.
 
-A panel still running a password build needs one migration install: add this to your device YAML (the file that includes `nspanel_haui.yaml` as a package) with the password the panel was flashed with. ESPHome merges it into the package's OTA block and logs "Found and merged multiple configurations for ota platform esphome"; the upload answers the old firmware's password prompt in plaintext, and the new firmware accepts encrypted uploads only.
+A panel still running a password build needs one migration install: add the block below to your device YAML (the file that includes `nspanel_haui.yaml` as a package) with the password the panel was flashed with. ESPHome merges it into the package’s OTA block and logs "Found and merged multiple configurations for ota platform esphome"; the upload answers the old firmware’s password prompt in plaintext, and the new firmware accepts encrypted uploads only.
 
 ```yaml
 ota:
@@ -90,7 +90,7 @@ web_server:
 
 ## Hub ↔ firmware surface
 
-The event and action names are the stable API between the two sides: the hub calls actions, the firmware publishes events. Connection state lives in the globals in `esphome/nspanel_haui/globals.yaml` (`hub_availability`, `hub_heartbeat`, `hub_state_change_ms`, `hub_connection`, `haui_init`, `haui_display_state`), driven by `set_hub_connected`, `check_hub_connection` and `check_connection` in `scripts_connection.yaml` — see [Communication](communication.md#timeout-and-reconnection).
+The event and action names are the stable API between the two sides. Connection state lives in the globals in `esphome/nspanel_haui/globals.yaml` (`hub_availability`, `hub_heartbeat`, `hub_state_change_ms`, `hub_connection`, `haui_init`, `haui_display_state`), driven by `set_hub_connected`, `check_hub_connection` and `check_connection` in `scripts_connection.yaml` — see [Communication](communication.md#timeout-and-reconnection).
 
 ### Events
 
@@ -116,7 +116,7 @@ Device → hub events, published under the `esphome.` prefix (`esphome.heartbeat
 | `tft_upload_started` | The TFT URL the panel accepted; the upload is running. Sent from `prepare_tft_upload` before the blocking transfer, so the hub can restart its install timeout. |
 | `tft_upload_failed` | Why `upload_tft()` returned false: no network, an upload already running, the display refusing to leave reparse mode or the upload, the HTTP client failing, `HTTP <code>`, a server without range support, a file size out of range, a display-rejected chunk. A successful upload reboots inside the uploader, so there is no success event. |
 
-The HAUI integration version is reported separately in the hub's status payload and is expected to match the firmware's `yaml_version`. The device reports its installed `tft_version` and the firmware-required `tft_required_version` separately, because a firmware release may reuse or require a newer TFT. `hub_api_version` is the firmware ↔ hub contract version; the hub compares its major part and reports a mismatch instead of guessing at an unknown payload.
+The HAUI integration version is reported separately in the hub status payload and is expected to match the firmware `yaml_version`. The device reports its installed `tft_version` and the firmware-required `tft_required_version` separately, because a firmware release may reuse or require a newer TFT; `hub_api_version` is the firmware ↔ hub contract version, and the hub compares its major part and reports a mismatch instead of guessing at an unknown payload.
 
 ### Actions
 
@@ -134,6 +134,8 @@ Hub → device actions (ESPHome Native API service calls):
 | `send_command` (`cmd`) / `send_commands` (`commands`: string[]) | Send one or more commands to the Nextion display. |
 | `goto_page` (`page`) | Switch the active display page. |
 | `draw_runs` (`program`) | Draw one slice of an image: runs in the format the firmware reports as `draw_format` — `2` is `x,y,w,h,colour` in base 36 ("3c,1s,8,8,1ekf"), `1` (and any firmware that predates the field) is the `fill x,y,w,h,colour` instruction itself — joined with `;`, prepared and sliced by the hub (`haui/utils/draw_wire.py`) and streamed with the pacer switched off and `draw_window` fills kept in flight, so a slice takes as long as the display needs to acknowledge its runs instead of its run count times `command_spacing` ([pacing](nextion.md#a-draw-paces-itself-instead)); a firmware that reports format 1 has no such pacing, so the hub cuts its slices at 64 runs (`draw_wire.LEGACY_SLICE_RUNS`) to keep the display's receive buffer from overflowing. With format 2 the firmware decodes each run back into `fill x,y,w,h,colour`; with format 1 it sends the run as it is. The hub reads `draw_format` from the handshake and packs accordingly, so a panel is never sent a program its firmware would refuse. Refused while a TFT upload runs, while the display has not answered, over 9,000 characters, and when that many would leave less than `draw_heap_reserve` of the largest free heap block (staging the program is a second copy of it, and a failed allocation aborts the panel); a run that does not decode, or one the queue did not take after `send_command()` reported the display as awake, is counted and reported as `ok: false` instead of being sent. The hub sends one slice per report and prints the whole image in `nspanel_haui.show_image`; use that action instead of calling it directly. |
+| `draw_queue` (`program`, `seq`) | `draw_runs`, numbered, for a panel that takes one program ahead: a program that arrives while one streams is held and starts the moment its fence is queued. Only a firmware that reports `draw_pipeline: 1` is sent one ([pacing](nextion.md#a-panel-that-takes-one-program-ahead)). |
+| `draw_cancel` | Drop the program streaming and the one held behind it, and restore the pacer. The hub sends it whenever it gives up on a pass ([pacing](nextion.md#a-panel-that-takes-one-program-ahead)). |
 | `set_brightness` (`intensity`) | Change display brightness. |
 | `display_off` / `display_on` | Hardware sleep and wake (no-hub path). |
 | `install_firmware_url` (`url`, `md5sum`) | Flash the OTA image at `url`. The hub sends it for every firmware install; use `nspanel_haui.update_firmware`, the **HAUI Firmware** entity or the editor's **Updates** sidebar instead — they track the install. |
@@ -148,145 +150,28 @@ An action that hands one of its variables to a script must write `!lambda 'retur
 
 ### A camera stream needs no firmware of its own
 
-`nspanel_haui.start_camera_stream` sends an ordinary draw program per frame, so the
-firmware's `draw_runs` action, its slicing and its pacing are all it needs: there is
-no stream action, and adding one is a decline until a measurement asks for it
-(`nextion.md#a-delta-pass-is-what-would-make-a-stream-possible`).
+`nspanel_haui.start_camera_stream` sends an ordinary draw program per frame, so the firmware's `draw_runs` action, its slicing and its pacing are all it needs: there is no stream action, and adding one needs a measurement the per-frame draw cannot meet ([a delta compares against what the panel shows](nextion.md#a-delta-compares-against-what-the-panel-shows)).
 
-What the hub does per frame, and why:
+- `haui/utils/image_stream.py` plans the frame off the worker: decoded and fitted exactly as `show_image` fits it (`image_program.fit_image`), reduced to a cell grid and compared against **the grid the panel is showing**, so only cells past the dead band are repainted.
+- `hub/camera_stream.py` owns the loop: one `asyncio` task per panel that fetches the snapshot (`camera.async_get_image`, scaled by the camera when it can), decodes and plans it in the executor and sends on the app's worker; `async_get_image` returns the camera's *encoded* bytes, so the decode is the stream's own step (`image_program.decode_image`) and a frame it cannot read is one refused frame, not a dead stream. Every decision about whether a frame may be sent is made on the worker, where the page and the display state are owned.
+- **Startup paints the same snapshot in stages:** one background fill with large blocks, then finer layers up to the selected quality and full-paint budget, an acknowledgement releasing the next startup pass immediately without waiting for the frame timer or another snapshot; the first draw's log separates capture, submission and completion time.
+- **A frame is dropped, never queued,** while `HAUIESPHomeController.drawing` is true (the loop checks the draw slot before decoding, the worker again before submitting). The painted grid advances only after the final slice is acknowledged, and a failed or timed-out camera pass releases the draw slot and invalidates the baseline, so the next frame paints the whole rectangle instead of sending a delta against a partial image.
+- A stream frame uses the same draw transport as a still image and both answer the same fence: the panel reports a slice when its last run is on the wire, and a Simulated preview's virtual firmware reports it after the time those fills would take (`virtual_app.VirtualESPHomeProxy._arm_fence`), holding one program behind the one it paints as a current panel's firmware does (`draw_pipeline`). Each successful slice goes into the page replay and out to Live as the decoded instructions the firmware received; replay keeps the latest fill per identical rectangle, prunes earlier fills under the first fill of *every* confirmed pass, and is bounded (`REPLAY_FILLS`, the size of one detailed full-page paint) so a moving scene cannot grow it for the length of the stream. Attaching or stopping a stream needs no extra draw and cannot replace the current picture with its baseline.
+- **After startup, a full paint is only for a new grid or recovery** — no stream schedules periodic ones (`REFRESH_EVERY` is 0 and `start_page_stream` passes 0), and every whole paint names its reason (`DeltaPlanner.full_reason`, the `WHOLE_*` constants) and logs one line for it. A whole paint clears the rectangle first and reads as the picture being redrawn, while the dead band catches drift cell by cell. The rectangle is painted whole again when it may not still be the picture the planner painted: a render that drew the page's own widgets there (`NSPanelHAUI.repaint_camera_page_frame`), a pass the panel lost (`draw_failures`), or any other program that painted into it — `show_image`/`clear_image`, the media cover art, a page's own draw — which reports the rectangle it painted (`NSPanelHAUI.paint_rect` → `camera_stream.repaint_rect`) and only wakes a stream whose rectangle it overlaps. A refresh repaints widgets, not the page background, so it asks for nothing.
+- A re-render keeps the running stream: `CameraStream.signature` compares the cell the page *asked* for, not the planner's, so a stream that had to coarsen to keep up is still the picture the page wants and is not restarted. The stop a page's cleanup asks for is only a *request* (`CameraStream.request_stop`): a page that is set again starts its stream in the same worker turn, withdraws it (`cancel_stop`) and keeps the picture.
+- The stream ends on a page change, a sleeping display, a TFT install, an app that stopped, a camera that missed `MAX_CAMERA_FAILURES` snapshots in a row, or `stop_camera_stream`; all of those converge on one teardown, which also removes the camera fetch loop, and `async_unload_entry` stops every stream so none outlives the entry. A TFT install is refused twice over: the loop stops once (`CameraStream._frame_status` reads `update.tft_install_active`) and no program may be started while it runs (`_start_draw` calls `_display_busy()`), because the firmware answers `ok=false` to everything and the panel reboots into a page that is drawn again.
 
-- `haui/utils/image_stream.py` plans it off the worker: the frame is decoded and
-  fitted exactly as `show_image` fits it (`image_program.fit_image`), reduced to a
-  cell grid, and compared against **the grid the panel is showing** - not against
-  the previous frame. A cell is repainted only when it has moved further than the
-  dead band (24 per channel by default), which is what makes camera noise and a
-  flickering light cost nothing. Frame-to-frame diffing was measured at 293 runs
-  per frame on the same sequence where the painted model needs 12.
-- `hub/camera_stream.py` owns the loop: one `asyncio` task per panel that fetches
-  the snapshot (`camera.async_get_image`, scaled by the camera when it can),
-  decodes and plans it in the executor, and sends on the app's worker.
-  `async_get_image` returns the camera's *encoded* bytes, not pixels, so the decode
-  is the stream's own step (`image_program.decode_image`) and a frame it cannot
-  read is one refused frame, not a dead stream. Every decision about
-  whether a frame may be sent is made on the worker, where the page and the
-  display state are owned, so the loop never reads worker state from the loop.
-- **Startup paints the same snapshot in stages:** one background fill with large
-  blocks, then finer layers up to the selected quality and full-paint budget.
-  An acknowledgement releases the next startup pass immediately, without waiting
-  for the steady-state frame timer or fetching another snapshot. The first draw's
-  log separates capture, submission, and completion time.
-- **A frame is dropped, never queued,** while `HAUIESPHomeController.drawing` is
-  true. The loop normally checks the draw slot before decoding; the worker checks
-  again before submitting. The painted grid advances only after the final slice
-  is acknowledged. A failed or timed-out camera pass releases the draw slot and
-  invalidates the baseline so the next frame paints the whole rectangle instead
-  of sending a delta against a partial image.
-- A stream frame uses the same draw transport as a still image, and both transports
-  answer the same fence: the panel reports a slice when its last run is on the wire,
-  and the virtual firmware of a Simulated preview reports it after the time those
-  fills would take (`VirtualESPHomeProxy._schedule_fence`), so the preview shows the
-  same busy display and the same refused slice. Each successful slice goes into the
-  page replay and out to Live as the decoded instructions the firmware received.
-  Replay keeps the latest fill for an identical rectangle and prunes earlier fills
-  under the first fill of *every* confirmed pass, not under the bounding box of
-  sparse changes. It is also bounded (`REPLAY_FILLS` in this controller's module,
-  the size of one detailed full-page paint): a camera page never repaints its
-  rectangle whole, so without that bound every distinct fill a moving scene
-  produces would stay in the replay for the length of the stream. Attaching or
-  stopping a stream needs no extra draw and cannot replace the current picture with
-  its original baseline.
-- **After startup, a full paint is only for a new grid or recovery.** A page's
-  stream is built with `refresh_every=0` (`start_page_stream` fixes it), so it
-  does not schedule periodic full paints.
-  A delta is
-  only true while the panel still shows the picture the planner painted, so the
-  rectangle is painted whole again when it may not: a render that drew the page's
-  own widgets there (`NSPanelHAUI.repaint_camera_page_frame`), a pass the panel
-  lost (`draw_failures`), or any other program that painted into it - a
-  `show_image`/`clear_image`, the media page's cover art, a page's own draw - which
-  reports the rectangle it painted (`NSPanelHAUI.paint_rect` →
-  `camera_stream.repaint_rect`) and only wakes a stream whose rectangle it overlaps.
-  Without that the deltas would compose on top of a picture
-  that is no longer on the display - changed cells only, the rest left as it was.
-  A refresh repaints widgets, not the page background, so it asks for nothing.
-  A re-render also keeps the running stream: `CameraStream.signature` compares the
-  cell the page *asked* for, not the planner's, so a stream that had to coarsen
-  to keep up is still the picture the page wants - restarting it would paint the
-  whole rectangle again for a picture the display already shows. The stop a page's
-  cleanup asks for is only a *request* (`CameraStream.request_stop`): a page that is
-  set again starts its stream in the same worker turn, withdraws it
-  (`cancel_stop`) and keeps the picture, where the scheduled stop would otherwise
-  land on the stream the start had just decided to keep.
-- The stream ends on a page change, a sleeping display, a TFT install, an app that
-  stopped, a camera that missed `MAX_CAMERA_FAILURES` snapshots in a row, or
-  `stop_camera_stream`. All of those paths converge on the same teardown, which is
-  also where the camera fetch loop is removed; `async_unload_entry` stops every
-  stream so none outlives the entry. A TFT install is refused twice over: the loop
-  stops once (`CameraStream._frame_status` reads `update.tft_install_active`) and no
-  program may be started at all while it runs (`_start_draw` calls
-  `_display_busy()`), because the firmware answers `ok=false` to everything and the
-  panel reboots into a page that is drawn again.
-
-The frame budget is what the picture trades against: a frame over `max_runs` is
-planned again at a coarser cell (never truncated), and the cell stays coarser while
-the scene is busy. Measured per frame on a textured 480x320 picture with a walking
-subject: ~24 runs at cell 8, ~10 at cell 12, 0 when nothing moves - and 786-1998
-runs for a camera that pans, which is why a moving camera is the one case this
-cannot make usable.
+The frame budget is what the picture trades against: a frame over `max_runs` is planned again at a coarser cell (never truncated), and the cell stays coarser while the scene is busy. Measured per frame on a textured 480x320 picture with a walking subject: ~24 runs at cell 8, ~10 at cell 12, 0 when nothing moves — and 786-1998 runs for a camera that pans, which is why a moving camera is the one case this cannot make usable.
 
 ### The camera page is one of the stream's callers
 
-`haui/page/camera.py` does not draw anything itself: it owns the display's camera page
-(page id 20) and hands that page's view area (`tView`) to the stream as its
-rectangle (`PICTURE_RECT`, per orientation, cropped to fill) - the widget's own
-compiled coordinates, the way the media page's cover art goes where its icon widget
-is - and stays out of the way. Four things follow from a stream being started by a
-page rather than by a service:
+`haui/page/camera.py` draws nothing itself: it owns the display's camera page (page id 20) and hands that page's view area (`tView`) to the stream as its rectangle (`PICTURE_RECT`, per orientation, cropped to fill) — the widget's own compiled coordinates, the way the media page's cover art goes where its icon widget is.
 
-- **The bridge is worker-to-loop, never a wait.** A page starts on the app's
-  worker; `NSPanelHAUI.start_camera_page_stream` / `stop_camera_page_stream` only
-  schedule `start_page_stream` / `stop_page_stream` on the event loop, so a
-  replacement cannot interleave with a service call - and it is one step, because
-  `CameraStream.async_start` stops the replaced stream itself: neither entry path
-  (the page or the service) stops it first. The stop a page's cleanup asks for is
-  a request until the loop acts on it, and a page that is set again withdraws it
-  in the same worker turn - see the stop token above.
-- **The panel start asks for the stream; a render does not.** `start_panel` hands
-  the rectangle over once, when the page that will show the picture is up. A render
-  repaints widgets, not the page background, so the picture on the display survives
-  it, and it costs nothing once the picture is up: the page asks for a stream with
-  the picture's own signature (camera, rectangle, cover, refresh, density and
-  budgets - a page's stream crops and never repaints on a timer, and those two are
-  fixed where it is built) and `start_page_stream` keeps the running one when it
-  matches - its
-  planner is the model of what the display shows, and a replacement would repaint a
-  whole frame the panel already has. A page that *is* drawn again - a reload, a
-  theme change, a second panel on the same page - asks that running stream for a
-  whole paint (`repaint_camera_page_frame`) instead of replaying the frame the page
-  remembers: one paint path, and it is the current picture, not the one from
-  minutes ago. A render that finds no picture (`camera_page_frame()` empty) leaves
-  the placeholder up.
-- **The placeholder belongs to the page.** The stream hides *Waiting for the
-  camera* before submitting the first draw; hiding it after acknowledgement could
-  repaint the widget over the picture. A card render that is not streaming can
-  still show the placeholder.
-- **The quality is the whole of the panel's tuning.** The page's `quality` option
-  resolves through `image_stream.QUALITY` to a cell size, a rate and two run
-  budgets, so the editor never offers a frame rate the display cannot paint: the
-  stream is started at the quality's density and `min_cell` pins it there, so a
-  calm scene cannot sharpen past what the panel was set to (the service's `cell`
-  is a mere starting point and still refines to `MIN_CELL_PX`).
-- **The area is the page's to change, and a rectangle is a stream's.** The header's
-  zoom button (the QR page's magnifier, `FNC_ZOOM`) swaps `PICTURE_RECT` for
-  `FULL_RECT` - the whole content below the header - and back, hiding the page's
-  own shortcut buttons while the picture covers them: a Nextion sends a touch to
-  the widget under the finger, so a button merely painted over would still take
-  taps. Because the rectangle is part of `CameraStream.signature`, the switch ends
-  one stream and starts another, which paints its whole area; the page clears the
-  content area to its background colour first, since the layout it came from owned
-  pixels the new one does not. A card of the panel plans its picture in the same
-  area (`picture_rect(portrait, enlarged)`). An enlarged page also holds off the
-  idle page (`suspends_auto_page`), like the QR page's big code.
+- **The bridge is worker-to-loop, never a wait.** A page starts on the app's worker, and `NSPanelHAUI.start_camera_page_stream` / `stop_camera_page_stream` only schedule `start_page_stream` / `stop_page_stream` on the event loop, so a replacement cannot interleave with a service call — and it is one step, because `CameraStream.async_start` stops the replaced stream itself. The stop a page's cleanup asks for is a request until the loop acts on it, and a page that is set again withdraws it in the same worker turn.
+- **The panel start asks for the stream; a render does not.** `start_panel` hands the rectangle over once, when the page that will show the picture is up; a render repaints widgets, not the page background, so the picture survives it. The page asks for a stream with the picture's own signature (camera, rectangle, cover, refresh, density and budgets — a page's stream crops and never repaints on a timer) and `start_page_stream` keeps the running one when it matches, because its planner is the model of what the display shows. A page that *is* drawn again (a reload, a theme change, a second panel on the same page) asks that running stream for a whole paint (`repaint_camera_page_frame`) instead of replaying the frame the page remembers, and a render that finds no picture (`camera_page_frame()` empty) leaves the placeholder up.
+- **The placeholder belongs to the page:** the stream hides *Waiting for the camera* before submitting the first draw, because hiding it after acknowledgement could repaint the widget over the picture; a card render that is not streaming can still show the placeholder.
+- **The quality is the whole of the panel's tuning.** The page's `quality` option resolves through `image_stream.QUALITY` to a cell size, a rate and two run budgets, so the editor never offers a frame rate the display cannot paint; the stream starts at the quality's density and the cell only ever coarsens, so a calm scene cannot sharpen past what the panel was set to. `start_camera_stream` takes the same three qualities and nothing else.
+- **The area is the page's to change, and a rectangle is a stream's.** The header's zoom button (the QR page's magnifier, `FNC_ZOOM`) swaps `PICTURE_RECT` for `FULL_RECT` (the whole content below the header) and back, hiding the page's own shortcut buttons while the picture covers them, because a Nextion sends a touch to the widget under the finger and a button merely painted over would still take taps. The rectangle is part of `CameraStream.signature`, so the switch ends one stream and starts another that paints its whole area, and the page clears the content area to its background colour first, since the layout it came from owned pixels the new one does not. A card of the panel plans its picture in the same area (`picture_rect(portrait, enlarged)`), and an enlarged page holds off the idle page (`suspends_auto_page`), like the QR page's big code, and keeps the display lit (`suspends_auto_dimming`): the firmware's interaction clock is rewound every second, so the picture never dims while it is being watched.
 
 ## Page
 

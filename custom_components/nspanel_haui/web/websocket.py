@@ -8,7 +8,7 @@ has commands of its own (``preview/live_panel.py``).
 - ``nspanel_haui/virtual_panel/subscribe`` attaches a sandbox preview to the
   device's app and streams its display output to the editor until the
   subscription is closed. The first message is ``{"type": "started", ...}``;
-  the others are the messages of ``virtual_panel.VirtualESPHomeProxy`` and the
+  the others are the messages of ``virtual_app.VirtualESPHomeProxy`` and the
   hardware buttons' lights. From then on the app mirrors the device's
   notification queue, and the last subscription closing drops the simulated
   states with it.

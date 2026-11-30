@@ -18,6 +18,11 @@ Two rules shape this module:
   ``entity_picture`` as a path on its own API (``/api/media_player_proxy/...``,
   with the player's token in the query), which needs Home Assistant's internal
   address; an internet station publishes a full URL, which is used as it is.
+
+A cover the panel drew whole is kept for its card (``CoverPrograms``): a card
+render replays what the hub sent, because it has neither the network nor the
+app's worker, so the confirmed program is the only way a card of a media page
+can show the picture the panel shows.
 """
 
 from __future__ import annotations
@@ -49,9 +54,9 @@ COVER_MAX_BYTES: Final = 4 * 1024 * 1024
 #: on a sleeve), which reads as a mosaic. The last step to cell 1 costs 6 200-
 #: 8 000 runs on a sleeve and 5 965-6 153 on the larger info area, so 8 000 is
 #: what buys it; the worst case is then about 12 s at a panel's measured 657
-#: fills/s, while the coarse layers in front of it put the picture on the sleeve
-#: within half a second and a new track replaces a pass in flight instead of
-#: queueing behind this one.
+#: fills/s, while the layers in front of it put the picture on the sleeve in a
+#: tenth of a second (16-pixel blocks, then 8 at half a second, then 4) and a new
+#: track replaces a pass in flight instead of queueing behind this one.
 COVER_RUN_BUDGET: Final = 8000
 #: Per-channel delta that still merges into one run, coarser than the module
 #: default (``image_program.COLOUR_TOLERANCE``) because a cover is small art seen
@@ -65,6 +70,10 @@ COVER_TOLERANCE: Final = 16
 #: Seconds a cover may take to arrive. Long enough for a slow station logo, short
 #: enough that the off-worker pool is not held by a server that will not answer.
 COVER_FETCH_TIMEOUT: Final = 10
+#: Cover programs one panel keeps (``CoverPrograms``). A program is thousands of
+#: fills, so this is the handful a person goes back and forth between - two
+#: players' cards, the track that was on before this one - and not a history.
+COVER_CACHE_LIMIT: Final = 4
 _COVER_CHUNK_BYTES: Final = 64 * 1024
 #: The only schemes a cover is fetched over. The URL is an integration's
 #: ``entity_picture``, not something this hub chose, so it may address nothing else.
@@ -73,6 +82,41 @@ _PICTURE_SCHEMES: Final = ("http", "https")
 
 class MediaCoverError(RuntimeError):
     """A cover could not be fetched or turned into a draw program."""
+
+
+class CoverPrograms:
+    """The cover programs this panel drew, so a card can replay one without fetching.
+
+    A card and the docs gallery render a page with neither the network nor the
+    app's worker (``panel_render._RenderApp.request_picture``), so the only picture they can
+    show is one the hub already sent. A page asks for a picture by URL, so the
+    program is kept with that URL and with the rectangle it was planned for: a
+    card of a track the panel never drew keeps the player's icon instead of
+    showing the previous track's cover, and a program planned for another
+    rectangle is never squeezed into this one.
+
+    Only a pass that arrived whole is recorded (``MediaPage._cover_drawn``): a
+    half-drawn picture is not the picture the panel shows.
+    """
+
+    def __init__(self, limit: int = COVER_CACHE_LIMIT) -> None:
+        self._limit = limit
+        # Oldest first, so the one to drop is the one that was read farthest back.
+        self._programs: dict[tuple[str, Rect], list[str]] = {}
+
+    def remember(self, url: str, rect: Rect, runs: list[str]) -> None:
+        """Keep the program that painted ``url`` into ``rect``."""
+        if not url or not runs:
+            return
+        key = (url, rect)
+        self._programs.pop(key, None)
+        self._programs[key] = list(runs)
+        while len(self._programs) > self._limit:
+            del self._programs[next(iter(self._programs))]
+
+    def program(self, url: str, rect: Rect) -> list[str]:
+        """The program this panel drew for ``url`` in ``rect``; empty when it drew none."""
+        return list(self._programs.get((url, rect), ()))
 
 
 def absolute_url(url: str, base: str) -> str:
@@ -125,7 +169,9 @@ def cover_runs(
     moment to cross the link shows something at once instead of leaving its area
     empty. The layers come out of the runs the picture's own plan leaves over, so
     they cost it no detail, and a picture already at its finest grid is sent once
-    (``image_plan``).
+    (``image_plan``). Only the first pass clears the sleeve: the passes after it
+    repaint the blocks the one before got wrong, so the picture is never wiped back
+    to the canvas colour (a flat sleeve) while the finer pass crosses the link.
 
     Args:
         url: The full address of the picture.

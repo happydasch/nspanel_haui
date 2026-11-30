@@ -1551,7 +1551,12 @@ def test_a_card_of_an_enlarged_panel_plans_the_whole_content(env):
 
 
 def test_a_card_fetches_the_snapshot_of_a_camera_no_device_shows(env, monkeypatch):
-    """A real camera's picture comes from Home Assistant, sized for the panel."""
+    """A real camera's picture comes from Home Assistant, sized for the panel.
+
+    Asked for finer than the picture area, the way the stream asks for it: the card
+    previews the picture the panel would draw, grain and all averaged by the block
+    a cell is.
+    """
     picture = BytesIO()
     Image.new("RGB", (64, 48), (200, 40, 40)).save(picture, format="PNG")
     calls = _stub_camera(monkeypatch, content=picture.getvalue())
@@ -1561,7 +1566,8 @@ def test_a_card_fetches_the_snapshot_of_a_camera_no_device_shows(env, monkeypatc
     runs = _run(env, _camera_frame(host, panel))
 
     rect = picture_rect(False)
-    assert calls == [("camera.driveway", rect.w, rect.h)], "one snapshot, at the picture area"
+    width, height = camera_stream.snapshot_size(rect)
+    assert calls == [("camera.driveway", width, height)], "one snapshot, finer than the picture area"
     assert runs == camera_stream.plan_still_frame(
         picture.getvalue(), rect, QUALITY[DEFAULT_QUALITY]
     )
@@ -1579,7 +1585,7 @@ def test_a_portrait_device_plans_the_picture_in_its_own_area(env, monkeypatch):
         _camera_frame(host, {"type": "camera", "item": {"item": "camera.driveway"}}),
     )
 
-    assert calls == [("camera.driveway", picture_rect(True).w, picture_rect(True).h)]
+    assert calls == [("camera.driveway", *camera_stream.snapshot_size(picture_rect(True)))]
 
 
 def test_a_card_keeps_the_placeholder_when_the_camera_gives_nothing(env, monkeypatch):
@@ -1612,7 +1618,7 @@ def test_a_sample_camera_previews_the_instance_s_own_camera(env, monkeypatch):
     runs = _run(env, _camera_frame(host, {"type": "camera", "item": {"item": item}}))
 
     rect = picture_rect(False)
-    assert calls == [("camera.driveway", rect.w, rect.h)]
+    assert calls == [("camera.driveway", *camera_stream.snapshot_size(rect))]
     assert runs == camera_stream.plan_still_frame(
         picture.getvalue(), rect, QUALITY[DEFAULT_QUALITY]
     )

@@ -861,22 +861,31 @@ def test_a_draw_streams_unpaced_and_every_way_it_ends_restores_the_pacer():
 
     A refusal, a stalled display, a finished program and a page change all end
     in a restored spacing: a pacer left at zero would send page renders as fast
-    as the UART takes them.
+    as the UART takes them. The report restores it only when no program owns the
+    panel any more — a program that started behind the one reporting
+    (``haui_draw_follow``) is already streaming and must keep the pacer off, or
+    its remaining runs go out at the render pace instead of the display's.
     """
     image = _read("image.yaml")
     assert int(_substitution(image, "draw_spacing")) < _pace_ms()
     assert "id(haui_disp).set_command_spacing(${draw_spacing})" in image
-    report = image.split("id: haui_draw_report", 1)[1]
-    assert "set_command_spacing(${command_spacing_ms})" in report
+    report = image.split("id: haui_draw_report", 1)[1].split("- id:", 1)[0]
+    pacer = "set_command_spacing(${command_spacing_ms})"
+    assert f"if (!id(haui_draw_ok)) id(haui_disp).{pacer};" in report
+    # …and only after the ended program is forgotten, which is what makes "no
+    # program left" the question the guard asks.
+    assert report.index("id(haui_draw_ok) = false;") < report.index(pacer)
     # A page change gives up the pass through the same script the hub uses, so
     # the pacer comes back and the program the panel holds behind the streaming
-    # one goes with it.
+    # one goes with it. Cancelling stops every program, so it restores the pace
+    # unconditionally.
     goto = _read("scripts_display.yaml").split("id: goto_page", 1)[1].split("- id:", 1)[0]
     assert "script.execute: haui_draw_cancel" in goto
     cancel = image.split("id: haui_draw_cancel", 1)[1].split("- id:", 1)[0]
     assert "id(haui_draw_runs).stop();" in cancel
     assert "id(haui_draw_enqueue_batch).stop();" in cancel
     assert "set_command_spacing(${command_spacing_ms})" in cancel
+    assert "if (!id(haui_draw_ok)) id(haui_disp).set_command_spacing" not in cancel
 
 
 def test_a_run_is_counted_sent_only_when_the_queue_grew():
@@ -935,8 +944,24 @@ def test_the_hub_packs_only_numbers_the_firmware_decoder_accepts():
         packed = pack_run(run)
         assert all(0 <= int(part, 36) <= 65535 for part in packed.split(","))
         assert unpack_run(packed) == run
-    # The decoder rejects a field before it can overflow the packed number.
-    assert "field[index] > 65535 / 36" in _read("image.yaml")
+    # The decoder rejects a field before it can overflow the packed number, and
+    # the bound is exact: floor(65535 / 36) would let 65555 through, a colour
+    # above RGB565 and a coordinate past the panel.
+    image = _read("image.yaml")
+    assert "field[index] > (65535 - digit) / 36" in image
+
+
+def test_a_programs_run_count_is_its_non_empty_segments():
+    """A stray ``;`` is not a run, and counting it fails a slice sent whole.
+
+    The count decides ``ok`` (``sent == run_count``) while the enqueue pass skips
+    empty segments, so a trailing or doubled separator would report a finished
+    program as failed and cost the hub a whole repaint.
+    """
+    image = _read("image.yaml")
+    assert "program[i] != ';' && (i == 0 || program[i - 1] == ';')" in image
+    # The enqueue pass skips the same empty segments it does not count.
+    assert "if (!packed.empty()) {" in image
 
 
 def test_a_draw_that_stalls_is_reported_instead_of_polling_forever():

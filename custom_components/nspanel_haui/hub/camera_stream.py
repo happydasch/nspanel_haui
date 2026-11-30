@@ -115,11 +115,28 @@ STREAM_SUMMARY_INTERVAL: Final = 30.0
 LOST_OUTCOMES: Final = ("busy", "idle", "stale", "failed")
 
 #: Calm frames - nothing to paint, or next to nothing - before a stream that a busy
-#: scene coarsened asks for its picture's detail at the cell its page gave it.
-REFINE_AFTER_CALM_FRAMES: Final = 10
+#: scene coarsened asks for its picture's detail at the cell its page gave it. A calm
+#: scene sends nothing, so these frames cost the stream its snapshot and its plan and
+#: no display time at all; at High's one frame a second three of them are three
+#: seconds between a scene settling and its detail arriving.
+REFINE_AFTER_CALM_FRAMES: Final = 3
 #: Seconds between two detail passes a refine may cost. A calm scene sends nothing,
-#: so this only bounds how often a picture that keeps calming is drawn again.
-REFINE_INTERVAL: Final = 15.0
+#: so this only bounds how often a picture that keeps calming is drawn again - it
+#: must stay short enough that the picture a busy moment coarsened is sharp again
+#: while the viewer is still looking at it.
+REFINE_INTERVAL: Final = 4.0
+
+#: Multiple of its rectangle a stream asks the camera a snapshot in. A frame the
+#: size of the rectangle has one pixel per display pixel, so its grain reaches the
+#: planner pixel by pixel and the only way to be rid of it is to blur the picture
+#: itself; a frame three times as fine loses it in the ``BOX`` average the planner
+#: grids it with - nine source pixels per display pixel - and keeps the detail the
+#: grain was hiding. The frame's size costs the camera and the decode step, not the
+#: display: a run count does not change with the frame's resolution.
+SNAPSHOT_SCALE: Final = 3
+#: Longest side a snapshot is asked in, so a large rectangle still asks for a frame
+#: a camera answers cheaply.
+MAX_SNAPSHOT_SIDE: Final = 1024
 
 #: The stream running on each panel, by app name. A panel shows one at a time:
 #: a second start replaces the first, the way a second draw replaces the first.
@@ -129,6 +146,24 @@ _STREAMS: dict[str, CameraStream] = {}
 #: so a stream never reuses its own frame (that would halve a stream's frame rate),
 #: and the entries are pruned when they are past their window.
 _SNAPSHOTS: dict[tuple[str, int, int], tuple[float, bytes, str]] = {}
+
+
+def snapshot_size(rect: Rect) -> tuple[int, int]:
+    """The size a camera is asked for a picture of ``rect``.
+
+    ``SNAPSHOT_SCALE`` times the rectangle, both sides scaled alike so the frame has
+    the rectangle's aspect (``cover`` then crops nothing of it), and capped at
+    ``MAX_SNAPSHOT_SIDE``. Every path that draws a camera picture asks this: a card
+    of a panel no device shows plans the same picture the panel would.
+
+    Args:
+        rect: The picture area, in display pixels.
+
+    Returns:
+        The ``(width, height)`` to ask ``camera.async_get_image`` for.
+    """
+    scale = min(SNAPSHOT_SCALE, MAX_SNAPSHOT_SIDE / max(rect.w, rect.h))
+    return (max(rect.w, round(rect.w * scale)), max(rect.h, round(rect.h * scale)))
 
 
 def _average(total: float, count: float) -> float:
@@ -705,7 +740,9 @@ class CameraStream:
         ``camera.async_get_image`` hands back the picture's *bytes* - the JPEG or
         PNG the camera produced, scaled by the camera when it can - not pixels,
         so decoding belongs to the stream's own CPU step (``_plan``) and never to
-        the event loop.
+        the event loop. It is asked for ``snapshot_size`` - twice the rectangle -
+        so the grain of a frame the size of the rectangle never reaches the
+        planner one display pixel at a time.
 
         A snapshot is shared with the hub's other streams of the same camera at the
         same size (``_SNAPSHOTS``): two panels drawing one camera asked it for a
@@ -713,7 +750,8 @@ class CameraStream:
         """
         from homeassistant.components.camera import async_get_image
 
-        key = (self.entity_id, self.rect.w, self.rect.h)
+        width, height = snapshot_size(self.rect)
+        key = (self.entity_id, width, height)
         cached = _SNAPSHOTS.get(key)
         now = monotonic()
         if cached is not None and cached[2] != self.app.name:
@@ -724,8 +762,8 @@ class CameraStream:
             self.hass,
             self.entity_id,
             timeout=SNAPSHOT_TIMEOUT,
-            width=self.rect.w,
-            height=self.rect.h,
+            width=width,
+            height=height,
         )
         self._remember_snapshot(key, monotonic(), snapshot.content)
         return snapshot.content

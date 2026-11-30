@@ -24,8 +24,10 @@
 # or unacknowledged, which is what ``queue_size()`` counts - and adds a run only
 # once an acknowledgement freed a place. A display that needs longer per fill is
 # therefore drawn at its own rate instead of being overrun, and a quick one is
-# streamed until the UART is the limit. ``haui_draw_report`` puts the pacer back,
-# so page renders keep the pacing that protects the receive buffer.
+# streamed until the UART is the limit. ``haui_draw_report`` puts the pacer back
+# once no program owns the panel any more - a program held behind the streaming
+# one is already sending by then and keeps it off - so page renders keep the
+# pacing that protects the receive buffer.
 #
 # A run counts as sent only when the queue grew: ``send_command()`` answers for
 # the display's state, not for the entry, and a full queue or a failed allocation
@@ -60,7 +62,7 @@ substitutions:
   draw_queue_poll: '2ms'
   # The pacer's spacing while a program streams; 0 sends everything the window
   # holds in the next phase. ``command_spacing_ms`` (base.yaml) is restored when
-  # the program reports, so only a draw runs unpaced.
+  # the last program reports, so only a draw runs unpaced.
   draw_spacing: '0'
   # Passes in a row without progress - no run queued and the queue no shorter -
   # before the program is failed instead of polling forever. At 2 ms a pass this
@@ -264,9 +266,12 @@ script:
             ESP_LOGW("haui", "draw_runs: refused, the display does not answer");
             return;
           }
-          id(haui_draw_run_count) = 1;
-          for (char c : program) {
-            if (c == ';') id(haui_draw_run_count)++;
+          // A program's run count is its non-empty segments, the ones the enqueue
+          // pass below sends: a stray or trailing ';' is not a run, and counting
+          // it would make ``sent == run_count`` unreachable and fail a good slice.
+          id(haui_draw_run_count) = 0;
+          for (size_t i = 0; i < program.size(); ++i) {
+            if (program[i] != ';' && (i == 0 || program[i - 1] == ';')) id(haui_draw_run_count)++;
           }
           id(haui_draw_program) = std::move(program);
           id(haui_draw_ok) = true;
@@ -290,7 +295,7 @@ script:
             # component phase is 2 ms per fill, while the display needs a
             # fraction of that. The window the enqueue pass keeps in flight is
             # what protects its receive buffer instead, and the report below puts
-            # the spacing back.
+            # the spacing back once the last program has ended.
             - lambda: |-
                 id(haui_disp).set_command_spacing(${draw_spacing});
                 id(haui_draw_started_ms) = millis();
@@ -321,6 +326,8 @@ script:
           // A run is x,y,w,h,colour in base 36 ("3c,1s,8,8,1ekf") and the display
           // wants "fill x,y,w,h,colour". Anything that does not decode is a wrong
           // program and must not be sent: the display accepts garbage silently.
+          // The bound is exact for 16 bits, so a colour stays inside RGB565 and a
+          // coordinate inside the panel, as the hub's packer promises.
           const auto decode = [](const std::string &packed, char *out, size_t out_size) -> bool {
             long field[5] = {0, 0, 0, 0, 0};
             int index = 0;
@@ -336,7 +343,7 @@ script:
                           : (c >= 'a' && c <= 'z') ? c - 'a' + 10
                           : (c >= 'A' && c <= 'Z') ? c - 'A' + 10
                                                    : -1;
-              if (digit < 0 || field[index] > 65535 / 36) return false;
+              if (digit < 0 || field[index] > (65535 - digit) / 36) return false;
               field[index] = field[index] * 36 + digit;
               digits = true;
             }
@@ -455,7 +462,9 @@ script:
   # program it was. Every way a program ends comes through here, which is why the
   # pacer is restored here rather than at the end of the stream: a refusal, a
   # stall and a lost display all leave through this script, and a pacer left off
-  # would send page renders as fast as the UART takes them.
+  # would send page renders as fast as the UART takes them. A program held behind
+  # this one is streaming by the time this arrives, so the pacing comes back only
+  # once no program owns the panel.
   - id: haui_draw_report
     parameters:
       ok: bool
@@ -463,7 +472,6 @@ script:
       runs: int
       seq: int
     then:
-      - lambda: id(haui_disp).set_command_spacing(${command_spacing_ms});
       - lambda: |-
           const json::json_build_t payload = [ok, elapsed_ms, runs, seq](JsonObject root) {
             root["runs"] = runs;
@@ -491,6 +499,10 @@ script:
             id(haui_draw_pending) = "";
             id(haui_draw_pending_queued) = false;
           }
+          // Only when no program is left: one that started behind this one
+          // (``haui_draw_follow``) is already streaming and must keep the pacer
+          // off, or its remaining runs go out at the render pace.
+          if (!id(haui_draw_ok)) id(haui_disp).set_command_spacing(${command_spacing_ms});
           id(publish_event_native).execute("esphome.res_draw", body);
       # A program the hub handed over while this one was already finishing has no
       # fence left to start it on: this report is that moment.

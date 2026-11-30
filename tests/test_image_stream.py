@@ -30,6 +30,7 @@ from custom_components.nspanel_haui.haui.utils.image_stream import (
     DeltaPlanner,
     ImageStreamError,
 )
+from custom_components.nspanel_haui.hub.camera_stream import snapshot_size
 
 RECT = Rect(0, 0, 240, 160)
 SRC = (480, 320)
@@ -302,21 +303,14 @@ def _coverage(runs: list[str], rect: Rect) -> Image.Image:
     return mask
 
 
-def _display_blocks(
-    frame: Image.Image, rect: Rect, cell: int, *, grain: bool = False
-) -> list[list[int]]:
+def _display_blocks(frame: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
     """The colour the display shows at each ``cell``-pixel block of ``rect``.
 
     The reduction the display does - ``BOX`` over the block, quantised to its colour
     - computed without ``image_stream._grid``, so a test that asserts against it
-    cannot agree with whatever that grid had become. ``grain`` takes a snapshot's
-    noise off first, which is what a one-pixel cell does.
+    cannot agree with whatever that grid had become.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import _calm_frame
-
     canvas = cover_image(frame, rect, resample=Image.Resampling.BOX)
-    if grain:
-        canvas = _calm_frame(canvas, cell)
     cols = math.ceil(rect.w / cell)
     rows = math.ceil(rect.h / cell)
     raw = canvas.resize((cols, rows), Image.Resampling.BOX).tobytes()
@@ -601,10 +595,12 @@ def test_a_whole_paint_merges_neighbours_within_the_paint_tolerance():
 def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
     """Each quality draws the picture the docs promise, not one cell coarser.
 
-    The grid is the camera page's own landscape area (320x240), and the frame has
-    the per-channel detail a snapshot has - the case where an exact merge leaves
-    one fill per cell and the budget then coarsens every quality by a step, so the
-    page drew 3 px where it promised 2 and never came back to it.
+    The grid is the camera page's own landscape area (320x240), and the frame is the
+    one a stream is fed: the camera is asked for a picture ``SNAPSHOT_SCALE`` times
+    the rectangle (``snapshot_size``), so its grain goes in the block average that
+    is a cell and the picture keeps the colour and the edges a snapshot has - the
+    case an exact merge leaves one fill per cell for, where a coarser budget shows
+    up as a page drawing 3 px where it promised 2 and never coming back to it.
     """
     profile = QUALITY[quality]
     plane = Rect(0, 0, 320, 240)
@@ -618,7 +614,7 @@ def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
         refresh_every=0,
     )
 
-    frame = _photograph(plane)
+    frame = _photograph(Rect(0, 0, *snapshot_size(plane)))
     runs = planner.plan(frame)
     while planner.starting_up:  # the startup ladder comes first, at its own budgets
         runs = planner.plan(frame)
@@ -641,13 +637,15 @@ def test_the_finest_quality_draws_one_block_per_display_pixel():
     assert profile.cell == MIN_CELL_PX, "and nothing may be finer than it"
 
 
-def test_a_grainy_frame_at_the_finest_density_keeps_its_pixels_and_its_budget():
-    """A one-pixel cell averages nothing, so the frame's grain is taken off before it.
+def test_a_frame_at_the_display_s_own_resolution_is_drawn_coarser_rather_than_paid_for():
+    """One snapshot pixel per display pixel is grain no budget at that density buys.
 
-    Without it the grain *is* the picture at that density: the same 320x240
-    photograph costs 35 874 fills sharp against 2 944 with the median, so High
-    would spend its budget on noise no viewer can see and be coarsened by it -
-    the one thing a quality must not lose to.
+    A frame the size of the rectangle leaves a one-pixel cell nothing to average,
+    so its noise *is* the picture there: 35 874 fills for a 320x240 photograph
+    against 2 944 once the noise has an average of its own. The paint coarsens the
+    cell instead of smoothing the picture, and what keeps a stream out of that case
+    is the *frame's* size - the hub asks the camera for one finer than the rectangle
+    (``camera_stream.snapshot_size``), whose ``BOX`` average leaves the grain behind.
     """
     profile = QUALITY["high"]
     plane = Rect(0, 0, 320, 240)
@@ -662,34 +660,17 @@ def test_a_grainy_frame_at_the_finest_density_keeps_its_pixels_and_its_budget():
 
     runs = planner.plan(_photograph(plane))
 
-    assert planner.cell == profile.cell, "a snapshot's grain coarsened the picture"
+    assert planner.cell > profile.cell, "the frame's grain is not the detail High asks for"
     assert len(runs) <= profile.first_runs
 
 
-def test_the_grain_filter_stops_where_a_cell_averages_on_its_own():
-    """A coarser frame is gridded as it is: its cell already averages the grain.
+def test_the_grain_of_a_frame_is_the_camera_s_to_take_off_not_the_planner_s():
+    """A step in the picture is painted where the picture put it.
 
-    The filter is the cell's own reduction replaced at one pixel, never a second
-    one on top of it - a 3-pixel cell averages nine of the frame's pixels, and
-    median-filtering them again would soften a picture for nothing.
-    """
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
-        GRAIN_FILTER_CELL,
-        _calm_frame,
-    )
-
-    canvas = _photograph(Rect(0, 0, 24, 18))
-
-    assert _calm_frame(canvas, GRAIN_FILTER_CELL) is canvas, "a cell that averages needs no filter"
-    assert _calm_frame(canvas, GRAIN_FILTER_CELL - 1) is not canvas
-
-
-def test_the_grain_filter_keeps_an_edge_it_was_never_meant_to_take():
-    """Sensor noise goes; a step in the picture stays where the picture put it.
-
-    This is why the grain is taken with a median rather than an average: an edge
-    is most of a neighbourhood, not half of it, so the middle of a 3x3 square
-    across a black-and-white boundary is still the side it was on.
+    Nothing smooths the frame before it is gridded: a filter here would soften the
+    one density that is the display's own resolution, and the grain of a snapshot is
+    what the *frame's* size takes off (the hub asks the camera for one finer than
+    the rectangle, ``camera_stream.snapshot_size``).
     """
     plane = Rect(0, 0, 40, 32)
     frame = Image.new("RGB", (plane.w, plane.h), (240, 240, 240))
@@ -1037,14 +1018,15 @@ def _textured(rect: Rect, seed: int = 7, block: int = 16, grain: int = 30) -> Im
 
 
 def test_a_refine_paints_the_detail_the_coarse_picture_left_out():
-    """The inverse of coarsening: the page's own cell, painted as detail.
+    """The inverse of coarsening: the picture's own cell, painted as detail.
 
     ``plan`` coarsens the cell when a picture does not fit its whole-paint budget
     and never comes back, because a coarser picture is cheaper every frame after
     it. A scene that has calmed down is the one case where that is the wrong trade
     and the caller says so - but the picture at the finer cell is nearly the one
     already on the panel, so the pass paints the cells the coarse one got wrong
-    instead of the rectangle again.
+    instead of the rectangle again, and it stops at the finest cell its own budget
+    pays for.
     """
     plane = Rect(0, 0, 320, 240)
     profile = QUALITY["high"]
@@ -1058,14 +1040,17 @@ def test_a_refine_paints_the_detail_the_coarse_picture_left_out():
     )
     frame = _textured(plane)
     coarse = planner.plan(frame)
-    assert planner.cell > profile.cell, "High's own pixels do not fit one whole paint"
+    coarse_cell = planner.cell
+    assert coarse_cell > profile.cell, "High's own pixels do not fit one whole paint"
     assert _coverage(coarse, plane).getextrema() == (1, 1), "the picture on the panel"
     paints = planner.full_paints
 
     planner.refine(profile.cell)
     detail = planner.plan(frame)
 
-    assert planner.cell == profile.cell, "the picture is at the cell the page asked for"
+    assert coarse_cell > planner.cell > profile.cell, (
+        "the pass reaches a finer cell, not the finest"
+    )
     assert planner.detail, "the program is the detail, not a redraw of the picture"
     assert planner.full_paints == paints, "and it paints no rectangle whole"
     assert _coverage(detail, plane).getextrema() != (1, 1), (
@@ -1083,7 +1068,7 @@ def test_a_refine_paints_the_detail_the_coarse_picture_left_out():
 
     # Every run carries the colour the frame itself has there: the pass is the
     # picture at the finer cell, not a smear of the coarser one.
-    blocks = _display_blocks(frame, plane, planner.cell, grain=planner.cell < 2)
+    blocks = _display_blocks(frame, plane, planner.cell)
     for run in detail:
         x, y, _width, _height, colour = (int(part) for part in run[len("fill ") :].split(","))
         assert colour == blocks[(y - plane.y) // planner.cell][(x - plane.x) // planner.cell], (

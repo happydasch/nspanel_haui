@@ -20,7 +20,7 @@ from ...haui.utils.icon import parse_icon
 from ...haui.utils.image_program import Rect
 from ...haui.utils.image_stream import ImageStreamError, PictureQuality
 from ...haui.utils.page import get_page_class_for_panel
-from ...hub.camera_stream import plan_still_frame
+from ...hub.camera_stream import plan_still_frame, snapshot_size
 from .panel_render import _PanelRender
 from .preview_kwargs import panel_entity, preview_kwargs, real_camera
 from .sample_data import PREVIEW_ENTITIES, sample_forecast, sample_snapshot
@@ -179,12 +179,13 @@ async def _async_snapshot_frame(
         try:
             from homeassistant.components.camera import async_get_image
 
+            width, height = snapshot_size(rect)
             snapshot = await async_get_image(
                 app.hass,
                 target,
                 timeout=CARD_SNAPSHOT_TIMEOUT,
-                width=rect.w,
-                height=rect.h,
+                width=width,
+                height=height,
             )
             picture = snapshot.content
         except Exception as exc:  # noqa: BLE001 - a card renders without the camera

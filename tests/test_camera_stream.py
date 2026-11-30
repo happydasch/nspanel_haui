@@ -37,8 +37,11 @@ from custom_components.nspanel_haui.haui.utils.image_stream import (  # noqa: E4
 from custom_components.nspanel_haui.hub import camera_stream  # noqa: E402
 from custom_components.nspanel_haui.hub.camera_stream import (  # noqa: E402
     MAX_CAMERA_FAILURES,
+    MAX_SNAPSHOT_SIDE,
     REFINE_AFTER_CALM_FRAMES,
+    SNAPSHOT_SCALE,
     CameraStream,
+    snapshot_size,
 )
 
 RECT = Rect(0, 0, 64, 48)
@@ -815,6 +818,35 @@ async def test_a_recovered_camera_answers_with_a_frame(monkeypatch):
     assert any("answered again" in call.args[0] for call in app.log.call_args_list)
 
 
+def test_the_snapshot_is_asked_for_finer_than_the_rectangle():
+    """A camera is asked for a picture several times the picture area.
+
+    One snapshot pixel per display pixel leaves a one-pixel cell nothing to average,
+    so the snapshot's grain arrives as the picture's own detail and the only way the
+    planner can be rid of it is to blur the picture. Asked for finer, the block
+    average that *is* a cell - nine source pixels at three times the rectangle - is
+    what takes the grain off, and the detail the grain was hiding survives.
+    """
+    rect = Rect(65, 68, 320, 240)
+
+    width, height = snapshot_size(rect)
+
+    assert width == rect.w * SNAPSHOT_SCALE
+    assert height == rect.h * SNAPSHOT_SCALE
+    assert width / height == pytest.approx(rect.w / rect.h), "the frame keeps the area's aspect"
+
+
+def test_a_large_rectangle_asks_for_no_more_than_the_snapshot_ceiling():
+    """Both sides scale together, so a capped request is still the area's own shape."""
+    rect = Rect(0, 50, 450, 270)
+
+    width, height = snapshot_size(rect)
+
+    assert max(width, height) == MAX_SNAPSHOT_SIDE, "the longest side stops at the ceiling"
+    assert width / height == pytest.approx(rect.w / rect.h, rel=0.01)
+    assert width > rect.w and height > rect.h, "still finer than the rectangle"
+
+
 @pytest.mark.asyncio
 async def test_two_panels_drawing_one_camera_share_a_snapshot(monkeypatch):
     """One camera, one fetch per share window, however many panels draw it."""
@@ -873,6 +905,12 @@ async def test_a_snapshot_is_the_encoded_bytes_home_assistant_returns(monkeypatc
     await task
 
     assert asked and asked[0]["entity_id"] == "camera.front_door"
+    assert (asked[0]["width"], asked[0]["height"]) == snapshot_size(RECT), (
+        "the camera is asked for a frame finer than the rectangle, so a cell has an average"
+    )
+    assert asked[0]["width"] > RECT.w, (
+        "a frame the size of the rectangle is grain at the display's own pixels"
+    )
     runs = app.controller["esphome"].draw_stream_frame.call_args.args[0]
     assert _unpainted(runs, RECT) == 0, "the first frame paints the whole rectangle"
     assert stream.counters()["frames"] >= 1

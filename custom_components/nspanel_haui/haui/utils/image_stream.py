@@ -33,7 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from .color import rgb565_to_rgb, rgb_to_rgb565
 from .image_program import Rect, close_colours, cover_image, cover_rectangles, fill_run, fit_image
@@ -52,25 +52,33 @@ LOW_BAND: Final = 32
 #: span's colour, so a wider merge would be repainted by the next update.
 PAINT_TOLERANCE: Final = 12
 #: Cell sizes a stream may use, in display pixels. One pixel is the display's own
-#: resolution, which the finest quality draws at.
+#: resolution, which the finest quality draws at when the panel can pay for it.
 MIN_CELL_PX: Final = 1
 MAX_CELL_PX: Final = 24
-#: Cell size from which a frame is gridded as it is. Finer than this the frame is
-#: median-filtered first: a one-pixel cell has no BOX average of its own, so a
-#: snapshot's grain would reach the display pixel by pixel - 35 874 runs for a
-#: 320x240 photograph against 2 944 once the grain is gone, and a fresh scatter of
-#: cells past the dead band on every frame after that. A 3x3 median is the noise
-#: reduction a camera does before it shows a picture: it takes the grain and keeps
-#: the edge.
-GRAIN_FILTER_CELL: Final = 2
 #: The cell a stream starts at unless a quality pins one.
 DEFAULT_CELL_PX: Final = 4
+#: Fills the display takes a second. A ``fill`` costs it about a millisecond and a
+#: half whatever the rectangle's area, so a program's time *is* its run count, and
+#: a budget is what a picture may spend rather than what a quality would like to
+#: draw (measured on the reference panel, ``docs/develop/nextion.md``, "Measuring a
+#: panel's real draw rate").
+FILLS_PER_SECOND: Final = 650
 #: Runs one update may cost; a frame over it is replanned coarser or painted whole.
 DEFAULT_FRAME_RUNS: Final = 1200
 MIN_FRAME_RUNS: Final = 40
 MAX_FRAME_RUNS: Final = 2400
-#: Runs a whole paint may cost. It happens rarely and decides the picture's detail.
-FIRST_FRAME_RUNS: Final = 6000
+#: Runs a whole paint may cost, per quality: ``FILLS_PER_SECOND`` at the seconds a
+#: preset may spend on its picture. The panel paints it the whole time, so a preset
+#: that asks for the display's own pixels cannot also ask for the picture at once -
+#: High draws a still picture and may take the longest, Low is the one that has to
+#: keep up with motion - and the detail pass (``DeltaPlanner.refine``) is what
+#: finishes what the budget could not.
+HIGH_PAINT_RUNS: Final = int(FILLS_PER_SECOND * 6.0)
+MID_PAINT_RUNS: Final = int(FILLS_PER_SECOND * 4.0)
+LOW_PAINT_RUNS: Final = int(FILLS_PER_SECOND * 3.0)
+#: Runs a whole paint may cost when the caller names no quality (a still drawn by a
+#: service, a card): the middle preset's ceiling.
+FIRST_FRAME_RUNS: Final = MID_PAINT_RUNS
 MAX_FIRST_FRAME_RUNS: Final = 12000
 #: Frames per second a stream may ask for; a small rectangle is much cheaper than
 #: a full page, and the loop drops a frame the panel cannot draw.
@@ -86,8 +94,11 @@ WHOLE_REPAIR: Final = "the rectangle may no longer show the picture"
 WHOLE_REFRESH: Final = "the periodic refresh"
 WHOLE_EVERYWHERE: Final = "the whole picture changed"
 WHOLE_COARSER: Final = "a coarser cell"
-#: Startup layers as ``(cell, run budget)``, coarse to fine.
-_STARTUP_PASSES: Final = ((32, 160), (16, 400), (8, 1200))
+#: Startup layers as ``(cell, run budget)``, coarse to fine. Each layer is a whole
+#: paint of its own, so the ladder is spent before the picture is: it adds up to
+#: about a second and a half at the panel's rate, which is what a viewer sees while
+#: the picture is coming instead of an empty rectangle.
+_STARTUP_PASSES: Final = ((32, 120), (16, 300), (8, 700))
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,19 +124,19 @@ class PictureQuality:
 
 #: The three quality presets; work limits, not throughput guarantees. High draws
 #: at the display's own resolution, so a still scene is the crispest the panel
-#: gets; the coarser presets trade that for frames and widen the band with it.
+#: gets; the coarser presets trade that for frames and widen the band with it. Each
+#: preset's whole-paint ceiling is what the panel paints in the seconds it may
+#: spend, never a budget the link cannot pay.
 QUALITY: dict[str, PictureQuality] = {
-    "high": PictureQuality(
-        cell=1, fps=1.0, max_runs=MAX_FRAME_RUNS, first_runs=MAX_FIRST_FRAME_RUNS
-    ),
+    "high": PictureQuality(cell=1, fps=1.0, max_runs=MAX_FRAME_RUNS, first_runs=HIGH_PAINT_RUNS),
     "mid": PictureQuality(
         cell=3,
         fps=3.0,
         max_runs=DEFAULT_FRAME_RUNS,
-        first_runs=FIRST_FRAME_RUNS,
+        first_runs=MID_PAINT_RUNS,
         band=MID_BAND,
     ),
-    "low": PictureQuality(cell=6, fps=6.0, max_runs=600, first_runs=3000, band=LOW_BAND),
+    "low": PictureQuality(cell=6, fps=6.0, max_runs=600, first_runs=LOW_PAINT_RUNS, band=LOW_BAND),
 }
 #: The quality a panel uses when it has none stored.
 DEFAULT_QUALITY: Final = "mid"
@@ -331,7 +342,6 @@ class DeltaPlanner:
             detail = self._plan_detail(canvas)
             if detail is not None:
                 return detail
-        canvas = _calm_frame(canvas, self.cell)
         if (startup := self._plan_startup(canvas)) is not None:
             return startup
 
@@ -445,7 +455,7 @@ class DeltaPlanner:
             return None
         cell = target
         while cell < self.cell:
-            grid = _grid(_calm_frame(canvas, cell), self.rect, cell)
+            grid = _grid(canvas, self.rect, cell)
             shown = self._resampled(cell)
             if shown is None:
                 return None
@@ -526,28 +536,6 @@ class DeltaPlanner:
 def _shape(grid: list[list[int]]) -> tuple[int, int]:
     """The grid's ``(columns, rows)``, which is all a resolution change changes."""
     return (len(grid[0]), len(grid)) if grid and grid[0] else (0, 0)
-
-
-def _calm_frame(canvas: Image.Image, cell: int) -> Image.Image:
-    """The frame as the display will show it, with a one-pixel grid's grain off.
-
-    The cell decides this, not the caller: a cell of two pixels averages four of
-    the frame's pixels and a coarser one averages more, which is where a snapshot's
-    grain goes. At one pixel nothing averages, so the grain would be planned cell
-    by cell - the picture costs the budget of its own noise and the panel is then
-    repainted for noise no eye asked for. A 3x3 median takes that grain off and
-    keeps an edge, because an edge is most of the neighbours, not half of them.
-
-    Args:
-        canvas: The frame, already fitted to the rectangle.
-        cell: The cell it will be gridded at, in display pixels.
-
-    Returns:
-        The canvas to grid, unchanged from ``GRAIN_FILTER_CELL`` up.
-    """
-    if cell >= GRAIN_FILTER_CELL:
-        return canvas
-    return canvas.filter(ImageFilter.MedianFilter(3))
 
 
 def _grid(canvas: Image.Image, rect: Rect, cell: int) -> list[list[int]]:

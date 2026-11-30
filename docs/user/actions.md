@@ -182,7 +182,11 @@ data:
 
 Detail and frames are one budget: a 480x268 rectangle is 480x268 blocks at `high` — one per display
 pixel, the finest the panel gets — against 160x90 at `mid`, so a face is recognisable and a number
-plate usually is not. A picture the panel cannot afford is drawn a block coarser rather than late.
+plate usually is not. The panel paints about 650 blocks a second, so a whole picture may cost a few
+seconds and no more (six at `high`, four at `mid`, three at `low`): a picture it cannot afford that fast
+is drawn a block coarser rather than late, and it is never smoothed to fit — the snapshot the camera
+sends is finer than the rectangle, which is where a photograph's grain goes. A scene that calms down
+asks for the blocks the coarse picture left out, a few seconds later.
 
 ### `nspanel_haui.stop_camera_stream`
 

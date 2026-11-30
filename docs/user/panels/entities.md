@@ -160,9 +160,11 @@ Detail and frame rate are the same budget on this display, so the quality picks 
 
 *High* is the finest the panel gets: every pixel of the picture area is its own block, so a face is a
 face and a sign is readable, at about one frame a second on a calm scene. *Low* is a coarse mosaic that
-keeps a moving scene honest at six. A picture that has to be redrawn whole keeps that block size while
-it fits 12 000 blocks at *High*, 6 000 at *Medium* and 3 000 at *Low*; a busier one is drawn a block
-coarser instead of arriving late.
+keeps a moving scene honest at six. The panel paints about 650 blocks a second, so a whole picture may
+cost a few seconds and no more — six at *High*, four at *Medium*, three at *Low*: a busier picture is
+drawn a block coarser instead of arriving late, and it is never smoothed to fit, because the snapshot
+the camera sends is finer than the picture area and that is where a photograph's grain goes. A scene
+that calms down asks for the blocks the coarse picture left out, a few seconds later.
 
 What to expect:
 

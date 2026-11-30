@@ -273,6 +273,16 @@ class _RelayApp(DummyApp):
     def get_item(self, entity_id):
         return self.relays[entity_id]
 
+    def find_entity_id(self, domain, original_name):
+        # The registry lookup the real adapter does: the firmware's own relay
+        # switches resolve by their authored name, which is exactly how an
+        # unassigned button used to find a relay to switch (#129).
+        side = {"Relay Left": "left", "Relay Right": "right"}.get(original_name)
+        if domain == "switch" and side:
+            candidate = f"switch.living_room_panel_relay_{side}"
+            return candidate if candidate in self.relays else None
+        return None
+
 
 def test_button_without_entity_and_relay_off_does_nothing() -> None:
     """An unassigned button with its relay off leaves the relay alone (#129)."""

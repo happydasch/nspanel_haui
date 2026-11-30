@@ -599,6 +599,81 @@ def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
     assert len(runs) <= profile.first_runs
 
 
+def test_the_finest_quality_draws_one_block_per_display_pixel():
+    """The finest quality is the display's own resolution, not half of it.
+
+    A cell is what the picture's detail is: at two pixels a face is drawn from a
+    quarter of the pixels the area has, and no budget can hand them back. The
+    rectangle a page gives it is therefore gridded one block per display pixel,
+    which is also the floor ``plan`` refuses to go below.
+    """
+    profile = QUALITY["high"]
+
+    assert math.ceil(RECT.w / profile.cell) == RECT.w, "one block per display pixel"
+    assert profile.cell == MIN_CELL_PX, "and nothing may be finer than it"
+
+
+def test_a_grainy_frame_at_the_finest_density_keeps_its_pixels_and_its_budget():
+    """A one-pixel cell averages nothing, so the frame's grain is taken off before it.
+
+    Without it the grain *is* the picture at that density: the same 320x240
+    photograph costs 35 874 fills sharp against 2 944 with the median, so High
+    would spend its budget on noise no viewer can see and be coarsened by it -
+    the one thing a quality must not lose to.
+    """
+    profile = QUALITY["high"]
+    plane = Rect(0, 0, 320, 240)
+    planner = DeltaPlanner(
+        plane,
+        cell=profile.cell,
+        max_runs=profile.max_runs,
+        first_runs=profile.first_runs,
+        cover=True,
+        refresh_every=0,
+    )
+
+    runs = planner.plan(_photograph(plane))
+
+    assert planner.cell == profile.cell, "a snapshot's grain coarsened the picture"
+    assert len(runs) <= profile.first_runs
+
+
+def test_the_grain_filter_stops_where_a_cell_averages_on_its_own():
+    """A coarser frame is gridded as it is: its cell already averages the grain.
+
+    The filter is the cell's own reduction replaced at one pixel, never a second
+    one on top of it - a 3-pixel cell averages nine of the frame's pixels, and
+    median-filtering them again would soften a picture for nothing.
+    """
+    from custom_components.nspanel_haui.haui.utils.image_stream import (
+        GRAIN_FILTER_CELL,
+        _calm_frame,
+    )
+
+    canvas = _photograph(Rect(0, 0, 24, 18))
+
+    assert _calm_frame(canvas, GRAIN_FILTER_CELL) is canvas, "a cell that averages needs no filter"
+    assert _calm_frame(canvas, GRAIN_FILTER_CELL - 1) is not canvas
+
+
+def test_the_grain_filter_keeps_an_edge_it_was_never_meant_to_take():
+    """Sensor noise goes; a step in the picture stays where the picture put it.
+
+    This is why the grain is taken with a median rather than an average: an edge
+    is most of a neighbourhood, not half of it, so the middle of a 3x3 square
+    across a black-and-white boundary is still the side it was on.
+    """
+    plane = Rect(0, 0, 40, 32)
+    frame = Image.new("RGB", (plane.w, plane.h), (240, 240, 240))
+    ImageDraw.Draw(frame).rectangle([20, 0, plane.w, plane.h], fill=(8, 8, 8))
+    planner = DeltaPlanner(plane, cell=QUALITY["high"].cell, cover=True, refresh_every=0)
+
+    painted = {int(run.rsplit(",", 1)[1]) for run in planner.plan(frame)}
+
+    assert rgb_to_rgb565((240, 240, 240)) in painted
+    assert rgb_to_rgb565((8, 8, 8)) in painted, "the step was averaged away"
+
+
 def test_a_whole_paint_keeps_the_frame_own_colours_when_it_fits_its_budget():
     """A picture is drawn from the frame's cells, not from an average of them.
 

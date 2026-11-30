@@ -164,7 +164,7 @@ when the camera belongs to an automation rather than to a page.
 
 | Quality | Drawn in | Tries for | Best for |
 |---------|----------|-----------|----------|
-| `high` | 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| `high` | 1-pixel blocks — the display's own pixels | 1 frame a second | a small picture, a still camera, the most detail the display can show |
 | `mid` | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
 | `low` | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
@@ -180,9 +180,9 @@ data:
   quality: mid
 ```
 
-Detail and frames are one budget: a 480x268 rectangle is 240x134 blocks at `high` and 160x90 at `mid`,
-so a face is recognisable and a number plate usually is not. A picture the panel cannot afford is
-drawn a block coarser rather than late.
+Detail and frames are one budget: a 480x268 rectangle is 480x268 blocks at `high` — one per display
+pixel, the finest the panel gets — against 160x90 at `mid`, so a face is recognisable and a number
+plate usually is not. A picture the panel cannot afford is drawn a block coarser rather than late.
 
 ### `nspanel_haui.stop_camera_stream`
 

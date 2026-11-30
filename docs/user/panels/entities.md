@@ -154,14 +154,15 @@ Detail and frame rate are the same budget on this display, so the quality picks 
 
 | Quality | Drawn in | Tries for | Best for |
 |---------|----------|-----------|----------|
-| **High** | 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| **High** | 1-pixel blocks — the display's own pixels | 1 frame a second | a small picture, a still camera, the most detail the display can show |
 | **Medium** | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
 | **Low** | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
-*High* is the finest the panel gets: a face is a face and a sign is readable, at about one frame a
-second on a calm scene. *Low* is a coarse mosaic that keeps a moving scene honest at six. A picture
-that has to be redrawn whole keeps that block size while it fits 12 000 blocks at *High*, 6 000 at
-*Medium* and 3 000 at *Low*; a busier one is drawn a block coarser instead of arriving late.
+*High* is the finest the panel gets: every pixel of the picture area is its own block, so a face is a
+face and a sign is readable, at about one frame a second on a calm scene. *Low* is a coarse mosaic that
+keeps a moving scene honest at six. A picture that has to be redrawn whole keeps that block size while
+it fits 12 000 blocks at *High*, 6 000 at *Medium* and 3 000 at *Low*; a busier one is drawn a block
+coarser instead of arriving late.
 
 What to expect:
 

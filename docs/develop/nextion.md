@@ -188,9 +188,16 @@ between frames:
 
 | Quality | Cell | Dead band, per channel |
 |---------|------|------------------------|
-| High | 2 px | `DEAD_BAND` 24 |
+| High | 1 px (the display's own) | `DEAD_BAND` 24 |
 | Medium | 3 px | `MID_BAND` 28 |
 | Low | 6 px | `LOW_BAND` 32 |
+
+A one-pixel cell has no `BOX` average of its own, so the frame is median-filtered (3x3) before it is
+gridded (`_calm_frame`, `GRAIN_FILTER_CELL`). Without it a snapshot's grain *is* the picture at that
+density — 35 874 runs for a 320x240 photograph against 2 944 once the grain is gone, and a fresh
+scatter of cells past the dead band on every frame after it. A median is the noise reduction a camera
+does before it shows a picture: it takes the grain and keeps the edge, because an edge is most of a
+neighbourhood rather than half of it.
 
 Two things keep a coarsened picture from staying that way: the band above, so a coarse cell's own noise
 never counts as a change, and **a calm scene asking its picture back** (`DeltaPlanner.refine` →

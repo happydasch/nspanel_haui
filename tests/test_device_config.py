@@ -431,6 +431,15 @@ def test_device_config_model_accepts_the_dimming_settings_of_an_entry() -> None:
     assert model.model_dump(exclude_unset=True)["schedule"] == [entry]
 
 
+def test_device_config_model_accepts_an_entry_that_does_not_dim() -> None:
+    from custom_components.nspanel_haui.haui.config_models import validate_device_config
+
+    entry = {**_SCHEDULE_ENTRY, "auto_dimming": False}
+    model = validate_device_config({**_device_config_base(), "brightness": 80, "schedule": [entry]})
+
+    assert model.model_dump(exclude_unset=True)["schedule"] == [entry]
+
+
 def test_device_config_model_accepts_an_entry_that_inherits_every_value() -> None:
     """An entry may leave the numeric settings out: the device settings apply."""
     from custom_components.nspanel_haui.haui.config_models import validate_device_config
@@ -461,6 +470,7 @@ def test_device_config_model_rejects_invalid_schedule_entries() -> None:
         {"timeout_display_off": 3601},
         {"duration_dimming": 6},
         {"sound": None},
+        {"auto_dimming": None},
         {"night_idle_panel": "clock"},
     ):
         with pytest.raises(Exception):  # noqa: B017

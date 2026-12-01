@@ -123,17 +123,20 @@ class HAUIDevice(HAUIBase):
             item.turn_off()
 
     def _sync_changed_auto_switch_settings(self, changed_settings: set[str]) -> None:
-        """Apply changed automatic-switch settings; a schedule owns display-off."""
+        """Apply changed automatic-switch settings; a schedule owns both switches."""
         for setting in changed_settings:
             switch_key = setting.removeprefix("use_")
-            if switch_key == "auto_display_off" and self.get("schedule"):
+            if switch_key not in AUTO_SWITCHES:
                 continue
-            if switch_key in AUTO_SWITCHES:
-                self._sync_config_switch(
-                    setting,
-                    self._resolve_esp_entity("switch", AUTO_SWITCHES[switch_key]),
-                    reason="Settings changed",
-                )
+            if self.get("schedule"):
+                # An entry decides the switch while it applies, and the setting
+                # outside every entry: ``_sync_behavior_config`` writes it.
+                continue
+            self._sync_config_switch(
+                setting,
+                self._resolve_esp_entity("switch", AUTO_SWITCHES[switch_key]),
+                reason="Settings changed",
+            )
 
     def _sun_time(self, event: str, day: date) -> datetime | None:
         """Local time of a sun event; None where the sun does not rise or set that day."""
@@ -213,7 +216,7 @@ class HAUIDevice(HAUIBase):
     def _sync_behavior_config(self) -> None:
         """Sync timeouts and brightness from the active schedule entry or the settings.
 
-        A schedule owns the display-off switch and writes it on every sync.
+        A schedule owns both automatic switches and writes them on every sync.
         """
         entry = self._active_schedule_entry()
 
@@ -231,12 +234,18 @@ class HAUIDevice(HAUIBase):
         self._sync_number(value("brightness_dim"), "Brightness Dimmed")
         self._sync_number(value("duration_dimming"), "Duration Dimming")
         if self.get("schedule"):
-            self._sync_config_switch(
-                "use_auto_display_off",
-                self._resolve_esp_entity("switch", AUTO_SWITCHES["auto_display_off"]),
-                hub_value=entry.display_off if entry else None,
-                reason="Schedule",
-            )
+            # The active entry decides both switches; outside every entry the
+            # device setting applies again (the switch's own config key).
+            for switch_key, entry_value in (
+                ("auto_dimming", entry.auto_dimming if entry else None),
+                ("auto_display_off", entry.display_off if entry else None),
+            ):
+                self._sync_config_switch(
+                    f"use_{switch_key}",
+                    self._resolve_esp_entity("switch", AUTO_SWITCHES[switch_key]),
+                    hub_value=entry_value,
+                    reason="Schedule",
+                )
         self._sync_display_model()
 
     def _sync_display_model(self) -> None:

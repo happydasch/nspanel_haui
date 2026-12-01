@@ -36,6 +36,11 @@ class CoverFeatures:
     CLOSE = 2
     SET_POSITION = 4
     STOP = 8
+    # the tilt bits, in the order Home Assistant's CoverEntityFeature declares them
+    OPEN_TILT = 16
+    CLOSE_TILT = 32
+    STOP_TILT = 64
+    SET_TILT_POSITION = 128
 
 
 class FanFeatures:

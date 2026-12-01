@@ -26,7 +26,7 @@ from typing import Any
 from ...haui.controller.update import HAUIUpdateController
 from ...haui.device import HAUIDevice
 from ...haui.mapping.const import ESP_NS_EVENT, ESPEvent, ESPResponse, ServerRequest
-from ...haui.utils.draw_wire import DRAW_FORMAT_PACKED, DRAW_PIPELINE, decode_program
+from ...haui.picture.draw_wire import DRAW_FORMAT_PACKED, DRAW_PIPELINE, decode_program
 from ...hub.adapter import ItemProxy
 from ...hub.app import NSPanelHAUI
 from .button_entities import (
@@ -115,6 +115,8 @@ class InertUpdateController(HAUIUpdateController):
         version: str | None,
         url: str | None,
         on_complete: Callable[[dict[str, Any]], None],
+        *,
+        size: int | None = None,
     ) -> None:
         on_complete(self.install_tft(version))
 
@@ -137,7 +139,7 @@ class InertUpdateController(HAUIUpdateController):
     def install_tft(self, version: str | None = None) -> dict[str, Any]:
         return {"state": "error", "version": version, "last_error": "virtual panel"}
 
-    def install_tft_url(self, url: str) -> dict[str, Any]:
+    def install_tft_url(self, url: str, size: int | None = None) -> dict[str, Any]:
         return {"state": "error", "version": None, "last_error": "virtual panel"}
 
 
@@ -221,7 +223,7 @@ class VirtualESPHomeProxy:
             self._stream_program(self._program_runs(value), seq=0)
         elif name == "draw_queue":
             # The hub sends one slice, packed for this firmware's ``draw_format``
-            # (``haui/utils/draw_wire.py``), numbered so its fence can name it;
+            # (``haui/picture/draw_wire.py``), numbered so its fence can name it;
             # the browser paints display commands, exactly as the panel decodes
             # them.
             queued = value if isinstance(value, dict) else {"program": value}

@@ -198,8 +198,8 @@ sensor:
             static const char *const PAGE_NAMES[] = {
               "system", "blank", "about", "settings", "notify", "info",
               "select", "weather", "clock", "clocktwo", "grid", "row",
-              "qr", "timer", "light", "media", "vacuum", "climate",
-              "alarm", "cover", "camera", "fan",
+              "qr", "timer", "light", "media", "camera", "vacuum",
+              "climate", "alarm", "cover", "fan",
             };
             if (page_id < sizeof(PAGE_NAMES) / sizeof(PAGE_NAMES[0])) {
               id(current_page).publish_state(PAGE_NAMES[page_id]);

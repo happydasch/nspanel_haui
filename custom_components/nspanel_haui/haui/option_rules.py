@@ -65,6 +65,23 @@ def _number_errors(option: PageOption, value: Any) -> list[OptionError]:
     return []
 
 
+def _as_int(value: Any) -> int | None:
+    """``value`` as an int, or None when it is not one (a list entry, usually text)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            return int(text)
+        except ValueError:
+            return None
+    return None
+
+
 def _is_color(value: Any) -> bool:
     """Whether ``parse_color_value`` (``haui/utils/color.py``) reads ``value`` as a colour."""
     if isinstance(value, bool):
@@ -130,6 +147,18 @@ def option_errors(option: PageOption, value: Any, *, popup: bool = False) -> lis
         return []
     if not isinstance(value, list):
         return []
+    if kind == "list_ints":
+        errors: list[OptionError] = []
+        for index, entry in enumerate(value):
+            field = f"{option.key}.{index}"
+            number = _as_int(entry)
+            if number is None:
+                errors.append(OptionError(field, "number", f"{entry!r} is not a number"))
+            elif option.min is not None and number < option.min:
+                errors.append(OptionError(field, "min", f"{number} is below {option.min:g}"))
+            elif option.max is not None and number > option.max:
+                errors.append(OptionError(field, "max", f"{number} is above {option.max:g}"))
+        return errors
     if kind == "list_items":
         choices = _choice_values(option)
         if not choices:
@@ -140,7 +169,7 @@ def option_errors(option: PageOption, value: Any, *, popup: bool = False) -> lis
             if entry not in choices
         ]
     if kind == "list_entities":
-        errors: list[OptionError] = []
+        errors = []
         for index, entry in enumerate(value):
             errors += _domain_error(f"{option.key}.{index}", _item_id(entry), option.domain)
         return errors

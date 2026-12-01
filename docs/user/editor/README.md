@@ -33,11 +33,12 @@ Under those two cards, **Today** draws the fleet's schedule: one 24-hour rail pe
 window wherever a schedule entry applies, tinted by what it does — **Screen off**, **Dimmed**,
 **Brightness** or, for an entry that only changes the sound, **Silent** — and a marker on the day's
 moment. Sun boundaries carry a sun mark, so a rail that moves with the season is recognisable, and a
-device without entries reads **Device settings** all day. The footer names the next boundary across
-the fleet and what it does; a device whose schedule could not be read (it is disabled or not running)
-shows **Unknown** instead of a guessed rail. Each row ends with the pencil that opens that device's
-settings on their **Screen** group, where its entries are
-([Schedule](device.md#schedule)).
+device without entries reads **Device settings** all day. The header ends with the next boundary
+across the fleet and what it does, and the footer carries the legend; a device whose schedule could
+not be read (it is disabled or not running) shows **Unknown** instead of a guessed rail. Each row
+ends with the pencil that opens that device's settings on their **Screen** group, where its entries
+are ([Schedule](device.md#schedule)): the sidebar opens over the dashboard, so editing a schedule
+never takes you off it.
 
 ### Adding a device
 

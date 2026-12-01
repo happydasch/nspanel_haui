@@ -16,8 +16,8 @@ import pytest
 from PIL import Image, ImageDraw
 
 from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
-from custom_components.nspanel_haui.haui.utils.image_program import Rect, cover_image, fit_image
-from custom_components.nspanel_haui.haui.utils.image_stream import (
+from custom_components.nspanel_haui.haui.picture.image_program import Rect, cover_image, fit_image
+from custom_components.nspanel_haui.haui.picture.image_stream import (
     DEAD_BAND,
     DEFAULT_CELL_PX,
     DEFAULT_FRAME_RUNS,
@@ -170,7 +170,7 @@ def test_a_picture_that_changed_everywhere_is_painted_whole_at_its_own_detail():
     update's budget everywhere, and answering that with a coarser grid for the rest
     of the stream is how a picture ends up a mosaic because of one moment.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import WHOLE_EVERYWHERE
+    from custom_components.nspanel_haui.haui.picture.image_stream import WHOLE_EVERYWHERE
 
     rect = Rect(0, 0, 240, 160)
     calm = _photograph(rect)
@@ -192,7 +192,7 @@ def test_a_picture_that_changed_everywhere_is_painted_whole_at_its_own_detail():
 
 def test_a_scene_that_is_simply_too_busy_still_coarsens():
     """A frame too big even as a whole paint is what a coarser grid is for."""
-    from custom_components.nspanel_haui.haui.utils.image_stream import WHOLE_COARSER
+    from custom_components.nspanel_haui.haui.picture.image_stream import WHOLE_COARSER
 
     planner = DeltaPlanner(RECT, cell=2, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS)
 
@@ -554,7 +554,7 @@ def test_an_update_merge_never_mixes_two_display_colours():
     not it. A **whole** paint is the opposite case and merges within
     ``PAINT_TOLERANCE`` (``test_a_whole_paint_merges_neighbours_within_the_paint_tolerance``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import _merged
+    from custom_components.nspanel_haui.haui.picture.image_stream import _merged
 
     rnd = random.Random(11)
     grid = [[rgb_to_rgb565((rnd.randrange(0, 40, 8), 32, 64)) for _ in range(9)] for _ in range(6)]
@@ -581,7 +581,7 @@ def test_a_whole_paint_merges_neighbours_within_the_paint_tolerance():
     ``DEAD_BAND``: the next update compares each cell with what was painted over it,
     so a merge wider than the band would be repainted again for the merge's sake.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         PAINT_TOLERANCE,
         _full_spans,
         _within,
@@ -748,7 +748,7 @@ def test_a_grainy_whole_paint_loses_its_noise_before_it_loses_its_cell():
 
 def test_a_calm_grid_is_not_rebuilt_by_the_smoothing():
     """Nothing to average means the caller keeps its own grid, not a copy of it."""
-    from custom_components.nspanel_haui.haui.utils.image_stream import _denoised
+    from custom_components.nspanel_haui.haui.picture.image_stream import _denoised
 
     grid = [[rgb_to_rgb565((40, 44, 48)) for _ in range(5)] for _ in range(5)]
 
@@ -806,8 +806,8 @@ def test_a_noisy_frame_is_not_painted_as_one_row_per_stripe():
     right now - on the grainy grid too, which is what a night frame's paint falls
     back to (``_denoised``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_program import cover_image
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture.image_program import cover_image
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         PAINT_TOLERANCE,
         _denoised,
         _grid,
@@ -838,8 +838,8 @@ def test_a_frame_and_a_still_picture_are_merged_by_the_same_cover():
     (``image_program.cover_rectangles``). Same grid in, same rectangles out - only
     the colour the two sides speak differs.
     """
-    from custom_components.nspanel_haui.haui.utils import image_program
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture import image_program
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         PAINT_TOLERANCE,
         _merged,
     )
@@ -871,7 +871,7 @@ def test_the_smoothing_keeps_a_subject_one_cell_across():
     A plain 3x3 median cannot tell a one-cell noise spike from a one-cell subject
     and eats both, which would take the rings and the birds out of a picture.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import _denoised
+    from custom_components.nspanel_haui.haui.picture.image_stream import _denoised
 
     grid = [[rgb_to_rgb565((40, 44, 48)) for _ in range(9)] for _ in range(7)]
     subject = rgb_to_rgb565((236, 236, 236))
@@ -890,7 +890,7 @@ def test_a_whole_paint_says_why_it_is_one():
     whole picture again, cell by cell - so every path that decides on one has to be
     distinguishable in the log, and a delta has to say nothing at all.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         WHOLE_COARSER,
         WHOLE_FIRST_FRAME,
         WHOLE_REFRESH,
@@ -925,7 +925,7 @@ def test_a_stream_never_paints_its_rectangle_whole_on_a_timer():
     cell by cell, and a stream that really lost its picture asks for a repaint
     (``DeltaPlanner.repaint``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import REFRESH_EVERY
+    from custom_components.nspanel_haui.haui.picture.image_stream import REFRESH_EVERY
 
     assert REFRESH_EVERY == 0
     planner = DeltaPlanner(RECT, cell=8)
@@ -946,7 +946,7 @@ def test_each_quality_carries_a_band_its_cell_can_hide():
     than the merge a whole paint makes - a narrower one would be repainted for the
     merge's sake (``test_a_whole_paint_merges_neighbours_within_the_paint_tolerance``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import PAINT_TOLERANCE
+    from custom_components.nspanel_haui.haui.picture.image_stream import PAINT_TOLERANCE
 
     assert QUALITY["high"].band == DEAD_BAND
     assert QUALITY["high"].band <= QUALITY["mid"].band <= QUALITY["low"].band

@@ -55,7 +55,7 @@ class VacuumPage(HAUIPage):
     DESCRIPTOR = PageDescriptor(
         type_key="vacuum",
         page_name="vacuum",
-        page_id=16,
+        page_id=17,
         label=_("Vacuum"),
         description=_("Vacuum robot controls and status."),
         category="entities",
@@ -102,12 +102,12 @@ class VacuumPage(HAUIPage):
         btn_home=Component(10, "bHome"),
         btn_locate=Component(11, "bLocate"),
         t_status=Component(12, "tStatus"),
-        btn_entity_1=Component(13, "bEntity1"),
-        btn_entity_2=Component(14, "bEntity2"),
-        btn_entity_3=Component(15, "bEntity3"),
-        btn_entity_4=Component(16, "bEntity4"),
-        btn_entity_5=Component(17, "bEntity5"),
-        btn_entity_6=Component(18, "bEntity6"),
+        btn_entity_1=Component(16, "bEntity1"),
+        btn_entity_2=Component(17, "bEntity2"),
+        btn_entity_3=Component(18, "bEntity3"),
+        btn_entity_4=Component(19, "bEntity4"),
+        btn_entity_5=Component(20, "bEntity5"),
+        btn_entity_6=Component(21, "bEntity6"),
     )
 
     NUM_ENTITIES = 6

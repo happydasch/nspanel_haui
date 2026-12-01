@@ -23,7 +23,7 @@ from custom_components.nspanel_haui.haui.page.info import (
     picture_label,
 )
 from custom_components.nspanel_haui.haui.utils.icon import get_icon, parse_text_icons
-from custom_components.nspanel_haui.haui.utils.image_program import Rect
+from custom_components.nspanel_haui.haui.picture.image_program import Rect
 from custom_components.nspanel_haui.haui.utils.text import fit_text
 from custom_components.nspanel_haui.haui.version import DRAW_RUNS_FIRMWARE_VERSION
 
@@ -360,6 +360,98 @@ def test_a_picture_the_panel_no_longer_shows_is_not_painted_over_it():
 
     assert "fill 12,65,10,10,1" not in _commands(app)
     assert "vis tText,0" not in _commands(app)
+
+
+def _hold_pass(app):
+    """Have the display take the next picture pass and keep painting it.
+
+    A pass is seconds of bands - the whole window in which the page may change its
+    content - so the page has to be able to cut it; ``finish_draw()`` is the display
+    confirming the last slice on its own.
+    """
+    controller = app.controller["esphome"]
+    controller.draw_stream_frame = controller.hold_draw
+    return controller
+
+
+def test_turning_the_page_cuts_the_pass_that_paints_the_picture():
+    """Pagination keeps the display on the same page: nothing else ends the pass.
+
+    The slices still to send would paint the previous page's picture over the text
+    that replaced it, for as long as the whole pass took.
+    """
+    app, page = _show(
+        [
+            {"type": "image", "image": _PICTURE},
+            {"type": "text", "text": "Bins go out."},
+        ]
+    )
+    controller = _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+
+    _next(app, page)
+
+    assert controller.draw_cancels == 1
+
+
+def test_turning_to_the_next_picture_cuts_the_pass_that_paints_this_one():
+    """The next page's picture owns the area: the old pass must not paint into it."""
+    app, page = _show(
+        [
+            {"type": "image", "image": _PICTURE},
+            {"type": "image", "image": "/local/kitchen.jpg"},
+        ]
+    )
+    controller = _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+
+    _next(app, page)
+
+    assert controller.draw_cancels == 1
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, "/local/kitchen.jpg"]
+
+
+def test_a_page_render_with_no_pass_of_its_own_cuts_nothing():
+    """A service image drawn onto the page is somebody else's picture to finish."""
+    app, page = _show([{"type": "text", "text": "Bins go out."}])
+    controller = app.controller["esphome"]
+
+    page.render_panel(page.panel)
+    page.render_panel(page.panel)
+
+    assert controller.draw_cancels == 0
+
+
+def test_leaving_the_page_cuts_the_pass_that_paints_its_picture():
+    """The panel is gone: the rest of the pass would paint the panel that comes next."""
+    app, page = _show([{"type": "image", "image": _PICTURE}])
+    controller = _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+
+    page.set_panel(None)
+
+    assert controller.draw_cancels == 1
+
+
+def test_a_picture_whose_pass_was_cut_is_asked_for_again():
+    """A cut leaves half a picture on the display, so the page repaints it."""
+    app, page = _show([{"type": "image", "image": _PICTURE}])
+    _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+    page.set_panel(None)
+
+    page.set_panel(
+        HAUIPanel(
+            app,
+            {
+                "type": "info",
+                "title": "Info",
+                "pages": [{"type": "image", "image": _PICTURE}],
+            },
+        )
+    )
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, _PICTURE]
 
 
 def test_no_content_says_so():

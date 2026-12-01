@@ -85,7 +85,7 @@ def test_a_panel_with_a_camera_stream_reports_what_it_draws(monkeypatch) -> None
     A frame's cost is the panel's, and the diagnostics are where a user's numbers
     come from: the same data as the stream's summary line, without the log.
     """
-    from custom_components.nspanel_haui.haui.utils.image_program import Rect
+    from custom_components.nspanel_haui.haui.picture.image_program import Rect
     from custom_components.nspanel_haui.hub import camera_stream
 
     stream = MagicMock()

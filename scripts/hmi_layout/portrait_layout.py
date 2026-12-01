@@ -95,33 +95,33 @@ def _climate() -> dict[str, Rect]:
     layout = _header()
     layout.update(
         {
-            "tTemp": (0, 54, WIDTH, 32),
-            "bFan": (12, 95, 50, 50),
-            "bPreset": (12, 151, 50, 50),
-            "bSwing": (12, 207, 50, 50),
+            "tTemp": (0, 60, WIDTH, 32),
+            "bFan": (12, 123, 50, 50),
+            "bPreset": (12, 179, 50, 50),
+            "bSwing": (12, 235, 50, 50),
             # single set-point: up / number / down stacked vertically
-            "bUp": (140, 92, 60, 50),
-            "xSet": (60, 146, 200, 112),
-            "tUnit": (270, 166, 32, 32),
-            "bDown": (140, 262, 60, 50),
+            "bUp": (140, 120, 60, 50),
+            "xSet": (60, 174, 200, 112),
+            "tUnit": (270, 194, 32, 32),
+            "bDown": (140, 290, 60, 50),
             # dual set-point: two stacked blocks, up/down to the right
-            "xSet1": (70, 92, 150, 96),
-            "tUnit1": (222, 112, 32, 32),
-            "bUp1": (258, 92, 50, 50),
-            "bDown1": (258, 142, 50, 50),
-            "xSet2": (70, 200, 150, 96),
-            "tUnit2": (222, 220, 32, 32),
-            "bUp2": (258, 200, 50, 50),
-            "bDown2": (258, 250, 50, 50),
+            "xSet1": (70, 120, 150, 96),
+            "tUnit1": (222, 140, 32, 32),
+            "bUp1": (258, 120, 50, 50),
+            "bDown1": (258, 170, 50, 50),
+            "xSet2": (70, 228, 150, 96),
+            "tUnit2": (222, 248, 32, 32),
+            "bUp2": (258, 228, 50, 50),
+            "bDown2": (258, 278, 50, 50),
         }
     )
     for name, rect in (
-        ("btMode1", (29, 359, 50, 50)),
-        ("btMode2", (119, 358, 50, 50)),
-        ("btMode3", (231, 351, 50, 50)),
-        ("btMode4", (27, 413, 50, 50)),
-        ("btMode5", (119, 417, 50, 50)),
-        ("btMode6", (233, 416, 50, 50)),
+        ("btMode1", (35, 367, 50, 50)),
+        ("btMode2", (135, 367, 50, 50)),
+        ("btMode3", (235, 367, 50, 50)),
+        ("btMode4", (35, 420, 50, 50)),
+        ("btMode5", (135, 420, 50, 50)),
+        ("btMode6", (235, 420, 50, 50)),
     ):
         layout[name] = rect
     return layout
@@ -144,7 +144,7 @@ def _clock() -> dict[str, Rect]:
             "tDate": (0, 262, WIDTH, 32),
         }
     )
-    _entity_rows(layout, (357, 417))
+    _entity_rows(layout, (367, 420))
     return layout
 
 
@@ -165,33 +165,42 @@ def _clocktwo() -> dict[str, Rect]:
     return layout
 
 
+def _right_tiles(x: int, y: int, w: int, h: int, pitch: int) -> dict[str, Rect]:
+    """The five buttons down the right edge, ``bAdd1`` … ``bAdd5``."""
+    return {f"bAdd{n + 1}": (x, y + pitch * n, w, h) for n in range(5)}
+
+
 def _cover() -> dict[str, Rect]:
     layout = _header()
     layout.update(
         {
-            "bUp": (68, 96, 60, 60),
-            "bStop": (68, 202, 60, 60),
-            "bDown": (68, 308, 60, 60),
-            "hVertPos": (146, 74, 90, 304),
-            "tInfo": (12, 390, 296, 36),
+            "bUp": (30, 112, 60, 60),
+            "bStop": (30, 218, 60, 60),
+            "bDown": (30, 324, 60, 60),
+            "hPos": (115, 90, 90, 304),
+            "tInfo": (12, 430, 296, 36),
         }
     )
+    layout.update(_right_tiles(212, 90, 96, 40, 66))
     return layout
 
 
 def _fan() -> dict[str, Rect]:
     # Same controls as the cover page: two steppers around the middle button, the
-    # vertical slider beside them, the reading line below.
+    # vertical slider beside them, the reading line below — with the power tile the
+    # light page carries.
     layout = _header()
     layout.update(
         {
-            "bUp": (68, 96, 60, 60),
-            "bStop": (68, 202, 60, 60),
-            "bDown": (68, 308, 60, 60),
-            "hVertPos": (146, 74, 90, 304),
-            "tInfo": (12, 390, 296, 36),
+            "bUp": (30, 112, 60, 60),
+            "bSet": (30, 218, 60, 60),
+            "bDown": (30, 324, 60, 60),
+            "hSpeed": (115, 90, 90, 304),
+            "bPower": (108, 176, 105, 95),
+            "tInfo": (12, 430, 296, 36),
         }
     )
+    layout.update(_right_tiles(212, 90, 96, 40, 66))
     return layout
 
 
@@ -218,7 +227,7 @@ def _info() -> dict[str, Rect]:
     # The info page carries the largest text area of any page, above a block of six
     # buttons that show the panel's shortcuts.
     layout = _header()
-    layout["tText"] = (12, 55, 296, 290)
+    layout["tText"] = (12, 60, 296, 290)
     _entity_rows(layout, (360, 420))
     return layout
 
@@ -229,15 +238,15 @@ def _camera() -> dict[str, Rect]:
     # fills the page: ``CameraPage`` paints ``tView`` as its picture
     # (``PICTURE_RECT`` in ``haui/page/camera.py``).
     layout = _header()
-    layout["tView"] = (12, 55, 296, 290)
-    _entity_rows(layout, (360, 420))
+    layout["tView"] = (12, 60, 296, 290)
+    _entity_rows(layout, (367, 420))
     return layout
 
 
 def _light() -> dict[str, Rect]:
     layout = _header()
     for i in range(4):
-        layout[f"btLightFnc{i + 1}"] = (12 + 82 * i, 417, 50, 50)
+        layout[f"btLightFnc{i + 1}"] = (12 + 82 * i, 420, 50, 50)
     layout.update(
         {
             # LightPage.PIC_COLOR_RECT_POS draws the colour marker relative to this
@@ -245,9 +254,12 @@ def _light() -> dict[str, Rect]:
             "hBrightness": (112, 100, 95, 250),
             "hColorTemp": (112, 100, 95, 250),
             "bPower": (108, 160, 105, 95),
-            "tInfo": (12, 373, 296, 32),
+            # The reading sits under the track, as on the cover and fan pages;
+            # its own height keeps it clear of the four function buttons at y 420.
+            "tInfo": (12, 370, 296, 32),
         }
     )
+    layout.update(_right_tiles(212, 98, 96, 40, 53))
     return layout
 
 
@@ -255,19 +267,19 @@ def _media() -> dict[str, Rect]:
     layout = _header()
     layout.update(
         {
-            # The track title and artist under the header, the progress bar under them,
-            # then a 166 px sleeve, with the transport trio beside it over the volume
-            # slider between its −/+ pair.
-            "tMTitle": (12, 60, 296, 28),
-            "tMInterpret": (12, 90, 296, 22),
-            "jProgress": (12, 115, 296, 12),
-            "tIcon": (76, 155, 166, 166),
-            "bPrev": (52, 342, 50, 50),
-            "bPlay": (135, 342, 50, 50),
-            "bNext": (218, 342, 50, 50),
-            "bVolDown": (12, 416, 50, 50),
-            "hVolume": (68, 428, 184, 30),
-            "bVolUp": (259, 416, 50, 50),
+            # The progress bar is the full width in the strip along the bottom edge, then
+            # the track title and artist, a 170 px sleeve, and the transport trio beside
+            # it over the volume slider between its −/+ pair.
+            "jProgress": (0, 470, WIDTH, 10),
+            "tMTitle": (12, 60, 296, 40),
+            "tMInterpret": (12, 102, 296, 32),
+            "tIcon": (75, 150, 170, 170),
+            "bPrev": (52, 337, 50, 50),
+            "bPlay": (135, 337, 50, 50),
+            "bNext": (218, 337, 50, 50),
+            "bVolDown": (12, 406, 50, 50),
+            "hVolume": (68, 418, 184, 30),
+            "bVolUp": (259, 406, 50, 50),
         }
     )
     return layout
@@ -277,9 +289,9 @@ def _notify() -> dict[str, Rect]:
     layout = _header()
     layout.update(
         {
-            "tTextFull": (12, 55, 296, 335),
-            "tIcon": (12, 55, 296, 90),
-            "tText": (12, 150, 296, 240),
+            "tTextFull": (12, 60, 296, 335),
+            "tIcon": (12, 60, 296, 90),
+            "tText": (12, 155, 296, 240),
             "bBtnLeft": (12, 411, 145, 55),
             "bBtnRight": (163, 411, 145, 55),
         }
@@ -329,7 +341,7 @@ def _row() -> dict[str, Rect]:
 def _select() -> dict[str, Rect]:
     layout = _header()
     for i in range(4):
-        layout[f"bSelFull{i + 1}"] = (12, 56 + 118 * i, CONTENT_W, 55)
+        layout[f"bSelFull{i + 1}"] = (12, 59 + 88 * i, CONTENT_W, 55)
     for n in range(12):
         layout[f"bSel{n + 1}"] = (12 + 151 * (n % 2), 56 + 71 * (n // 2), 145, 55)
     return layout
@@ -380,11 +392,17 @@ def _timer() -> dict[str, Rect]:
 
 
 def _vacuum() -> dict[str, Rect]:
+    # The status line under the header, the four actions down the left, the three
+    # "add" tiles beside them and the entity shortcuts at the foot. The HMI hides the
+    # add tiles in its Preinitialize event and no page ever shows them, so they only
+    # have to stay inside the content area.
     layout = _header()
     for i, name in enumerate(("bFan", "bAction", "bHome", "bLocate")):
-        layout[name] = ((12, 91, 170, 248)[i], 80, 60, 60)
-    layout["tStatus"] = (12, 160, 296, 32)
-    _entity_rows(layout, (360, 420))
+        layout[name] = (70, 101 + 63 * i, 60, 60)
+    for i in range(3):
+        layout[f"bAdd{i + 1}"] = (174, 102 + 99 * i, 135, 50)
+    layout["tStatus"] = (12, 60, 296, 32)
+    _entity_rows(layout, (367, 420))
     return layout
 
 
@@ -445,10 +463,12 @@ PORTRAIT_LAYOUT: dict[str, dict[str, Rect]] = {
 
 # Attribute overrides: ``isbr`` enables word wrap and ``font`` picks a smaller embedded
 # font where the narrower widget would clip; the slider entries give every slider the
-# landscape layout's cursor (see landscape_layout.py).
-_H_SLIDER = {"wid": 10, "hig": 30, "pco": 15416}
-_V_SLIDER = {"wid": 0, "hig": 0, "pco": 12678}
-_ROW_SLIDER = {"wid": 0, "hig": 0, "pco": 19773}
+# cursor the project compiles (a 1 px line across the track, in the track's colour, see
+# landscape_layout.py), and the cover and fan pages' track is 5 px narrower.
+_H_SLIDER = {"wid": 1, "hig": 30, "pco": 12678}
+_V_SLIDER = {"wid": 95, "hig": 1, "pco": 12678}
+_V_SLIDER_NARROW = {"wid": 90, "hig": 1, "pco": 12678}
+_ROW_SLIDER = {"wid": 1, "hig": 40, "pco": 12678}
 
 PORTRAIT_ATTRS: dict[str, dict[str, dict[str, int]]] = {
     "about": {"tAbout1": {"isbr": 1}, "tAbout2": {"isbr": 1}},
@@ -459,12 +479,13 @@ PORTRAIT_ATTRS: dict[str, dict[str, dict[str, int]]] = {
     },
     "settings": {"tBrghtTitle": {"font": 0}, "hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
     "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
-    "cover": {"hVertPos": _V_SLIDER},
-    "fan": {"hVertPos": _V_SLIDER},
+    "cover": {"hPos": _V_SLIDER_NARROW},
+    "fan": {"hSpeed": _V_SLIDER_NARROW},
     "media": {
         "hVolume": _H_SLIDER,
-        "tMTitle": {"xcen": 0, "font": 1},
-        "tMInterpret": {"xcen": 0, "font": 0},
+        # Centred in the rail, as the landscape page's two lines are.
+        "tMTitle": {"xcen": 1, "font": 1},
+        "tMInterpret": {"xcen": 1, "font": 0},
     },
     # The portrait weather time/date are full-width, so the landscape ``xcen=2``
     # (right-aligned) attribute would push them against the screen edge.

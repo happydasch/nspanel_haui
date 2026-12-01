@@ -34,10 +34,12 @@ def _numbered(template: str, count: int) -> list[str]:
 THEME_ATTRS: Attrs = {
     "blank": _on_page("blank"),
     "light": {
-        **_on_page("light", *_numbered("btLightFnc{n}", 4), "tInfo"),
+        **_on_page(
+            "light", *_numbered("btLightFnc{n}", 4), *map(str, _numbered("bAdd{n}", 4)), "tInfo"
+        ),
         "bPower": _FLAT,
     },
-    "cover": _on_page("cover", "bUp", "bStop", "bDown", "tInfo"),
+    "cover": _on_page("cover", "bUp", "bStop", "bDown", "tInfo", *_numbered("bAdd{n}", 4)),
     "media": {
         # The sleeve is a card, not a hole in the page: it is compiled in the card
         # colour (the same stand-in a slider's rail uses) and the hub keeps it the

@@ -10,7 +10,7 @@ import random
 import pytest
 
 from custom_components.nspanel_haui.haui.page.media import ICON_RECT
-from custom_components.nspanel_haui.haui.utils.image_program import (
+from custom_components.nspanel_haui.haui.picture.image_program import (
     PROGRESSIVE_PASSES,
     Rect,
     image_plan,
@@ -111,6 +111,47 @@ def test_a_path_without_an_address_is_refused():
         absolute_url("/api/media_player_proxy/x", "")
 
 
+class _Hub:
+    """The little of the hub ``request_cover`` touches: its state, log and pool."""
+
+    stopped = False
+
+    def __init__(self):
+        self.hass = None
+        self.logs = []
+
+    def log(self, msg, **kwargs):
+        self.logs.append(msg)
+
+    def submit_off_worker(self, fn, *args, on_done=None):
+        raise AssertionError("a picture with no address to fetch it from is not fetched")
+
+
+def test_a_picture_the_hub_cannot_resolve_still_answers_the_page(monkeypatch):
+    """The page holds the sleeve for the picture it asked for, so every request answers.
+
+    A player's ``entity_picture`` path with no internal URL to resolve it against
+    fails before any download; the page is answered with the error, so its icon
+    goes back in instead of the previous track's cover staying up for ever.
+    """
+    monkeypatch.setattr(media_cover, "base_url", lambda hass: "")
+    app = _Hub()
+    answers = []
+
+    media_cover.request_cover(
+        app,
+        "/api/media_player_proxy/media_player.kitchen",
+        _RECT,
+        lambda runs, error: answers.append((runs, error)),
+    )
+
+    assert len(answers) == 1
+    runs, error = answers[0]
+    assert runs == []
+    assert isinstance(error, MediaCoverError)
+    assert "no internal URL" in app.logs[0]
+
+
 def test_a_cover_is_painted_inside_the_icon_rectangle(monkeypatch):
     monkeypatch.setattr(media_cover, "_download", lambda url: _png())
 
@@ -155,11 +196,11 @@ def test_a_cover_appears_whole_before_it_sharpens(monkeypatch):
 def test_the_first_pass_is_the_picture_and_not_a_wash(rect):
     """The first layer is what a sleeve shows until the sharper passes arrive.
 
-    A sleeve is 166-170 px, so the ladder's first step (``PROGRESSIVE_PASSES``) is
-    a tenth of it: 16-pixel blocks read as the picture, where 32-pixel ones are a
-    wash of five or six. A photograph's first layer starts a block in each of the
-    sleeve's eleven columns and rows - a 32-pixel one only in six - so the blocks
-    are measured off the runs instead of the constant.
+    A sleeve is 170 px square on both models, so the ladder's first step
+    (``PROGRESSIVE_PASSES``) is a tenth of it: 16-pixel blocks read as the picture,
+    where 32-pixel ones are a wash of five or six. A photograph's first layer starts
+    a block in each of the sleeve's eleven columns and rows - a 32-pixel one only in
+    six - so the blocks are measured off the runs instead of the constant.
     """
     programs = image_runs(
         _photograph((rect.w, rect.h)),
@@ -208,11 +249,10 @@ def test_a_picture_is_covered_coarsely_wherever_a_page_draws_it(monkeypatch):
 def test_a_photographic_cover_is_drawn_as_a_picture_not_a_mosaic(rect):
     """The default budget is what decides the sleeve's detail (``COVER_RUN_BUDGET``).
 
-    A sleeve is 170 px square in landscape and 166 px in portrait, so a 2 px cell
-    - what this budget buys before it is worth the wire - still reads as a mosaic
-    on a photograph. On the ``show_image`` default of 300 runs the same picture is
-    10-11 px blocks. The cover's budget and tolerance are one decision: lower
-    either and this test fails.
+    A sleeve is 170 px square on both models, so a 2 px cell - what this budget
+    buys before it is worth the wire - still reads as a mosaic on a photograph. On
+    the ``show_image`` default of 300 runs the same picture is 10-11 px blocks. The
+    cover's budget and tolerance are one decision: lower either and this test fails.
     """
     _programs, cell = image_plan(
         _photograph((rect.w, rect.h)),

@@ -9,9 +9,9 @@ from ..abstract.haui_panel import HAUIPanel
 from ..mapping.const import PopupPanelKey
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_NEXT_PAGE
+from ..picture.image_program import Rect
+from ..picture.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 from ..utils.icon import parse_icon
-from ..utils.image_program import Rect
-from ..utils.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 from ..utils.text import TextBox, fit_text, parse_notification_text, picture_label
 from ..version import firmware_supports_draw_runs
 from .camera import QUALITY_CHOICES, quality_profile
@@ -23,8 +23,8 @@ _FNC_NEXT_PAGE = "notif_next_page"
 # tests/test_page_notify.py checks them against the exported layouts.
 _TEXT_BOXES: dict[str, dict[str, TextBox]] = {
     "landscape": {
-        "tText": TextBox(284, 170, 2, 150),
-        "tTextFull": TextBox(426, 170, 2, 200),
+        "tText": TextBox(284, 180, 2, 150),
+        "tTextFull": TextBox(426, 180, 2, 200),
     },
     "portrait": {
         "tText": TextBox(296, 240, 2, 150),
@@ -38,12 +38,12 @@ _TEXT_BOXES: dict[str, dict[str, TextBox]] = {
 # ``tests/test_page_notify.py`` checks them against both generated layouts.
 PICTURE_RECT: dict[str, dict[str, Rect]] = {
     "landscape": {
-        "tText": Rect(154, 70, 284, 170),
-        "tTextFull": Rect(12, 70, 426, 170),
+        "tText": Rect(154, 65, 284, 180),
+        "tTextFull": Rect(12, 65, 426, 180),
     },
     "portrait": {
-        "tText": Rect(12, 150, 296, 240),
-        "tTextFull": Rect(12, 55, 296, 335),
+        "tText": Rect(12, 155, 296, 240),
+        "tTextFull": Rect(12, 60, 296, 335),
     },
 }
 # Fonts the automatic text size picks from, largest first: 48, 32 and 24 px.
@@ -140,13 +140,15 @@ class NotifyPage(CommonNotifyPage):
         self._button_callback_fnc = None
         self._close_callback_fnc = None
         # The notification's one picture: a live camera or a still image, what
-        # the display was asked for, whether it holds one, and a token that drops
-        # an answer meant for content that is no longer shown.
+        # the display was asked for, whether it holds one, a token that drops
+        # an answer meant for content that is no longer shown, and whether this
+        # page's own pass is still painting one.
         self._image = ""
         self._camera = ""
         self._picture_requested = ""
         self._picture_shown = False
         self._picture_token = 0
+        self._picture_drawing = False
         self._picture_supported = False
 
     def suspends_auto_page(self) -> bool:
@@ -207,10 +209,15 @@ class NotifyPage(CommonNotifyPage):
         )
 
     def _stop_panel(self, panel: HAUIPanel) -> None:
-        # A picture still on its way belongs to a panel that is gone, and a
-        # camera stream is the display's to give up before the close callback
-        # opens the next popup, which hands over its own area.
+        # A picture still on its way, and a pass still painting one, belong to a
+        # panel that is gone: the slices still to come are seconds of bands that
+        # would land over the popup that comes next. A camera stream is the
+        # display's to give up before the close callback opens that popup, which
+        # hands over its own area.
         self._picture_token += 1
+        if self._picture_drawing:
+            self._picture_drawing = False
+            self.cancel_draw()
         if self._camera:
             self.app.stop_camera_page_stream()
         # run the close callback
@@ -382,17 +389,25 @@ class NotifyPage(CommonNotifyPage):
         if token != self._picture_token:
             # other content, another panel or a closed page took its place
             return
-        if error is not None or not runs:
+        if error is not None:
             self.log(
-                f"notification popup: {self._image} was not drawn"
-                f" ({error or 'no picture in it'}); its name stays",
+                f"notification popup: {self._image} was not drawn ({error}); its name stays",
                 level="WARNING",
             )
             return
+        if not runs:
+            # nothing to draw - a render has no program for this picture: the message
+            # stays, and that is not a failure to warn about
+            return
         self._picture_shown = True
+        self._picture_drawing = True
         # Hiding the body repaints its rectangle, so it goes before the fills.
         self._drop_text()
-        self.draw_runs(runs, rect=self.picture_rect)
+        self.draw_runs(runs, rect=self.picture_rect, on_done=self._picture_painted)
+
+    def _picture_painted(self, _ok: bool) -> None:
+        """This page's pass settled: there is nothing left of it to cut."""
+        self._picture_drawing = False
 
     def _drop_text(self) -> None:
         """Take the message away: the picture has the area now, and has no pages."""

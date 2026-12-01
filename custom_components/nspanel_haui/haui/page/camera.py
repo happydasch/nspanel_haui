@@ -27,8 +27,8 @@ from ..abstract.haui_panel import HAUIPanel
 from ..abstract.mixins.entity_bar_mixin import EntityBarMixin, item_bar_option
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_ZOOM
-from ..utils.image_program import Rect, clear_run
-from ..utils.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
+from ..picture.image_program import Rect, clear_run
+from ..picture.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 
 #: Where the picture goes: the camera page's big view area (``tView``), in the
 #: display pixels of each HMI. The page hands this rectangle to the hub instead of
@@ -37,8 +37,8 @@ from ..utils.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 #: compiled from, and ``tests/test_page_camera.py`` checks them against both
 #: generated layouts.
 PICTURE_RECT: dict[str, Rect] = {
-    "landscape": Rect(65, 68, 320, 240),
-    "portrait": Rect(12, 55, 296, 290),
+    "landscape": Rect(65, 65, 320, 240),
+    "portrait": Rect(12, 60, 296, 290),
 }
 #: Where the picture goes when the page shows it over the whole content (the
 #: header's zoom button): everything below the header, across the display's full
@@ -92,7 +92,7 @@ class CameraPage(EntityBarMixin, HAUIPage):
     DESCRIPTOR = PageDescriptor(
         type_key="camera",
         page_name="camera",
-        page_id=20,
+        page_id=16,
         label=_("Camera"),
         description=_("One camera's live picture, refreshed several times a second."),
         category="entities",

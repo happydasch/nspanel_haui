@@ -13,23 +13,92 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Added
 
+- Panel: a **Media** panel's **− / +** pair moves the volume by the panel's own **Volume step**
+  (1–50 %, 10 % unless set) instead of whatever step the player's `volume_up`/`volume_down` service
+  happens to use — a player's own step is not in its state, so a 1 % player and a 10 % player used to
+  feel like two different pages; a player that publishes no volume level keeps stepping itself
+  ([Media](docs/user/panels/entities.md#media))
+
+- Panel: a **Cover** panel whose cover has a tilt gives the header's secondary right button to
+  switching the slider between the position and the tilt — lit while it sets the tilt, with the status
+  line naming it (`Tilt 80%`) — so a venetian blind can be slatted as well as moved; the button only
+  claims the slot on a cover that supports `SET_TILT_POSITION`
+  ([Entity panels](docs/user/panels/entities.md#cover))
+
 - Editor: **Today** under Fleet's inventory and latest events draws every device's schedule as a
   24-hour rail — the window wherever an entry applies, tinted by what it does, sun boundaries marked,
-  and the next boundary across the fleet in the footer — from the hub's resolved `schedule` status
+  and the next boundary across the fleet closing the header band — from the hub's resolved `schedule` status
   (`haui/schedule.py:snapshot`), so the browser never resolves a sun event; each row's pencil opens
-  that device's schedule in the settings ([Schedule](docs/user/editor/device.md#schedule))
+  that device's schedule in the settings sidebar over Fleet, so the dashboard stays behind it
+  ([Schedule](docs/user/editor/device.md#schedule))
+- Editor: a schedule entry carries **Auto dimming**, so a window can keep the display at full
+  brightness — with dimming off the entry's dimming fields fold away — and while entries exist the
+  active entry sets both automatic switches, handing them back to the **Auto dimming** and
+  **Auto display off** settings when the last entry is removed
+  ([Schedule](docs/user/editor/device.md#schedule))
 - Panel: a **Fan** panel with power, a speed slider (or the up and down step buttons for a fan with
   three speeds or fewer, like Home Assistant's own dialog), one-step up and down, and a settings list for
   the fan's preset modes, oscillation and direction — each of them shown only when the fan supports it —
   and `popup_fan` for a fan tapped on a grid tile or a row ([#130](https://github.com/happydasch/nspanel_haui/issues/130));
   the **Room panel** setup offers its fan page where the area has a fan
+- Panel: the **Cover**, **Fan** and **Light** panels carry up to five **value buttons** beside the
+  slider — one tap sets that position, speed, brightness or colour temperature — and the editor takes
+  both how many of them show (1, 3, 5 or none) and what each applies, one field per button in the unit
+  the page prints: percent, kelvin, or mireds while a light's readout is in mireds; a button left empty
+  takes the page's own spread, so a blind, a fan and a lamp reach their usual two or three values in one
+  touch, and the row follows what the slider sets, so a light's switches between brightness and colour
+  temperature with its function and a cover's between position and tilt — running, on all three pages,
+  the way its slider runs: full at the top where the slider's 100 % is, down to a quarter at the bottom,
+  so a cover reads open to closed and a lamp's colour temperature warm to cool down the row; a shorter
+  row keeps its place on the column, three buttons taking its top, middle and bottom and one its middle
+  ([Entity panels](docs/user/panels/entities.md#light))
+
+### Changed
+
+- Editor: the Panels view's **panel details card is one surface** — its heading paints on the card
+  ground like the Device screen's cards, and the panel's actions (Edit, Duplicate, Delete) close it
+  in the card's footer instead of trailing its facts ([Editor architecture](docs/develop/frontend.md#device-screen-regions))
+- Editor: a running install's **progress sits in the Updates sidebar's install section**, under the
+  version rows and above **Check for updates**, instead of at the card's bottom past that row
+  ([Update process](docs/develop/update-process.md#progress))
+- Panel: a **Climate** panel's off is the **header's power button**, not a mode icon in the row — the row
+  carries the entity's other modes only, filled from its middle out, so four modes use the middle four of
+  the six buttons instead of starting at the left edge ([Entity panels](docs/user/panels/entities.md#climate))
+- Panel: a **Fan** panel's power is the **tile in the middle of the page** and the **power icon in the
+  header**, as a light page carries it, instead of the small button between the up and down steps — the tile
+  shares its place with the speed slider, so a running fan with a slider is switched off from the header,
+  and the settings list moved to that freed middle button so a fan with presets keeps it on both
+  orientations ([Entity panels](docs/user/panels/entities.md#fan))
 
 ### Fixed
 
+- Panel: a **Fan** panel's up and down steps, speed slider and settings button responded to no touch at
+  all — the page registered them hidden and left touch switched off when it showed them, so `tsw …,0`
+  reached the display; a shown control is now touchable
+- Editor: an install's **remaining time is measured, not guessed** — the panel reports the byte position the display acknowledged (`esphome.tft_upload_progress`, once per 5 % of the file from inside the blocking upload), so the **Updates** sidebar's bar and countdown follow the transfer's real rate and a full display file reads about a minute instead of the old quarter-hour estimate; until the reports give a rate — and on firmware that sends none — the sidebar shows the elapsed time alone ([Update process](docs/develop/update-process.md#progress))
+- Panel: a **Media** panel's favorites start on a player that keeps no source per favorite — a Music Assistant player has the favorite's name searched in its own library (`music_assistant.search`, once per name) and plays the item that carries it, where it used to be asked for a source and failed with `Source '<name>' not found for player`; a favorite its library does not hold is skipped with a warning instead of being handed to the player's fuzzy search, and a Sonos player still selects its favorite as a source ([Media](docs/user/panels/entities.md#media)).
 - Panel: a **Media** panel's cover is no longer rubbed out while it is painted — the sleeve's widget is the picture's from the pass' first fill to its last acknowledgement, so a title, a volume tick, a refresh or the page's own theme colours write nothing into `tIcon` until the picture is there, an icon that has to replace a cover is written once the pass is over (no `ref` over a half-painted rectangle), a pass the display did not take whole leaves the icon instead of half an image, and leaving the panel cuts the pass short instead of painting the old track over the next page ([The media sleeve](docs/develop/nextion.md#the-media-sleeve)).
+- Panel: a **Media** panel's cover is no longer wiped when the player publishes no `entity_picture` for a moment between tracks — the player icon is the fallback for a sleeve with no picture, so a picture that blinks away, or that arrives a moment after the next track's title, leaves the cover that is up and is not fetched a second time, while a failed fetch or a re-entered panel still puts the icon back, and a pass that lands after the page moved on writes nothing; the sleeve changes with the player's **state**, not with `entity_picture` — a player publishes the next track's art a moment before it says the track changed, so pressing next no longer draws the next cover over a song that is still playing; the sleeve shows whatever cover the player publishes, playing or paused, so a paused song keeps its cover and a player that is paused when the page opens gets its cover too, while the icon only goes in when the player publishes no picture — cutting the pass that was still painting, because a pass is seconds of bands and the ones it still owes would land over what comes next, and the next cover takes the sleeve at the stop between two tracks; a picture the hub could not draw is remembered, so it is not fetched again on every update of a player that sits there paused; a **pause** leaves the sleeve alone altogether — a paused player still holds its song, so its cover stays even when it stops publishing `entity_picture` for a moment or republishes the same art under another URL (a refetch would paint the rectangle from its first fill and read as a reset), while the next track it is moved to takes the sleeve; a player's picture path with no internal URL to resolve it against is answered with the error instead of leaving the last track's cover up for ever, and the sleeve is not written at all while a picture it asked for is on its way — the program is streamed straight to the display while the page's own writes wait in a batch, so the icon used to land under the pass and repaint the cover that had started, which also showed in a media card; a cover that arrives broken — the display dropped bands of it, or a write still reached the sleeve while it was painted, from the theme's `tIcon.pco` to a page rendered again — is **painted again whole** instead of being settled on, because the icon over a half-drawn cover is the one thing the sleeve must never show; only a picture that keeps failing leaves the icon ([The media sleeve](docs/develop/nextion.md#the-media-sleeve)).
 - Editor: a camera stream's **rate is the draws the panel confirmed**, not every accepted frame — a still scene no longer reports the quality's full frame rate while sending nothing, and **Copy report** names accepted, confirmed and still frames apart (`completed / age`, [A stream measures itself](docs/develop/nextion.md#a-stream-measures-itself)).
 - Preview: a widget that is **shown or updated clears the shapes drawn over it** — a `cirs`/`xpic` from a page's own code no longer stays visible under a widget whose rectangle the panel repaints, the way `ref` already cleared it ([The browser simulator](docs/develop/preview.md#the-browser-simulator)).
 - Editor: a device card's **hover card stays in the window** — a tile's facts, the Connection card and the Diagnostics card open under their trigger, over it when there is no room below, and capped and scrollable when neither side has room, so a tile low on the page no longer runs its card off the bottom of the screen ([Editor architecture](docs/develop/frontend.md#overlays)).
+- Editor: the **Display (TFT)** picker offers the release the firmware needs or **a file you hold**, and
+  nothing else — its **From URL** source is gone. The chosen `.tft` stays in place with its name and its
+  length beside **Remove** instead of vanishing into a hover hint, the input stays usable, and the picker is
+  no longer left in **Uploading…** (the upload answers the picker that started it), so a failed install keeps
+  the file chosen with its reason in place; the hub also refuses a `.tft` that ends before the length its
+  container declares, instead of staging a truncated file that leaves the display blank. The sidebar is two
+  sections and nothing loose between them: the install card carries the picker, progress and failures it
+  reports, and the **Update settings** card follows it instead of blocks floating over the sidebar's ground;
+  each row's **Install** opens its picker under that row — the TFT's under **Display (TFT)**, the firmware's
+  under **Firmware (YAML)** — instead of in one block below both
+- Panel: a picture stops being painted the moment the content it belongs to goes — the **Info** panel's
+  **next** button turns the page without leaving the Nextion page, so nothing ended the pass that was
+  still drawing the picture and its remaining bands landed over the text (or over the next page's
+  picture) for as long as a whole pass takes; the page now cuts its own pass before changing what the
+  area shows, a closed popup cuts the one painting its picture, and every page switch cuts the pass
+  before `goto_page` instead of at the display's acknowledgement, a page too late for the bands already
+  on their way ([A draw paces itself instead](docs/develop/nextion.md#a-draw-paces-itself-instead))
 
 ## [0.6.1] — 2026-11-30
 
@@ -94,9 +163,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 ### Changed
 
 - Panel: the **Media** panel's favorites star sits in the title bar instead of the page — the page compiles no favorites widget any more, so the star takes the header's second right slot and only a panel whose options list a favorite shows it; that slot is not the player's power or stop button, which the media page no longer has at all ([Panel Media](docs/user/panels/entities.md#media)).
-- Display: the **info** and **camera** pages show one row of buttons that shows the panel's **Shortcuts**, and the info page keeps one large text area that a panel's pages are shown in, instead of compiled pages you turn; the media page has no shortcut row and no favorites widget — its sleeve sits at 170 px beside a track rail, with the track title and artist and the progress bar above the transport trio, a volume − / + pair under the sleeve, and the favorites star in the title bar's second right slot, which a media panel without favorites leaves empty because it has no power button — and its sleeve is a card that keeps its rectangle whether or not a cover is drawn in it, while the camera page's picture widget is now `tView`
+- Display: the **info** and **camera** pages show one row of buttons that shows the panel's **Shortcuts**, and the info page keeps one large text area that a panel's pages are shown in, instead of compiled pages you turn; the media page has no shortcut row and no favorites widget — its sleeve sits at 170 px beside a track rail, with the progress bar across the full visible width in the strip right under the title bar, the track title and artist aligned to the rail's right edge above the transport trio, a volume − / + pair under the sleeve, and the favorites star in the title bar's second right slot, which a media panel without favorites leaves empty because it has no power button — and its sleeve is a card that keeps its rectangle whether or not a cover is drawn in it, while the camera page's picture widget is now `tView`
 - Display: TFT **1.1.4** restyles the existing [Media panel and player popup](docs/user/panels/entities.md#media) around an edge-to-edge album sleeve — the cover art fills the body, the track and artist sit beside it in landscape and below it in portrait, a volume slider replaces the −/+ buttons, and shuffle and repeat are no longer on this screen. Tap the artwork for sources, the star for favorites and the group icon for speakers; playback stays one tap away.
-- Hub: the display install's step progress is estimated from the panel's own display link rate and the file's own size instead of a fixed 15 minutes — only the wire time follows them (`display_baud`, the rate the firmware's boot scan settled on, and the length the file reports, read off-worker when the upload starts), so a panel that fell back to 115200 bps gets about 31 minutes and its install timeout moves with it (20 minutes at 921600 bps, 36 at 115200) instead of failing a transfer that is still running, and the ~465 KB repair TFT reads about 13 minutes instead of 15. The rate and the size are frozen when the upload starts, because the new TFT can boot the link faster and a URL can be overwritten mid-transfer; a file that reports no length keeps the shipped file's, and the firmware estimate is unchanged, since that image flashes over the network ([Update process](docs/develop/update-process.md#progress)).
+- Hub: the display install's step progress is estimated from the file itself instead of a fixed 15 minutes — the whole estimate follows the file's size, because a shorter file is fewer 4 KB chunks for the display to write and acknowledge, and only the wire time also follows the panel's display link rate (`display_baud`, the rate the firmware's boot scan settled on) and the length the file reports, read off-worker when the upload starts. A panel that fell back to 115200 bps gets about 31 minutes and its install timeout moves with it (20 minutes at 921600 bps, 36 at 115200) instead of failing a transfer that is still running, and a small repair or custom TFT now reads in seconds-to-minutes: the ~465 KB repair file about half a minute, where it used to promise 13. The rate and the size are frozen when the upload starts, because the new TFT can boot the link faster and a URL can be overwritten mid-transfer; a file that reports no length keeps the shipped file's, and the firmware estimate is unchanged, since that image flashes over the network ([Update process](docs/develop/update-process.md#progress)).
 - Panel: an **Info** panel saved with the old one-screen text option keeps that screen — its lines stay one text — and a line that starts with `image:` there becomes a page of its own, so a panel that mixed texts and pictures now shows them as pages instead of only its first line.
 - Hub: `show_image` `quality` reaches 12 000 rectangles instead of 769 — and it is the total for the whole draw, the coarse layers included, not extra — and a pass is streamed in slices the panel can hold instead of one program, so a larger rectangle is no longer limited by the panel's memory, and each run travels in a third less space (five base-36 numbers; the firmware decodes them back into `fill`) — the ceiling is now the time a caller is willing to wait: the hub plans 2 ms per rectangle, so the top of the range is at most about 24 s, and a photograph is still a mosaic that belongs in a page background picture ([Images on the panel](docs/user/actions.md#images-on-the-panel)).
 - Display: a draw no longer runs at the pacer's one-instruction-per-2-ms — the firmware switches the pacer off for the length of a `draw_runs` program and keeps a window of twelve `fill` instructions in flight, adding the next only when the display acknowledged one, so an image is drawn at the display's own rate instead of at `runs × 2 ms`: several times faster on a healthy panel, up to the serial link's ~3 700 instructions a second, while a display that needs longer is throttled rather than overrun and a stalled one fails the program instead of holding the pacer off; the hub's fence timer tolerates such a panel and the log line reports the runs per second it reached ([Pacing](docs/develop/nextion.md#a-draw-paces-itself-instead)).

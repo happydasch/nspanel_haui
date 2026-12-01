@@ -57,6 +57,10 @@ test('windowTone follows what the entry sets', () => {
   assert.equal(windowTone(entry({ display_off: false })), 'silent');
   assert.equal(windowTone(entry({ display_off: false, brightness: 60 })), 'lit');
   assert.equal(windowTone(entry({ display_off: false, brightness: 60, brightness_dim: 10 })), 'dim');
+  // A window that does not dim keeps the full brightness its entry sets.
+  assert.equal(windowTone(entry({
+    display_off: false, brightness: 60, brightness_dim: 10, auto_dimming: false,
+  })), 'lit');
 });
 
 test('windowSummary names what an entry changes', () => {
@@ -65,6 +69,12 @@ test('windowSummary names what an entry changes', () => {
   assert.match(textOf(windowSummary(entry({ display_off: false, sound: false }))), /Silent/);
   // An entry that sets nothing follows the device settings.
   assert.equal(textOf(windowSummary(entry({ display_off: false }))), 'Device settings');
+  // Dimming off is said, and the dimmed brightness it still holds is not.
+  const noDimming = textOf(windowSummary(entry({
+    display_off: false, brightness: 60, brightness_dim: 10, auto_dimming: false,
+  })));
+  assert.match(noDimming, /No dimming/);
+  assert.doesNotMatch(noDimming, /Dimmed 10%/);
 });
 
 test('the card draws one rail per device', () => {
@@ -79,6 +89,19 @@ test('the card draws one rail per device', () => {
   assert.equal(html.querySelectorAll('.haui-schedule-block').length, 2);
   assert.equal(html.querySelectorAll('.haui-schedule-swatch').length, 5);
 });
+
+test('a window that only switches dimming off says so instead of reading as silent', () => {
+  const labelsFor = (/** @type {any} */ one) => Array.from(render(scheduleCard({
+    devices: [device('Kitchen', {
+      entries: [one],
+      schedule: snapshot({ windows: [window_(22 * 60, 7 * 60, true)], applying: 0 }),
+    })],
+  })).querySelectorAll('.haui-schedule-block-label')).map((node) => node.textContent);
+
+  assert.deepEqual(labelsFor(entry({ display_off: false, auto_dimming: false })), ['No dimming']);
+  assert.deepEqual(labelsFor(entry({ display_off: false, sound: false })), ['Silent']);
+});
+
 
 test('a row says what its windows do in words, for a screen reader', () => {
   const html = render(scheduleCard({
@@ -141,17 +164,21 @@ test('nextChange takes the earliest moment and groups the devices on it', () => 
   assert.equal(textOf(change?.what), 'Screen off');
 });
 
-test('the footer reads the next boundary, and tomorrow when it is not today', () => {
-  const text = textOf(scheduleCard({
+test('the header closes with the next boundary, and tomorrow when it is not today', () => {
+  const html = render(scheduleCard({
     devices: [device('Kitchen', {
       entries: [entry()],
       schedule: snapshot({ next: { at: 24 * 60 + 7 * 60, window: 0, starts: false } }),
     })],
   }));
 
+  const text = html.textContent || '';
   assert.match(text, /Next/);
   assert.match(text, /Tomorrow 07:00/);
   assert.match(text, /Kitchen/);
+  // The boundary belongs to the title band, so the card ends with its legend.
+  assert.ok(html.querySelector('.haui-schedule-head .haui-schedule-next'));
+  assert.equal(html.querySelectorAll('.haui-schedule-footer .haui-schedule-next').length, 0);
 });
 
 test('each row closes with the control that opens its schedule', () => {

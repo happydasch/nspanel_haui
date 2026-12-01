@@ -25,8 +25,8 @@ class _CameraUnavailable(Exception):
 import pytest  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from custom_components.nspanel_haui.haui.utils.image_program import Rect  # noqa: E402
-from custom_components.nspanel_haui.haui.utils.image_stream import (  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.image_program import Rect  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.image_stream import (  # noqa: E402
     DEFAULT_FRAME_RUNS,
     DEFAULT_QUALITY,
     FIRST_FRAME_RUNS,
@@ -168,7 +168,7 @@ def test_a_whole_paint_is_logged_with_its_reason():
     redrawn. The only way to tell a repair from the first frame - or from a stream
     that keeps losing its picture - is the line the stream writes when it sends one.
     """
-    from custom_components.nspanel_haui.haui.utils import image_stream
+    from custom_components.nspanel_haui.haui.picture import image_stream
 
     app = _app()
     stream = _stream(app)

@@ -18,6 +18,7 @@ import * as DeviceEvents from './device-events.js';
 import * as Toast from './toast.js';
 import { needsSetup } from './panel-utils.js';
 import { resolveHomeKey } from './panel-roles.js';
+import { isSidebarOverlayKind } from './store/store.js';
 
 /* ── device discovery ────────────────────────────────────────────────────── */
 
@@ -151,8 +152,9 @@ export function toggleDeviceMenu(host, name, anchorKey) {
 }
 
 /**
- * Open one device's schedule: Fleet's per-row edit control selects the device
- * and opens its settings on the Screen group, where the entries live.
+ * Open one device's schedule without leaving Fleet: the row's edit control
+ * selects the device and opens its settings over Fleet, on the Screen group
+ * where the entries live.
  * @param {any} host
  * @param {string} name
  */
@@ -194,8 +196,16 @@ export function renderFleetScreen(host) {
   })));
   const versions = [...new Set(devices.map(({ status }) => status?.integration_version).filter(Boolean))];
   const hubVersion = versions.length === 1 ? versions[0] : versions.length > 1 ? t('Mixed versions') : t('Unknown');
-  // Logs is Fleet's one sidebar.
-  const logsOpen = host._isOverlayOpen('logs');
+  // The screen keeps the sidebar it opened: Logs, or the device settings a
+  // schedule row opened.
+  const sidebarKinds = state.ui.overlays.map((overlay) => overlay.kind).filter(isSidebarOverlayKind);
+  const sidebarKind = sidebarKinds.at(-1) ?? null;
+  const logsOpen = sidebarKind === 'logs';
+  // The settings name their device on the overlay, not by the selection: the
+  // sidebar stays the one that was opened.
+  const settingsName = sidebarKind === 'device-settings'
+    ? state.ui.overlays.at(-1)?.subject ?? null
+    : null;
   return html`<div class="haui-container">
     ${renderTitleHeader(host)}
     ${renderFleetView({
@@ -251,10 +261,25 @@ export function renderFleetScreen(host) {
       @dialog-closed=${() => { host._confirmBulkUpdate = false; }}
       @dialog-confirmed=${() => host._installOfferedUpdates()}
     ></nspanel-dialog-confirm>
+    <!-- The settings open here, so the display-model change they can make asks here. -->
+    <nspanel-dialog-confirm
+      .hass=${host.hass} .open=${host._tftInstallTarget !== null}
+      .params=${host._tftInstallTarget !== null ? host._tftInstallParams : null}
+      @dialog-closed=${() => host._cancelTftInstall()} @dialog-confirmed=${() => host._confirmTftInstall()}
+    ></nspanel-dialog-confirm>
     ${logsOpen ? modalSidebar({
       label: t('Logs'),
       body: host._renderLogs(),
       onClose: () => host._closeLogs(),
+    }) : nothing}
+    ${settingsName ? modalSidebar({
+      label: host._sidebarLabel('device-settings'),
+      ariaLabel: t('Editor sidebar'),
+      body: html`<div class="haui-sidebar-layer">${host._renderDeviceSettings(settingsName)}</div>`,
+      onClose: () => host._closeSidebar(),
+      backLabel: t('Back to device settings'),
+      // A settings group is one level below the tile grid: back returns to it.
+      onBack: host._deviceSettingsSection ? () => host._openDeviceSettingsSection(null) : null,
     }) : nothing}
     ${host._renderQuickStart()}
     ${host._toast ? Toast.renderToast(host) : ''}

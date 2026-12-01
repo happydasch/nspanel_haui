@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { html } from '../../custom_components/nspanel_haui/frontend/lit-import.js';
 import { panelSideCard } from '../../custom_components/nspanel_haui/frontend/ui/panel-info.js';
+import { render } from './support/render.mjs';
 
 function flatten(value) {
   if (Array.isArray(value)) return value.map(flatten).join('');
@@ -64,6 +65,10 @@ test("the selected panel's card shows its render, type, key, group and the row's
   assert.match(text, /Navigation/);
   assert.match(text, /4/);
   assert.match(text, /haui-button-danger/);
+  // The row's actions close the card in its footer, below its facts.
+  assert.match(text, /haui-surface-footer/);
+  assert.ok(text.indexOf('haui-surface-body') < text.indexOf('haui-surface-footer'));
+  assert.ok(text.indexOf('haui-panel-info-facts') < text.indexOf('haui-surface-footer'));
   clickOf(card, 'Edit')();
   clickOf(card, 'Duplicate')();
   clickOf(card, 'Delete')();
@@ -163,6 +168,10 @@ test('the roles a panel can take are toggles that say whether it holds them', ()
   assert.ok(text.indexOf('haui-panel-info-roles') < text.indexOf('haui-panel-info-preview-block'));
   assert.ok(text.indexOf('haui-panel-info-preview-block') < text.indexOf('haui-panel-info-facts'));
   assert.match(text, /Panel roles/);
+  // The toggles open the card's content, under its heading.
+  const element = render(card);
+  assert.ok(element.querySelector('.haui-surface-body .haui-panel-info-roles'));
+  assert.equal(element.querySelector('.haui-surface-heading .haui-panel-info-roles'), null);
   // The role the panel holds keeps the soft tone and is pressed; the other one is not.
   assert.match(text, /haui-panel-info-role is-active/);
   assert.match(text, /aria-pressed=true/);
@@ -171,10 +180,10 @@ test('the roles a panel can take are toggles that say whether it holds them', ()
   clickOf(card, 'Idle panel')();
   assert.deepEqual(toggles, ['home', 'idle']);
   // A card without roles offers none, and draws no empty button block.
-  assert.doesNotMatch(
-    flatten(panelSideCard({ kind: 'panel', iconName: 'grid', title: 'Lights', subtitle: 'Grid', facts: [], actions: [], onClose: () => {} })),
-    /haui-panel-info-roles|haui-panel-info-buttons/,
-  );
+  const bare = flatten(panelSideCard({ kind: 'panel', iconName: 'grid', title: 'Lights', subtitle: 'Grid', facts: [], actions: [], onClose: () => {} }));
+  assert.doesNotMatch(bare, /haui-panel-info-roles|haui-panel-info-buttons/);
+  // No actions, no footer: the card does not draw an empty one.
+  assert.doesNotMatch(bare, /haui-surface-footer|haui-panel-info-actions/);
 });
 
 test('the preview folds to a thumbnail beside the description, and the card keeps its facts', () => {

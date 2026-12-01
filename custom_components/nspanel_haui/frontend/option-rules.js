@@ -33,6 +33,21 @@ const isInternal = (id) => INTERNAL_TYPES.some((type) => id === type || id.start
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 
 /**
+ * `value` as an int, or null when it is not one — a `list_ints` entry is typed.
+ *
+ * @param {unknown} value
+ * @returns {number|null}
+ */
+const asInt = (value) => {
+  if (typeof value === 'number') return Number.isInteger(value) ? value : null;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value.trim());
+    return Number.isInteger(parsed) ? parsed : null;
+  }
+  return null;
+};
+
+/**
  * @param {string} field
  * @param {unknown} id
  * @param {string|null|undefined} domain
@@ -115,6 +130,34 @@ export function optionValueErrors(option, value, { popup = false } = {}) {
       : [];
   }
   if (!Array.isArray(value)) return [];
+  if (kind === 'list_ints') {
+    /** @type {RuleError[]} */
+    const errors = [];
+    value.forEach((entry, index) => {
+      const field = `${key}.${index}`;
+      const number = asInt(entry);
+      if (number === null) {
+        errors.push({ field, kind: 'number', message: t('Enter a number') });
+        return;
+      }
+      if (isNumber(option.min) && number < /** @type {number} */ (option.min)) {
+        errors.push({
+          field,
+          kind: 'min',
+          message: t('Use {min} or more').replace('{min}', String(option.min)),
+        });
+        return;
+      }
+      if (isNumber(option.max) && number > /** @type {number} */ (option.max)) {
+        errors.push({
+          field,
+          kind: 'max',
+          message: t('Use {max} or less').replace('{max}', String(option.max)),
+        });
+      }
+    });
+    return errors;
+  }
   if (kind === 'list_items') {
     const choices = choiceValues(option);
     if (!choices.length) return [];

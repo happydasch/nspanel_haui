@@ -53,6 +53,8 @@ _STAGED_UPLOAD_LEASE = 5 * 60
 # panel never asked for cannot be needed after that.
 _STAGED_UPLOAD_UNREAD_TTL = 20 * 60
 _TFT_UPLOAD_MAX_BYTES = 16 * 1024 * 1024
+# Where a Nextion container states its own length; a shorter upload is refused.
+_TFT_SIZE_OFFSET = 0x3C
 _UPLOAD_MAX_BYTES = {"tft": _TFT_UPLOAD_MAX_BYTES, "firmware": FIRMWARE_MAX_BYTES}
 _STAGED_UPLOAD_MAX_BYTES = 64 * 1024 * 1024
 _STAGED_UPLOAD_MAX_COUNT = 16
@@ -218,6 +220,28 @@ def _artifact_base_url(hass: Any) -> str | None:
     return value.rstrip("/")
 
 
+def _tft_missing_bytes(content: bytes) -> int | None:
+    """Return the length a TFT container declares, when more bytes than arrived.
+
+    The container states its own size at offset ``0x3C``. A transfer that ended
+    early (a browser aborted, a proxy cut the body) passes the signature check and
+    still leaves the display blank until the repair flow rewrites it, so the
+    declared length is compared before the file is staged. A container with no
+    length there, or one that declares less than it holds, is installed as it is:
+    only a file that is provably short is refused.
+
+    Args:
+        content (bytes): The uploaded display image
+
+    Returns:
+        int | None: The declared size when the image is truncated, else None
+    """
+    if len(content) < _TFT_SIZE_OFFSET + 4:
+        return None
+    declared = int.from_bytes(content[_TFT_SIZE_OFFSET : _TFT_SIZE_OFFSET + 4], "little")
+    return declared if declared > len(content) else None
+
+
 def _validate_update_artifact(kind: str, filename: str, content: bytes) -> str | None:
     """Return why a local update image cannot be installed, or None when it can."""
     name = filename.replace("\\", "/").rsplit("/", 1)[-1]
@@ -227,6 +251,12 @@ def _validate_update_artifact(kind: str, filename: str, content: bytes) -> str |
             return "The display file must have a .tft extension"
         if len(content) < 16 or not content.startswith(b"\x00\x01DN2E"):
             return "The file is not a valid Nextion TFT image"
+        truncated = _tft_missing_bytes(content)
+        if truncated:
+            return (
+                f"The display file is incomplete: it holds {len(content)} bytes but "
+                f"the image ends at {truncated}"
+            )
     else:
         if suffix != "bin":
             return "The firmware file must have a .bin extension"
@@ -268,6 +298,15 @@ def _firmware_install_error(result: Any) -> str | None:
 
 async def _start_tft_install(app: Any, version: str | None, url: str | None) -> Any:
     return await app.async_install_tft(version, url)
+
+
+async def _start_uploaded_tft_install(app: Any, url: str, size: int) -> Any:
+    """Install a TFT the hub staged itself, handing over its length.
+
+    The file is in memory here, so the install's time estimate takes the exact
+    size instead of reading it back off the URL the panel will download from.
+    """
+    return await app.async_install_tft(None, url, size)
 
 
 async def _start_firmware_install(app: Any, version: str | None, url: str | None) -> Any:
@@ -369,13 +408,22 @@ class DeviceUpdateUploadView(HomeAssistantView):
         scope = (entry_id, device_name, kind)
         token = _stage_update(hass, image, scope)
         download_url = f"{base_url}/api/nspanel_haui/update_artifact/{token}"
-        start, install_error = (
-            (_start_tft_install, _tft_install_error)
-            if kind == "tft"
-            else (_start_firmware_install, _firmware_install_error)
+        # The panel, not this request, fetches the staged file, so the address it
+        # is told to use is the one to check when the install never starts.
+        _LOGGER.debug(
+            "Staged %d bytes of the %s for '%s'; the panel downloads it from %s",
+            len(image),
+            kind,
+            device_name,
+            base_url,
         )
+        install_error = _tft_install_error if kind == "tft" else _firmware_install_error
         try:
-            result = await start(app, None, download_url)
+            result = (
+                await _start_uploaded_tft_install(app, download_url, len(image))
+                if kind == "tft"
+                else await _start_firmware_install(app, None, download_url)
+            )
         except Exception as exc:
             _staged_updates(hass).pop(token, None)
             _LOGGER.exception("Failed to start uploaded %s update for '%s'", kind, device_name)

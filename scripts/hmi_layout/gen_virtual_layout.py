@@ -288,10 +288,37 @@ def _code_lines(code: str) -> list[str]:
     return [line.strip() for line in code.splitlines() if line.strip()]
 
 
-def _contains_code(event: str, code: str) -> bool:
-    """Whether ``event`` holds the lines of ``code`` one after another."""
-    have, want = _code_lines(event), _code_lines(code)
-    return any(have[i : i + len(want)] == want for i in range(len(have) - len(want) + 1))
+def slider_cursor_lines(page: dict[str, Any]) -> frozenset[str]:
+    """The ``pco`` assignments a page's sliders may or may not carry.
+
+    A slider's cursor colour is the hub's at every render (``HAUIPage.set_slider_color``),
+    so the compiled ``pco`` is only pre-render state and the check does not hold a page's
+    code to it: the two agree on everything the page paints itself.
+    """
+    return frozenset(
+        f"{comp['name']}.pco" for comp in page["components"] if comp["type"] == TYPE_SLIDER
+    )
+
+
+def _contains_code(event: str, code: str, ignore: frozenset[str] = frozenset()) -> bool:
+    """Whether ``event`` holds every line of ``code``, from its header on.
+
+    The block is found by the header line, and the lines after it are compared as a set:
+    each assignment stands on its own, and an editor may leave a pasted block in another
+    order, or carry a line twice, when a widget is added around it. A line that is
+    missing, or names another colour, still fails the check.
+    """
+
+    def keep(lines: list[str]) -> list[str]:
+        return [line for line in lines if line.partition("=")[0] not in ignore]
+
+    have, want = keep(_code_lines(event)), keep(_code_lines(code))
+    if not want:
+        return True
+    if want[0] not in have:
+        return False
+    start = have.index(want[0])
+    return set(want) <= set(have[start:])
 
 
 def declares_foregrounds(layout: dict[str, Any]) -> bool:
@@ -332,7 +359,9 @@ def check_theme_code(layouts: list[dict[str, Any]]) -> list[str]:
                     f"{hmi}: page {page['name']} is compiled with bco={page_attrs['bco']}, "
                     f"not the default background {COLORS['background']}"
                 )
-            if not _contains_code(page_comp["events"].get("load", ""), page_code):
+            if not _contains_code(
+                page_comp["events"].get("load", ""), page_code, slider_cursor_lines(page)
+            ):
                 problems.append(
                     f"{hmi}: page {page['name']}'s Preinitialize event lacks its theme code "
                     f"(gen_virtual_layout.py --theme-code {page['name']})"

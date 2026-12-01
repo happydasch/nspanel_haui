@@ -235,12 +235,12 @@ class _RenderApp:
         the network or the app's worker: the cover the device drew whole for this
         very picture is replayed as it was painted (``CoverPrograms``), so a card
         of a media page shows the sleeve the panel shows. A picture the device has
-        not drawn is no picture here either - the player's icon and the info
-        page's picture name stand in for it, as on a panel still waiting.
+        not drawn is no picture here either - the page is told so and stands its
+        icon in for it, so the answer is always given (an unanswered request would
+        leave the sleeve the picture's for ever).
         """
         runs = self._app.cover_program(url, rect)
-        if runs:
-            on_done(runs, None)
+        on_done(runs or [], None)
 
     def remember_cover(self, url: str, rect: Any, runs: list[str]) -> None:
         """A render confirms nothing: the device's own cache is not its to write."""

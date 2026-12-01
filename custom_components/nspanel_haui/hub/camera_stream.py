@@ -2,7 +2,7 @@
 
 A Nextion has no framebuffer and no video path: a picture is a program of ``fill``
 rectangles written straight to the display, so a stream is the hub's job - fetch a
-snapshot, work out what moved, send only that (``haui/utils/image_stream.py``).
+snapshot, work out what moved, send only that (``haui/picture/image_stream.py``).
 This module is the loop around it: one ``asyncio`` task per streamed panel that
 fetches and plans on the event loop and the executor, and hands each frame to the
 panel's worker, which owns every display command.
@@ -54,8 +54,8 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any, Final
 
 from ..haui.controller.esphome import DRAW_SLICE_GRACE
-from ..haui.utils.image_program import ImageProgramError, Rect, decode_image
-from ..haui.utils.image_stream import (
+from ..haui.picture.image_program import ImageProgramError, Rect, decode_image
+from ..haui.picture.image_stream import (
     DEAD_BAND,
     DEFAULT_CELL_PX,
     DEFAULT_FRAME_RUNS,

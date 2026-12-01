@@ -29,17 +29,19 @@ export function sectionHeading({
 }
 
 /**
- * A dashboard card: an optional heading with actions above its body. Without a
- * body (a collapsed card) only the heading is drawn.
+ * A dashboard card: an optional heading with actions above its body, and an
+ * optional footer under it for the actions that close the card. Without a body
+ * (a collapsed card) only the heading is drawn.
  *
- * @param {SurfaceHeading & { body?: unknown, variant?: string, className?: string }} options
+ * @param {SurfaceHeading & { body?: unknown, footer?: unknown, variant?: string, className?: string }} options
  */
 export function surface({
-  title, subtitle, leading, badge: badgeContent, actions, onToggle, body, variant = 'plain', className = '',
+  title, subtitle, leading, badge: badgeContent, actions, onToggle, body, footer, variant = 'plain', className = '',
 }) {
   return html`<section class=${`haui-surface haui-surface-${variant} ${className}`.trim()}>
     ${title || subtitle || leading || badgeContent || actions
       ? sectionHeading({ title, subtitle, leading, badge: badgeContent, actions, onToggle }) : nothing}
     ${body ? html`<div class="haui-surface-body">${body}</div>` : nothing}
+    ${footer && footer !== nothing ? html`<div class="haui-surface-footer">${footer}</div>` : nothing}
   </section>`;
 }

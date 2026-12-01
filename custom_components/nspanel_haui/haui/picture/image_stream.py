@@ -35,7 +35,7 @@ from typing import Final
 
 from PIL import Image
 
-from .color import rgb565_to_rgb, rgb_to_rgb565
+from ..utils.color import rgb565_to_rgb, rgb_to_rgb565
 from .image_program import Rect, close_colours, cover_image, cover_rectangles, fill_run, fit_image
 
 #: Per-channel distance a cell must move beyond before it is repainted. Larger

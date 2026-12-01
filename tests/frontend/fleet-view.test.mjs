@@ -825,6 +825,14 @@ test("a schedule row's edit control opens that device's settings on the Screen g
       [['device-settings', 'office']]);
     assert.equal(editor._deviceSettingsSection, 'screen');
     assert.equal(editor._sidebarLabel('device-settings'), 'Screen');
+
+    // Fleet keeps the screen: the settings open over it as a sidebar, and no
+    // device page is put behind them.
+    assert.equal(editor.store.getState().ui.route.view, 'fleet');
+    const overlay = render(editor._renderFleetScreen());
+    const sidebar = overlay.querySelector('.haui-modal-sidebar');
+    assert.ok(sidebar, 'the settings show as a sidebar over Fleet');
+    assert.ok(sidebar.querySelector('nspanel-device-settings'), 'the sidebar is the device settings');
   } finally {
     editor.store.actions.setStatusPolling(null);
   }

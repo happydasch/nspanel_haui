@@ -1086,6 +1086,7 @@ def test_touch_start_poller_fallback_when_native_lost() -> None:
 # --- schedule ------------------------------------------------------------------
 
 _SCHEDULE_IDS = {
+    ("switch", "Use Auto-Dimming"): "switch.device_dimming",
     ("switch", "Use Auto Display-Off"): "switch.device_off",
     ("number", "Timeout Dimming"): "number.device_timeout_dim",
     ("number", "Timeout Display-Off"): "number.device_timeout_off",
@@ -1101,6 +1102,7 @@ class _ScheduleApp(_SwitchApp):
     def __init__(self, now: datetime) -> None:
         super().__init__(
             {
+                "switch.device_dimming": _Switch("on"),
                 "switch.device_off": _Switch("on"),
                 "number.device_timeout_dim": _Number("10"),
                 "number.device_timeout_off": _Number("120"),
@@ -1197,6 +1199,26 @@ def test_an_entry_overrides_the_dimming_settings_it_sets() -> None:
     assert app.switches["number.device_duration_dim"].state == 0.5
 
 
+def test_an_entry_with_auto_dimming_off_keeps_the_display_bright() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
+    device = _scheduled(app, _entry("22:00", "06:00", auto_dimming=False))
+
+    device._sync_behavior_config()
+
+    assert app.switches["switch.device_dimming"].state == "off"
+    # The window still sets its brightness: only dimming is switched off.
+    assert app.switches["number.device_brightness_full"].state == 20
+
+
+def test_an_entry_that_dims_writes_the_auto_dimming_switch_on() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
+    device = _scheduled(app, _entry("22:00", "06:00", auto_dimming=True), use_auto_dimming=False)
+
+    device._sync_behavior_config()
+
+    assert app.switches["switch.device_dimming"].state == "on"
+
+
 def test_outside_every_entry_the_device_settings_apply() -> None:
     app = _ScheduleApp(datetime(2026, 1, 1, 12, 0))
     app.switches["switch.device_off"].state = "off"
@@ -1249,17 +1271,19 @@ def test_schedule_entry_without_its_sun_event_is_inactive_and_logged() -> None:
     assert any("No sunset" in msg and level == "WARNING" for msg, level in app.logs)
 
 
-def test_without_a_schedule_brightness_and_the_display_off_switch_are_left_alone() -> None:
+def test_without_a_schedule_brightness_and_the_auto_switches_are_left_alone() -> None:
     app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
     app.switches["switch.device_off"].state = "off"
+    app.switches["switch.device_dimming"].state = "off"
     device = _scheduled(app, brightness=None)
 
     device._sync_behavior_config()
 
     # No brightness setting: the value set on the panel stays.
     assert app.switches["number.device_brightness_full"].state == "50"
-    # The switch belongs to its live state (automations may control it).
+    # The switches belong to their live state (automations may control them).
     assert app.switches["switch.device_off"].state == "off"
+    assert app.switches["switch.device_dimming"].state == "off"
     assert app.switches["number.device_timeout_off"].state == "120"
 
 
@@ -1370,6 +1394,30 @@ def test_a_saved_display_off_setting_applies_outside_every_entry() -> None:
 
     assert app.switches["switch.device_off"].state == "off"
     assert app.switches["switch.device_off"].turn_off_calls == 1
+
+
+def test_a_saved_auto_dimming_setting_leaves_the_active_entry_in_charge() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
+    switch = _LaggingSwitch("on")
+    app.switches["switch.device_dimming"] = switch
+    device = _scheduled(app, _entry("22:00", "06:00", auto_dimming=False))
+
+    device.sync_config_to_device({"use_auto_dimming"})
+    switch.settle()
+
+    assert switch.state == "off"
+    assert switch.turn_on_calls == 0
+
+
+def test_a_saved_auto_dimming_setting_applies_outside_every_entry() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 12, 0))
+    app.switches["switch.device_dimming"].state = "on"
+    device = _scheduled(app, _entry("22:00", "06:00"), use_auto_dimming=False)
+
+    device.sync_config_to_device({"use_auto_dimming"})
+
+    assert app.switches["switch.device_dimming"].state == "off"
+    assert app.switches["switch.device_dimming"].turn_off_calls == 1
 
 
 def test_stopping_the_device_cancels_the_schedule_timer() -> None:

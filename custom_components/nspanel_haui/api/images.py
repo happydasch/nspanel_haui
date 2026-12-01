@@ -25,7 +25,7 @@ from homeassistant.components.http.decorators import require_admin
 from homeassistant.helpers.http import HomeAssistantView
 from PIL import Image
 
-from ..haui.utils.image_program import ImageProgramError, decode_image
+from ..haui.picture.image_program import ImageProgramError, decode_image
 from .common import ApiError, api_errors, error
 
 #: The most a picture may weigh, the cap the draw services read a picture under

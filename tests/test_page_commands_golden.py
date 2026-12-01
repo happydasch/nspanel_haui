@@ -151,7 +151,7 @@ def test_climate_render(name, state, features):
     _check(name, _out(app, page, entity))
 
 
-@pytest.mark.parametrize("fnc", ["fan_mode", "preset_mode", "swing_mode", "power_off", "other"])
+@pytest.mark.parametrize("fnc", ["fan_mode", "preset_mode", "swing_mode", "power", "other"])
 @pytest.mark.parametrize("empty", [False, True])
 def test_climate_callbacks(fnc, empty):
     attrs = {"fan_modes": [], "preset_modes": [], "swing_modes": []} if empty else {}

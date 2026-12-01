@@ -22,8 +22,8 @@ from custom_components.nspanel_haui.haui.page.camera import (
     quality_profile,
 )
 from custom_components.nspanel_haui.haui.page.info import InfoPage
-from custom_components.nspanel_haui.haui.utils.image_program import Rect
-from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
+from custom_components.nspanel_haui.haui.picture.image_program import Rect
+from custom_components.nspanel_haui.haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
 
 CAMERA = "camera.door"
 LAYOUTS = Path(__file__).resolve().parent.parent / "custom_components/nspanel_haui/frontend/virtual"
@@ -419,7 +419,7 @@ def test_leaving_the_page_stops_the_stream():
 
 def test_page_descriptor_claims_the_camera_page():
     assert CameraPage.DESCRIPTOR.page_name == "camera"
-    assert CameraPage.DESCRIPTOR.page_id == 20
+    assert CameraPage.DESCRIPTOR.page_id == 16
     assert CameraPage.DESCRIPTOR.type_key == "camera"
     assert CameraPage.DESCRIPTOR.can_show_popup, "a camera tile opens the picture as a popup"
 

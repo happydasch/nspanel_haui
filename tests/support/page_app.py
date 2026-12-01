@@ -170,6 +170,22 @@ class PageApp:
         self.covers: list[dict[str, Any]] = []
         # the areas another program painted, which their owner has to repaint
         self.painted_rects: list[Any] = []
+        # the answer the app gives to a service call that asks for a response
+        self.responses: dict[str, Any] = {}
+        # services the page called through the app itself, in order
+        self.services: list[tuple[str, dict[str, Any]]] = []
+        # the config entry ids each integration is set up with
+        self.config_entries: dict[str, list[str]] = {}
+
+    def call_service(self, service: str, return_response: bool = False, **kwargs: Any) -> Any:
+        """Record a service call made through the app, answering it when asked."""
+        self.services.append((service, kwargs))
+        if not return_response:
+            return None
+        return {"result": {"response": self.responses.get(service)}}
+
+    def config_entry_ids(self, domain: str) -> list[str]:
+        return self.config_entries.get(domain, [])
 
     @property
     def cmds(self) -> list[str]:

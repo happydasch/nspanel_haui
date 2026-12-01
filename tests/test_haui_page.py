@@ -433,6 +433,25 @@ def test_a_held_widget_is_recognized_by_its_own_name_only():
     assert len(controller.cmds) == 2
 
 
+def test_a_batch_never_delivers_a_write_to_a_widget_a_picture_took_meanwhile():
+    """A write recorded before the hold is still in the batch when the picture starts.
+
+    The program is streamed to the display at once while the batch waits for the end
+    of the render, so that command would repaint the whole rectangle under the pass.
+    The flush drops it, and notes that it came: the picture repaints itself
+    (``take_held_write_attempts``).
+    """
+    page, controller = _recording_page()
+    icon = Component(8, "tIcon")
+    with page.rec_cmd:
+        page.set_component_text(icon, "music")
+        page.hold_widget(icon)
+    assert page.take_held_write_attempts() == 1
+
+    assert controller.cmds == []
+    assert page.take_held_write_attempts() == 0
+
+
 def test_popup_item_keeps_the_opening_items_overrides():
     """A popup opened from an item shows that item's name (and other overrides)."""
     from custom_components.nspanel_haui.haui.abstract.haui_page import HAUIPage

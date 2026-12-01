@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import requests
+import time_machine
 
 from custom_components.nspanel_haui.haui.controller import release_source, update
 from custom_components.nspanel_haui.haui.controller.update import HAUIUpdateController
@@ -3523,7 +3524,8 @@ def test_the_tft_estimate_scales_with_a_slower_display_link(monkeypatch):
 
     expected = _progress(ctrl, "tft")["expected_seconds"]
     assert expected == round(
-        update.TFT_OVERHEAD_SECONDS + update.TFT_REFERENCE_BYTES * update.TFT_BITS_PER_BYTE / 115200
+        update.TFT_REFERENCE_BYTES
+        * (update.TFT_CHUNK_SECONDS_PER_BYTE + update.TFT_BITS_PER_BYTE / 115200)
     )
     assert expected > update.TFT_EXPECTED_SECONDS
 
@@ -3538,8 +3540,8 @@ def test_a_display_reporting_no_link_rate_keeps_the_yardstick(monkeypatch):
     assert _progress(ctrl, "tft")["expected_seconds"] == update.TFT_EXPECTED_SECONDS
 
 
-def test_a_smaller_file_shortens_only_its_wire_time(monkeypatch):
-    """A repair or custom TFT is its own size on the wire; the chunk writes stay."""
+def test_a_smaller_file_shortens_the_whole_estimate(monkeypatch):
+    """A repair or custom TFT is seconds, not the shipped file's chunk writes too."""
     url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
     ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
 
@@ -3547,13 +3549,15 @@ def test_a_smaller_file_shortens_only_its_wire_time(monkeypatch):
 
     expected = _progress(ctrl, "tft")["expected_seconds"]
     assert expected == round(
-        update.TFT_OVERHEAD_SECONDS + 465_028 * update.TFT_BITS_PER_BYTE / update.TFT_REFERENCE_BAUD
+        465_028
+        * (update.TFT_CHUNK_SECONDS_PER_BYTE + update.TFT_BITS_PER_BYTE / update.TFT_REFERENCE_BAUD)
     )
+    assert expected < 60
     assert expected < update.TFT_EXPECTED_SECONDS
 
 
-def test_the_file_and_the_link_rate_together_give_the_wire_time(monkeypatch):
-    """A small file on an old TFT's slow link: both halves of the wire time count."""
+def test_the_file_and_the_link_rate_together_give_the_estimate(monkeypatch):
+    """A small file on an old TFT's slow link: both halves of the estimate count."""
     url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
     ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
     _at_link_rate(app, 115200)
@@ -3562,8 +3566,9 @@ def test_the_file_and_the_link_rate_together_give_the_wire_time(monkeypatch):
 
     expected = _progress(ctrl, "tft")["expected_seconds"]
     assert expected == round(
-        update.TFT_OVERHEAD_SECONDS + 465_028 * update.TFT_BITS_PER_BYTE / 115200
+        465_028 * (update.TFT_CHUNK_SECONDS_PER_BYTE + update.TFT_BITS_PER_BYTE / 115200)
     )
+    assert 60 < expected < update.TFT_EXPECTED_SECONDS
 
 
 def test_a_file_reporting_no_size_keeps_the_yardstick(monkeypatch):
@@ -3574,6 +3579,17 @@ def test_a_file_reporting_no_size_keeps_the_yardstick(monkeypatch):
 
     assert app.heads == ["https://dl/tft/0.4.0/nspanel_haui.tft"]
     assert _progress(ctrl, "tft")["expected_seconds"] == update.TFT_EXPECTED_SECONDS
+
+
+def test_a_local_upload_estimates_from_the_length_it_was_handed(monkeypatch):
+    """The view staged the bytes, so the estimate never reads the URL back."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft_url("http://ha.local/api/nspanel_haui/update_artifact/tok", size=465_028)
+
+    expected = _progress(ctrl, "tft")["expected_seconds"]
+
+    assert expected < 60
+    assert app.heads == []
 
 
 def test_the_size_is_read_off_the_worker(monkeypatch):
@@ -3613,6 +3629,167 @@ def test_a_started_upload_keeps_the_size_it_started_with(monkeypatch):
     app.sizes[url] = update.TFT_REFERENCE_BYTES
 
     assert _progress(ctrl, "tft")["expected_seconds"] == small
+
+
+# --- the panel's own byte reports (measured transfer rate) -------------------
+
+_UPLOAD_START = datetime.datetime(2026, 11, 30, 12, 0, 0, tzinfo=datetime.UTC)
+
+
+def _upload_report(ctrl, seconds, sent, total=update.TFT_REFERENCE_BYTES):
+    """The panel acknowledges ``sent`` of ``total`` bytes ``seconds`` into the transfer."""
+    with time_machine.travel(_UPLOAD_START + datetime.timedelta(seconds=seconds), tick=False):
+        ctrl.process_event(_tft_event(ESPEvent.TFT_UPLOAD_PROGRESS, f"{sent},{total}"))
+
+
+def test_the_panels_byte_reports_give_the_remaining_time(monkeypatch):
+    """Half a megabyte a second measured beats the file's quarter-hour yardstick."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+
+    _upload_report(ctrl, 2, 1_048_576)
+    _upload_report(ctrl, 6, 3_145_728)
+
+    progress = _progress(ctrl, "tft")
+    measured_bytes = 3_145_728 - 1_048_576
+    assert progress["byte_progress"] is True
+    assert progress["transferred_bytes"] == 3_145_728
+    assert progress["total_bytes"] == update.TFT_REFERENCE_BYTES
+    assert progress["remaining_seconds"] == round(
+        (update.TFT_REFERENCE_BYTES - 3_145_728) / (measured_bytes / 4)
+    )
+    assert progress["remaining_seconds"] < 60
+    assert progress["measured_at"].startswith("2026-11-30T12:00:06")
+
+
+def test_a_single_report_is_not_a_rate(monkeypatch):
+    """One position says nothing about the speed; the editor shows no time then."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+
+    _upload_report(ctrl, 0, 0)
+
+    progress = _progress(ctrl, "tft")
+    assert progress["transferred_bytes"] == 0
+    assert progress["total_bytes"] == update.TFT_REFERENCE_BYTES
+    assert progress["remaining_seconds"] is None
+
+
+def test_a_transfer_that_restarts_is_measured_from_its_new_positions(monkeypatch):
+    """A retry sends the file again: bytes the first attempt moved are no rate."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+    _upload_report(ctrl, 0, 0)
+    _upload_report(ctrl, 4, 4_194_304)
+
+    _upload_report(ctrl, 5, 4096)
+
+    progress = _progress(ctrl, "tft")
+    assert progress["transferred_bytes"] == 4096
+    # The retry's first position is a single sample again.
+    assert progress["remaining_seconds"] is None
+
+
+def test_a_rate_window_forgets_a_slow_start(monkeypatch):
+    """Bytes moved more than the window ago do not drag the current rate down."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+    _upload_report(ctrl, 0, 0)
+    _upload_report(ctrl, 1, 1024)  # a crawl while the display wakes up
+    _upload_report(ctrl, 10, 1_048_576)
+    _upload_report(ctrl, 40, 11_534_336)
+
+    progress = _progress(ctrl, "tft")
+
+    # The last 30 s moved 10.5 MB, not the whole transfer's average.
+    assert progress["remaining_seconds"] == round(
+        (update.TFT_REFERENCE_BYTES - 11_534_336) / ((11_534_336 - 1_048_576) / 30)
+    )
+    assert progress["remaining_seconds"] < 10
+
+
+def test_the_total_the_panel_reports_wins_over_the_hubs_reading(monkeypatch):
+    """The panel read the size off the file it downloads; that is what it moves."""
+    url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
+    ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
+    ctrl.install_tft_url(url)
+
+    _upload_report(ctrl, 0, 0, total=470_000)
+
+    assert _progress(ctrl, "tft")["total_bytes"] == 470_000
+
+
+def test_an_unreadable_byte_report_is_ignored(monkeypatch):
+    """A position that cannot be true is not measured, and does not clear a real one."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+    _upload_report(ctrl, 2, 1_048_576)
+    _upload_report(ctrl, 6, 3_145_728)
+    logged: list = []
+    ctrl.log = lambda message, level=None: logged.append((message, level))
+
+    for report in ("", "abc", "5,4", "-1,100", "100", "100,0"):
+        ctrl.process_event(_tft_event(ESPEvent.TFT_UPLOAD_PROGRESS, report))
+
+    progress = _progress(ctrl, "tft")
+    assert progress["transferred_bytes"] == 3_145_728
+    assert progress["remaining_seconds"] == round(
+        (update.TFT_REFERENCE_BYTES - 3_145_728) / ((3_145_728 - 1_048_576) / 4)
+    )
+    assert [level for _, level in logged] == ["WARNING"] * 6
+
+
+def test_a_byte_report_outside_an_install_is_ignored(monkeypatch):
+    """A direct ``upload_tft_url`` call reports too; it is not the editor's install."""
+    ctrl, app, _ = _updater(monkeypatch, {"yaml_version": "0.4.2", "tft_version": "0.4.2"})
+
+    _upload_report(ctrl, 0, 1024)
+
+    assert ctrl._upload_samples == []
+    assert _progress(ctrl, "tft") is None
+
+
+def test_a_finished_install_forgets_its_transfer(monkeypatch):
+    """The measurement belongs to the install: its end clears the positions."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+    _upload_report(ctrl, 2, 1_048_576)
+    _upload_report(ctrl, 6, 3_145_728)
+
+    ctrl.process_event(_device_state(yaml_version="0.4.0", tft_version="0.4.0"))
+
+    progress = _progress(ctrl, "tft")
+    assert progress["phase"] == "done"
+    assert progress["transferred_bytes"] is None
+    assert progress["remaining_seconds"] is None
+    assert ctrl._upload_samples == []
+
+
+def test_a_failed_install_forgets_its_transfer(monkeypatch):
+    """A timeout after a stall leaves no bytes behind for the next attempt."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+    _upload_report(ctrl, 2, 1_048_576)
+
+    _fail_tft(ctrl)
+
+    progress = _progress(ctrl, "tft")
+    assert progress["phase"] == "failed"
+    assert progress["transferred_bytes"] is None
+    assert ctrl._upload_samples == []
+
+
+def test_a_firmware_install_has_no_byte_progress(monkeypatch):
+    """The OTA reports nothing, so its only estimate is the model figure."""
+    ctrl, app, _ = _auto_firmware(monkeypatch)
+    ctrl._start_firmware_install("https://dl/0.4.2.bin", "md5", "0.4.2", manual=False)
+
+    progress = _progress(ctrl, "firmware")
+    assert progress["byte_progress"] is False
+    assert progress["transferred_bytes"] is None
+    assert progress["total_bytes"] is None
+    assert progress["remaining_seconds"] is None
+    assert progress["expected_seconds"] == update.FIRMWARE_EXPECTED_SECONDS
 
 
 def test_the_install_timeout_follows_a_slower_display_link(monkeypatch):

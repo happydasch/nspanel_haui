@@ -26,9 +26,10 @@ function editor(previousModel, { saveOk = true } = {}) {
     _editingDeviceConfig: true,
     _saving: false,
     _tftInstallTarget: null,
-    store: { actions: { closeOverlay() {} } },
+    store: { actions: { closeOverlay() {}, async pollSelectedStatus() { host.polls.push('selected'); } } },
     calls: [],
     toasts: [],
+    polls: [],
     _devicePanels() { return []; },
     async _saveDeviceConfig(config) {
       if (saveOk) host._deviceConfig = config;
@@ -94,6 +95,8 @@ test('confirming the question installs the matching TFT', async () => {
     ['/api/nspanel_haui/update_tft/entry1', { device: 'kitchen' }],
   ]);
   assert.deepEqual(host.toasts.at(-1), ['info', 'Install started on "kitchen"']);
+  // The sidebar shows the install running without waiting for the next poll.
+  assert.deepEqual(host.polls, ['selected']);
 });
 
 test('declining the question leaves the TFT alone', () => {

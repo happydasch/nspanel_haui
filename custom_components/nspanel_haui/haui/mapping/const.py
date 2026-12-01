@@ -34,6 +34,10 @@ class ESPEvent(StrEnum):
     # value is the reason). A successful upload reboots, so it fires no event.
     TFT_UPLOAD_STARTED = "esphome.tft_upload_started"
     TFT_UPLOAD_FAILED = "esphome.tft_upload_failed"
+    # The byte position the display acknowledged during a TFT transfer, as
+    # ``{sent},{total}``. Sent once per 5 % of the file from inside the
+    # blocking upload; the hub measures the remaining time from their rate.
+    TFT_UPLOAD_PROGRESS = "esphome.tft_upload_progress"
 
 
 # Touch gestures the display reports (the values of ``ESPEvent.GESTURE``).

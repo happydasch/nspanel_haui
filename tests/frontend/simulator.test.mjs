@@ -62,9 +62,9 @@ test('a hub render picks its own page', () => {
 test('the hub reveals the controls the bare HMI page hides', () => {
   // Pages hide their controls in their Preinitialize code; the hub shows them.
   const blank = buildPreviewDisplay(layout('landscape'), COVER_PAGE_ID);
-  const render = { page: COVER_PAGE_ID, before: [], commands: ['vis bUp,1', 'vis hVertPos,1'] };
+  const render = { page: COVER_PAGE_ID, before: [], commands: ['vis bUp,1', 'vis hPos,1'] };
   const rendered = buildPreviewDisplay(layout('landscape'), COVER_PAGE_ID, { render });
-  for (const name of ['bUp', 'hVertPos']) {
+  for (const name of ['bUp', 'hPos']) {
     assert.equal(blank.component(name).hidden, true, `${name} starts hidden`);
     assert.equal(rendered.component(name).hidden, false, `${name} is revealed`);
   }

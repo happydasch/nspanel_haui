@@ -31,8 +31,8 @@ from .adapter import HAAdapter
 from .media_cover import CoverPrograms
 
 if TYPE_CHECKING:
-    from ..haui.utils.image_program import Rect
-    from ..haui.utils.image_stream import PictureQuality
+    from ..haui.picture.image_program import Rect
+    from ..haui.picture.image_stream import PictureQuality
 
 
 class ControllerDict(TypedDict, total=True):
@@ -241,7 +241,8 @@ class NSPanelHAUI(HAAdapter):
                 key for key in auto_settings if self.device.get(key) != device_cfg[key]
             }
             if self.device.get("schedule") and not device_cfg["schedule"]:
-                # The schedule set the display-off switch; hand it back to the setting.
+                # The schedule set both automatic switches; hand them back to the settings.
+                changed_auto_settings.add("use_auto_dimming")
                 changed_auto_settings.add("use_auto_display_off")
             for field in DEVICE_CONFIG_FIELDS:
                 self.device.config[field] = device_cfg[field]
@@ -472,19 +473,27 @@ class NSPanelHAUI(HAAdapter):
         )
 
     async def async_install_tft(
-        self, version: str | None = None, url: str | None = None
+        self, version: str | None = None, url: str | None = None, size: int | None = None
     ) -> dict[str, Any]:
-        """Install TFT after resolving its manifest off-worker."""
-        return await self._async_update_request("start_async_tft_install", version=version, url=url)
+        """Install TFT after resolving its manifest off-worker.
+
+        ``size`` is the length of a file the caller already holds — a local
+        upload — so the install's estimate needs no reading of the URL.
+        """
+        return await self._async_update_request(
+            "start_async_tft_install", version=version, url=url, size=size
+        )
 
     def start_async_tft_install(
         self,
         version: str | None,
         url: str | None,
         on_complete: Callable[[dict[str, Any]], None],
+        *,
+        size: int | None = None,
     ) -> None:
         """Queue a TFT install from app-worker code without blocking it."""
-        self.controller["update"].start_async_tft_install(version, url, on_complete)
+        self.controller["update"].start_async_tft_install(version, url, on_complete, size=size)
 
     async def async_repair_display(self) -> dict[str, Any]:
         """Repair the display: the release's repair TFT, then the one it needs."""

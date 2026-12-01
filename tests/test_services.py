@@ -44,7 +44,7 @@ import probatio as vol  # noqa: E402
 import pytest  # noqa: E402
 
 from custom_components.nspanel_haui.haui.mapping.const import SOUND_NAMES  # noqa: E402
-from custom_components.nspanel_haui.haui.utils.image_program import (  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.image_program import (  # noqa: E402
     MAX_RUN_BUDGET,
     MIN_RUN_BUDGET,
 )
@@ -1159,7 +1159,7 @@ async def test_show_image_paints_every_block_of_the_rectangle(
     and the blocks that differ from it follow - so an older image, a widget or a
     picture background underneath cannot survive anywhere in the rectangle.
     """
-    from custom_components.nspanel_haui.haui.utils.image_program import Rect
+    from custom_components.nspanel_haui.haui.picture.image_program import Rect
     from custom_components.nspanel_haui.services import _handle_show_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
@@ -1189,7 +1189,7 @@ async def test_a_service_image_tells_the_rectangle_it_painted(
     rectangle every later delta is planned against a picture that is no longer
     there (``app.paint_rect``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_program import Rect
+    from custom_components.nspanel_haui.haui.picture.image_program import Rect
     from custom_components.nspanel_haui.services import _handle_show_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
@@ -1225,7 +1225,7 @@ async def test_show_image_queues_the_coarse_passes_before_the_full_one(
 ):
     """Progressive painting in one queue, so a coarse layer is not cut short."""
     from custom_components.nspanel_haui import services
-    from custom_components.nspanel_haui.haui.utils.image_program import (
+    from custom_components.nspanel_haui.haui.picture.image_program import (
         PROGRESSIVE_PASSES,
     )
     from custom_components.nspanel_haui.services import _handle_show_image
@@ -1245,7 +1245,7 @@ async def test_show_image_queues_the_coarse_passes_before_the_full_one(
 
     # One draw, the coarse runs first: a second call would restart the panel's
     # program and cut the first layer short instead of letting it finish.
-    from custom_components.nspanel_haui.haui.utils.image_program import (
+    from custom_components.nspanel_haui.haui.picture.image_program import (
         Rect,
         image_plan,
     )
@@ -1435,7 +1435,7 @@ async def test_clear_image_paints_the_page_background_and_its_rectangle(
     mock_hass, mock_nav, mock_esphome_ctrl
 ):
     """One fill in the page's own colour, and the area it wiped is reported."""
-    from custom_components.nspanel_haui.haui.utils.image_program import Rect
+    from custom_components.nspanel_haui.haui.picture.image_program import Rect
     from custom_components.nspanel_haui.services import _handle_clear_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)

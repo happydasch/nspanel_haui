@@ -25,7 +25,7 @@ from typing import Final, NamedTuple
 
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
-from .color import rgb565_to_rgb, rgb_to_rgb565
+from ..utils.color import rgb565_to_rgb, rgb_to_rgb565
 from .draw_wire import COMMAND_SPACING_MS, pack_program
 
 # Latency is at most ``runs * COMMAND_SPACING_MS`` at the pacer's pace.

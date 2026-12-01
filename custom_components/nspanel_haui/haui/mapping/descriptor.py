@@ -49,6 +49,36 @@ def page_category(key: str) -> PageCategory:
         raise ValueError(f"Unknown panel category: {key!r}") from None
 
 
+@dataclass(frozen=True)
+class PresetValues:
+    """How a page's value buttons are edited, for a ``list_ints`` option.
+
+    A page with value buttons beside a slider (cover, fan, light) saves those
+    values as a list of whole numbers, but the editor shows them the way the
+    buttons use them: one field per slot, with the unit the panel displays and
+    the value a field falls back to, so a panel is configured by what it shows
+    rather than by a bare list.
+
+    Attributes:
+        unit: Suffix the slots carry in the editor and on the buttons (``%``, ``K``).
+        spread: The even range an empty slot falls back to, both ends included, read in
+            slot order — the first entry is the top button, so the range may run
+            downward (the cover's ``(100, 0)`` follows its slider, open at the top);
+            ``None`` means the range of the entity the page controls, which the
+            panel knows and the editor cannot.
+        count_key: Key of the ``select`` option that says how many buttons show.
+        kelvin_key: Key of the ``bool`` option that shows colour temperature in
+            Kelvin; with it off the editor types the slots in mireds while the
+            saved values stay kelvin, so flipping the readout never changes what
+            a button does.
+    """
+
+    unit: str
+    spread: tuple[int, int] | None
+    count_key: str
+    kelvin_key: str | None = None
+
+
 @dataclass
 class PageOption:
     """Describes one configurable option that a page accepts in its panel config.
@@ -67,6 +97,9 @@ class PageOption:
       - select       → dropdown (uses ``choices``)
       - list_items   → list editor with one input per item plus add/remove buttons
                         (select if ``choices`` set, otherwise plain text input)
+      - list_ints    → list editor of whole numbers, each checked against ``min`` and
+                        ``max``; a page's value buttons read their presets from one, and
+                        its ``presets`` field turns the list into one field per button
       - list_entities → list editor for entity IDs with one entity picker per item
                         plus add/remove buttons; ``domain`` filters the picker
       - list_str     → multi-line text input, one item per line
@@ -97,6 +130,8 @@ class PageOption:
     """Smallest value an ``int`` / ``float`` option accepts; ``None`` means no limit."""
     max: float | None = None
     """Largest value an ``int`` / ``float`` option accepts; ``None`` means no limit."""
+    presets: PresetValues | None = None
+    """Set on a page's value list: how the editor edits what the buttons apply."""
 
 
 @dataclass

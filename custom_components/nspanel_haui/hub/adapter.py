@@ -271,7 +271,7 @@ class ESPHomeProxy:
             service_data["offset"] = int(value) if value else 0
         elif name == ESPAction.DRAW_RUNS:
             # One slice of a draw pass: an already-packed program string
-            # (haui/utils/draw_wire.py). The list form is joined for an older
+            # (haui/picture/draw_wire.py). The list form is joined for an older
             # caller that still hands over display commands.
             service_data["program"] = ";".join(value) if isinstance(value, list) else str(value)
         else:
@@ -730,6 +730,21 @@ class HAAdapter:
         don't carry it as an attribute.
         """
         return str(self.hass.config.units.temperature_unit)
+
+    def config_entry_ids(self, domain: str) -> list[str]:
+        """Return the ids of the config entries ``domain`` is set up with.
+
+        Some integrations name their instance in the settings of their services
+        (Music Assistant's library search does), and an entity id does not say
+        which entry it came from.
+
+        Args:
+            domain: The integration's domain, e.g. ``"music_assistant"``.
+
+        Returns:
+            The entry ids in Home Assistant's order; empty when it is not set up.
+        """
+        return [entry.entry_id for entry in self.hass.config_entries.async_entries(domain)]
 
     def get_timezone(self) -> str:
         """Return HA's IANA timezone identifier (e.g. "Europe/Berlin")."""

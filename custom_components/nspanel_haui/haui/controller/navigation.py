@@ -468,6 +468,13 @@ class HAUINavigationController(HAUIBase):
         # the theme colours and whatever else the page reads while it loads
         self.page.prepare_page_load(panel)
 
+        # A pass still in flight paints the panel that is being left: it is seconds
+        # of bands, and the display changes page under them, so every slice the hub
+        # would still send starts the program again on the page just loaded. The
+        # firmware stops its own program on goto_page, so the queue is dropped here,
+        # ahead of the switch - the page event is a page too late for the bands that
+        # were already on their way.
+        self.cancel_draw()
         # set new page for panel
         self.goto_page(page_id, force=force)
 

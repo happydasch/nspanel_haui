@@ -52,3 +52,83 @@ test('nothing shows before an install starts', () => {
   assert.equal(render(updateProgress({ progress: null, label: 'Update' })).textContent.trim(), '');
   assert.equal(render(updateProgress({ progress: progress('scheduled'), label: 'Update' })).textContent.trim(), '');
 });
+
+test('a display transfer counts the bytes the panel acknowledged', () => {
+  const root = render(updateProgress({
+    progress: progress('transferring', {
+      byte_progress: true,
+      transferred_bytes: 3_110_400,
+      total_bytes: 12_441_600,
+      remaining_seconds: 40,
+      measured_at: new Date(at(300)).toISOString(),
+    }),
+    now: at(300),
+    label: 'Display update',
+  }));
+
+  assert.equal(root.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '25');
+  assert.match(root.textContent, /5 min running/);
+  assert.match(root.textContent, /About 40s left/);
+});
+
+test('a measured remaining time counts down between two polls', () => {
+  const root = render(updateProgress({
+    progress: progress('transferring', {
+      byte_progress: true,
+      transferred_bytes: 6_220_800,
+      total_bytes: 12_441_600,
+      remaining_seconds: 60,
+      measured_at: new Date(at(300)).toISOString(),
+    }),
+    now: at(320),
+    label: 'Display update',
+  }));
+
+  assert.match(root.textContent, /About 40s left/);
+});
+
+test('no remaining time is shown before the panel reports a rate', () => {
+  const root = render(updateProgress({
+    progress: progress('transferring', { byte_progress: true }),
+    now: at(20),
+    label: 'Display update',
+  }));
+
+  assert.match(root.textContent, /20s/);
+  assert.doesNotMatch(root.textContent, /left|min/);
+  // The bar has no bytes to follow yet, so it is the model's, not a claim.
+  assert.ok(Number(root.querySelector('[role="progressbar"]').getAttribute('aria-valuenow')) < 95);
+});
+
+test('a display transfer with every byte acknowledged waits for the confirmation', () => {
+  const root = render(updateProgress({
+    progress: progress('transferring', {
+      byte_progress: true,
+      transferred_bytes: 12_441_600,
+      total_bytes: 12_441_600,
+      remaining_seconds: 0,
+      measured_at: new Date(at(50)).toISOString(),
+    }),
+    now: at(52),
+    label: 'Display update',
+  }));
+
+  assert.equal(root.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'), '95');
+  assert.match(root.textContent, /Restarting and checking/);
+});
+
+test('a transfer that outlasts its measured remaining time says it is taking longer', () => {
+  const root = render(updateProgress({
+    progress: progress('transferring', {
+      byte_progress: true,
+      transferred_bytes: 6_220_800,
+      total_bytes: 12_441_600,
+      remaining_seconds: 0,
+      measured_at: new Date(at(120)).toISOString(),
+    }),
+    now: at(120),
+    label: 'Display update',
+  }));
+
+  assert.match(root.textContent, /Taking longer than usual/);
+});

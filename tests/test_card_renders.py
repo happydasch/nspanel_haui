@@ -24,6 +24,7 @@ from custom_components.nspanel_haui.haui.mapping.panel import (
     get_system_panel_entries,
     get_user_panel_type_descriptors,
 )
+from custom_components.nspanel_haui.haui.page.notify import picture_rect as notify_picture_rect
 from custom_components.nspanel_haui.haui.utils.icon import get_icon
 from scripts.preview_gallery import sample_world
 
@@ -161,8 +162,10 @@ def test_the_notify_card_shows_the_sample_camera_picture(hub_loop):
     """The example notification draws its sample camera instead of a message."""
     notify = sample_world.render_every_card(hub_loop, "eu")["popup_notify"]["commands"]
 
-    # the picture covers the body beside the icon, and takes its message away
-    assert [cmd for cmd in notify if cmd.startswith("fill 154,70,")]
+    # the picture covers the body beside the icon, and takes its message away; the
+    # body rectangle is the one the HMI compiles into tText
+    body = notify_picture_rect(portrait=False, widget="tText")
+    assert [cmd for cmd in notify if cmd.startswith(f"fill {body.x},{body.y},")]
     assert "vis tText,0" in notify
     assert 'tText.txt="' not in " ".join(notify)
 

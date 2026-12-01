@@ -12,13 +12,13 @@ from typing import Any
 from test_connection import DummyApp
 
 from custom_components.nspanel_haui.haui.controller.esphome import HAUIESPHomeController
-from custom_components.nspanel_haui.haui.utils.draw_wire import (
+from custom_components.nspanel_haui.haui.picture.draw_wire import (
     DRAW_SLICE_CHARS,
     LEGACY_SLICE_RUNS,
     decode_program,
     pack_run,
 )
-from custom_components.nspanel_haui.haui.utils.image_program import Rect
+from custom_components.nspanel_haui.haui.picture.image_program import Rect
 
 
 class _App(DummyApp):

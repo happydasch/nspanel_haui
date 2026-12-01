@@ -1,7 +1,6 @@
 """Clocktwo (word clock) page."""
 
 import datetime
-from types import SimpleNamespace
 
 from support.page_app import PageApp
 
@@ -46,12 +45,10 @@ def test_intro_text_full_hour_default_matches_descriptor():
 
 def test_dark_display_keeps_the_word_clock_current():
     """The dark display is awake; see test_page_clock."""
-    page = ClockTwoPage.__new__(ClockTwoPage)
-    page._recording = False
-    page._rec_cmd_depth = 0
-    page._rec_cmd = []
-    page.app = SimpleNamespace(device=SimpleNamespace(device_info={"display_state": "off"}))
-    page.send_cmds = lambda commands: None
+    app = PageApp({})
+    app.device.device_info = {"display_state": "off"}
+    page = _page(app)
+    page.read_options(_panel(app))
     updated = []
     page.update_interface = lambda: updated.append(True)
 

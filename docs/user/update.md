@@ -24,11 +24,13 @@ a newer one.
 3. **Update the firmware.** Press **Install** on the panel's **HAUI Firmware** update
    (`update.<device>_haui_firmware`). The panel downloads it and restarts.
 4. **Wait for the display.** About a minute after the panel reconnects, the hub installs the required
-   TFT and the panel restarts once more when it is done. Each 4 KB chunk is acknowledged by the
-   display, so there is no fixed duration: the **Updates** sidebar shows how long the install has
-   run and says so once it passes its estimate — about 15 minutes for the full ~11.5 MB display file
-   at 921600 bps, about 13 minutes for the small repair file, considerably longer on a panel whose
-   boot scan fell back to 115200 bps.
+   TFT and the panel restarts once more when it is done. The display reports each acknowledged chunk,
+   so the **Updates** sidebar follows the transfer itself: a full ~12 MB file at 921600 bps is about a
+   minute, and the remaining time it shows comes from the rate the transfer actually runs at, not from
+   a fixed guess. Until the panel has reported enough of the transfer to measure it (and on firmware
+   from before this report), the sidebar shows only how long the install has run. A panel whose boot
+   scan fell back to 115200 bps takes several minutes longer, and the small repair file is well under a
+   minute, which has far fewer chunks to write.
 
 The firmware update can appear before you have updated the integration, because both ship with the
 same release. Update the integration first anyway.
@@ -87,8 +89,9 @@ page lists the integration and firmware versions separately.
 
 ## Update settings
 
-Settings belong to each device. In the editor, open the device's **Updates** sidebar and change the
-**Update settings** card. Changes save automatically; text fields save after you pause typing.
+Settings belong to each device. In the editor, open the device's **Updates** sidebar: the
+**Update settings** card sits directly under the card with the installed versions and their
+**Install** buttons. Changes save automatically; text fields save after you pause typing.
 
 | Setting | Default | What it does |
 |---------|---------|--------------|
@@ -118,15 +121,19 @@ notification.
 
 Open the **Updates** sidebar, press **Install** beside **Firmware** or **Display**, then choose
 **From local file**: a compiled Nextion `.tft` (up to 16 MiB) or an ESPHome OTA `.bin` (not a factory
-image). The hub validates the file before installing it, and the panel downloads it from Home
+image). The chosen file stays visible with its name and length, so a wrong pick is plain before the
+upload starts, and **Remove** drops it again. The hub validates the file before installing it — the
+Nextion signature and the length the file declares about itself, so an upload that ended early is
+refused instead of blanking the display — and the panel downloads it from Home
 Assistant, so it must reach Home Assistant's own local address — the **Internal URL** under
 **Settings → System → Network**, otherwise the address Home Assistant detects for itself. If no such
 address is known, the install says so instead of starting.
 
 ## If something goes wrong
 
-- **Try again.** Press **Install** beside **Firmware** or **Display (TFT)** and choose an offered
-  update, a release, **From URL** or **From local file**.
+- **Try again.** Press **Install** beside **Firmware** or **Display (TFT)**: the picker opens directly
+  under that row, so choose an offered update, a release, or **From local file** (the firmware also
+  takes **From URL**) where it applies.
 - **Display update fails.** The sidebar, the **HAUI Display** entity and `nspanel_haui.update_tft`
   say why: the panel's own reason or the reason the hub would not start. See
   [TFT upload failures](troubleshooting.md#tft-upload-failures).

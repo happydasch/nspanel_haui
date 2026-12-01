@@ -856,6 +856,37 @@ def test_open_panel_different_page_waits_for_event():
     assert nav._page_timeout is not None  # run_in returns "handle"
 
 
+def test_opening_a_panel_cuts_the_draw_before_the_page_switch():
+    """A pass in flight is seconds of bands, and the display changes page under it.
+
+    The firmware stops its own program on the page switch, but every slice the hub
+    still sends would start it again on the page that was just loaded, so the queue
+    is dropped before ``goto_page`` rather than at the acknowledgement.
+    """
+    panel = OpenPanel("p1", panel_type="grid")
+    nav = _make_nav_for_open(panel, page_id=5)
+    events = []
+
+    class _ESP:
+        def cancel_draw(self):
+            events.append("cancel")
+
+    nav.app.controller["esphome"] = _ESP()
+    goto_page = nav.goto_page
+    nav.goto_page = lambda pid, force=False: (
+        events.append("goto_page"),
+        goto_page(pid, force=force),
+    )
+
+    with (
+        patch.object(nav_module, "get_page_id_for_panel", return_value=5),
+        patch.object(nav_module, "get_page_class_for_panel", return_value=OpenPage),
+    ):
+        nav._open_panel_impl("p1")
+
+    assert events == ["cancel", "goto_page"]
+
+
 def test_opening_a_panel_fires_the_page_changed_event():
     """Automations follow the shown panel through ``nspanel_haui.page_changed``."""
     panel = OpenPanel("p1", panel_type="grid")

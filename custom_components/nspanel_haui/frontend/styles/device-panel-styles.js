@@ -5,6 +5,11 @@ export const devicePanelStyles = css`  /* The Panels view's side stack: the sele
   /* The selected panel's card is its own container: the facts fit two per row while it is
      wide enough and one per row on a narrow screen (below the card's rules). */
   .haui-panel-info { container: haui-panel-info / inline-size; }
+  /* This card heads a sticky side column like the Device screen's Connection card: its heading
+     and its footer paint on the card ground, so the column never reads as grey strips and the
+     card is one surface from its title to the actions that close it. */
+  .haui-panel-info > .haui-surface-heading,
+  .haui-panel-info > .haui-surface-footer { background: none; }
   .haui-panel-info .haui-surface-heading-copy { min-width: 0; flex: 1 1 auto; }
   /* The selected panel's subtitle wraps: it carries text, not a status. */
   .haui-panel-info .haui-surface-heading-copy p { overflow: visible; white-space: normal; }
@@ -36,8 +41,8 @@ export const devicePanelStyles = css`  /* The Panels view's side stack: the sele
   .haui-panel-info-facts dt { color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
   .haui-panel-info-facts dd { margin: 0; overflow-wrap: anywhere; color: var(--primary-text-color); font-size: var(--haui-text-label); font-weight: 500; }
   .haui-panel-info-key { font-family: var(--haui-mono); font-size: var(--haui-text-label); font-weight: 400; }
-  /* The role toggles lead the card above its render; actions follow the facts.
-     Keep the two controls together without a divider beneath them. */
+  /* The role toggles lead the card's content above its render; the actions close the card in its
+     footer. Each group keeps its controls together without a divider of its own. */
   .haui-panel-info-roles,
   .haui-panel-info-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   /* A pair sits on one row while both labels fit it and takes a row each when

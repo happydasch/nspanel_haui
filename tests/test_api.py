@@ -1524,6 +1524,8 @@ class _WorkerApp:
 
     def __init__(self):
         self.calls: list[str] = []
+        # The length the upload view handed the install, for its time estimate.
+        self.uploaded_size: int | None = None
         # What the display repair answers; the view refuses an error state.
         self.repair_answer: dict = {"state": "installing", "repair_available": True}
 
@@ -1537,8 +1539,9 @@ class _WorkerApp:
     def install_tft(self, version=None):
         self.calls.append(("install_tft", version))
 
-    def install_tft_url(self, url):
+    def install_tft_url(self, url, size=None):
         self.calls.append(("install_tft_url", url))
+        self.uploaded_size = size
 
     def list_tft_releases(self):
         self.calls.append("list_tft_releases")
@@ -1568,10 +1571,10 @@ class _WorkerApp:
         self.calls.append("async_check_for_update")
         return {"latest_release": "0.4.3", "check_error": None}
 
-    async def async_install_tft(self, version=None, url=None):
-        fn = self.install_tft_url if url is not None else self.install_tft
-        args = (url,) if url is not None else (version,)
-        return await self.async_run_on_worker(fn, *args)
+    async def async_install_tft(self, version=None, url=None, size=None):
+        if url is None:
+            return await self.async_run_on_worker(self.install_tft, version)
+        return await self.async_run_on_worker(self.install_tft_url, url, size)
 
     async def async_install_firmware(self, version=None, url=None):
         return await self.async_run_on_worker(self.install_firmware, version, url)
@@ -1649,6 +1652,46 @@ def _upload_request(hass, *, kind: str, filename: str, image: bytes, device: str
     return request
 
 
+def test_a_truncated_tft_upload_is_refused_before_it_is_staged():
+    """A file that ends before its own declared length leaves the display blank."""
+    hass = _Hass(_entry_with({"name": "kitchen"}))
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    # A container that says it holds 4096 bytes, cut off after its header.
+    image = b"\x00\x01DN2E" + bytes(0x3C - 6) + (4096).to_bytes(4, "little")
+
+    result = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert result["status_code"] == 400
+    assert "incomplete" in result["body"]["message"]
+    assert app.calls == []
+    assert not hass.data.get(api.updates._UPLOADS_KEY)
+
+
+def test_a_tft_container_that_declares_less_than_it_holds_still_installs():
+    """Only a provably short file is refused; an odd container is left to the panel."""
+    hass = _Hass(_entry_with({"name": "kitchen"}))
+    app = _WorkerApp()
+    hass.data["nspanel_haui"]["entry1"] = {"kitchen": app}
+    image = b"\x00\x01DN2E" + bytes(0x3C - 6) + (64).to_bytes(4, "little") + bytes(32)
+
+    result = asyncio.run(
+        api.DeviceUpdateUploadView().post(
+            _upload_request(hass, kind="tft", filename="panel.tft", image=image),
+            entry_id="entry1",
+            kind="tft",
+        )
+    )
+
+    assert result["status_code"] == 200
+
+
 def test_local_tft_upload_stages_a_range_readable_file_and_starts_install():
     entry = _entry_with({"name": "kitchen"})
     hass = _Hass(entry)
@@ -1720,7 +1763,7 @@ def test_local_tft_upload_ignores_the_error_of_an_earlier_attempt():
     hass = _Hass(entry)
     app = _WorkerApp()
 
-    async def install_started(version=None, url=None):
+    async def install_started(version=None, url=None, size=None):
         return {"state": "installing", "last_error": "previous attempt failed"}
 
     app.async_install_tft = install_started
@@ -1974,6 +2017,7 @@ def test_local_tft_upload_downloads_from_the_detected_local_address():
     assert result["status_code"] == 200
     _, staged_url = app.calls[1]
     assert staged_url.startswith("http://192.168.1.20:8123/api/nspanel_haui/update_artifact/")
+    assert app.uploaded_size == len(image)
     assert len(hass.data[api.updates._UPLOADS_KEY]) == 1
 
 

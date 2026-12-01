@@ -145,6 +145,111 @@ def test_every_body_foreground_role_has_a_global():
     assert result["roles"] == result["table_roles"]
 
 
+_SLIDER_CURSOR = """
+import json
+import copy
+from scripts.hmi_layout import gen_virtual_layout as g
+layout = g.build_layout("landscape")
+pages = {p["name"]: p for p in layout["pages"].values()}
+row = pages["row"]
+page_comp = next(c for c in row["components"] if c["type"] == g.TYPE_PAGE)
+lines = page_comp["events"]["load"].splitlines()
+sliders = g.slider_cursor_lines(row)
+widget, _, _global_name = next(
+    line.partition(".pco=") for line in lines if line.partition("=")[0] in sliders
+)
+
+def with_block(block):
+    broken = copy.deepcopy(layout)
+    target = next(p for p in broken["pages"].values() if p["name"] == "row")
+    component = next(c for c in target["components"] if c["type"] == g.TYPE_PAGE)
+    component["events"]["load"] = "\\n".join(block)
+    return [p for p in g.check_theme_code([broken]) if "theme code" in p]
+
+# A cursor line may be dropped, repainted with another colour, or left alone.
+dropped = with_block([line for line in lines if line.partition("=")[0] not in sliders])
+recoloured = with_block(
+    [f"{widget}.pco=thmBg" if line.partition("=")[0] in sliders else line for line in lines]
+)
+# A body colour the page paints itself is still pinned to the generated value.
+other = next(
+    line
+    for line in lines
+    if line.partition("=")[0] not in sliders and line.endswith("=thmBg") and "Icon" in line
+)
+stale = with_block(["r1Icon.pco=thmCompTxt" if line == other else line for line in lines])
+print(json.dumps({
+    "sliders": len(sliders),
+    "current": [p for p in g.check_theme_code([layout]) if "theme code" in p],
+    "dropped": dropped,
+    "recoloured": recoloured,
+    "stale": stale,
+}))
+"""
+
+
+def test_a_sliders_cursor_colour_is_the_hubs_to_paint():
+    """The page's code need not name a slider's ``pco``; nothing else is exempt."""
+    result = _run(_SLIDER_CURSOR)
+
+    assert result["sliders"] >= 5
+    assert not result["current"], result["current"]
+    # The page may drop its cursor lines, or repaint them in any colour.
+    assert not result["dropped"], result["dropped"]
+    assert not result["recoloured"], result["recoloured"]
+    # A widget colour the page does paint itself stays pinned to the palette.
+    assert result["stale"], "a recoloured body widget must still fail the check"
+
+
+_REORDERED = """
+import json
+import copy
+from scripts.hmi_layout import gen_virtual_layout as g
+layout = g.build_layout("landscape")
+page = next(p for p in layout["pages"].values() if p["name"] == "row")
+comp = next(c for c in page["components"] if c["type"] == g.TYPE_PAGE)
+lines = comp["events"]["load"].splitlines()
+generated = g.theme_code(page, g.declares_foregrounds(layout)).splitlines()
+header = generated[0]
+start = lines.index(header)
+sliders = g.slider_cursor_lines(page)
+known = set(generated)
+end = start
+while end < len(lines) and (lines[end] in known or lines[end].partition("=")[0] in sliders):
+    end += 1
+block = [line for line in lines[start:end] if line in known]
+reordered = copy.deepcopy(layout)
+target = next(p for p in reordered["pages"].values() if p["name"] == "row")
+target_comp = next(c for c in target["components"] if c["type"] == g.TYPE_PAGE)
+target_comp["events"]["load"] = chr(10).join(
+    lines[:start] + block[:1] + block[2:] + block[1:2] + lines[end:]
+)
+duplicated = copy.deepcopy(reordered)
+dup_comp = next(
+    c
+    for p in duplicated["pages"].values()
+    if p["name"] == "row"
+    for c in p["components"]
+    if c["type"] == g.TYPE_PAGE
+)
+dup_comp["events"]["load"] = chr(10).join(lines[:start] + block + block[1:2])
+print(json.dumps({
+    "current": [p for p in g.check_theme_code([layout]) if "theme code" in p],
+    "reordered": [p for p in g.check_theme_code([reordered]) if "theme code" in p],
+    "duplicated": [p for p in g.check_theme_code([duplicated]) if "theme code" in p],
+}))
+"""
+
+
+def test_the_blocks_lines_may_come_in_any_order_and_may_repeat():
+    """An editor re-pastes a block around a new widget; each line stands on its own."""
+    result = _run(_REORDERED)
+
+    assert not result["current"], result["current"]
+    assert not result["reordered"], result["reordered"]
+    assert not result["duplicated"], result["duplicated"]
+
+
 def test_picture_pages_have_no_theme_code():
     result = _theme_code("clock")
 

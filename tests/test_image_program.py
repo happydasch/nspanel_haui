@@ -14,13 +14,13 @@ import random
 import pytest
 from PIL import Image, ImageDraw
 
-from custom_components.nspanel_haui.haui.utils import image_program
+from custom_components.nspanel_haui.haui.picture import image_program
 from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
-from custom_components.nspanel_haui.haui.utils.draw_wire import (
+from custom_components.nspanel_haui.haui.picture.draw_wire import (
     DRAW_SLICE_CHARS,
     program_slices,
 )
-from custom_components.nspanel_haui.haui.utils.image_program import (
+from custom_components.nspanel_haui.haui.picture.image_program import (
     COLOUR_TOLERANCE,
     LANDSCAPE_SIZE,
     MAX_RECOMMENDED_CELL_PX,

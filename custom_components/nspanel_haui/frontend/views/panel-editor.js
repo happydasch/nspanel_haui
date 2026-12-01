@@ -24,7 +24,7 @@ import { sidebarFooterStyles } from '../styles/sidebar-footer.js';
 import { panelEditorStyles } from '../styles/panel-editor-styles.js';
 
 // Options that hold the panel's list of items.
-const ITEM_LIST_KINDS = ['item_list', 'list_items', 'list_entities'];
+const ITEM_LIST_KINDS = ['item_list', 'list_items', 'list_ints', 'list_entities'];
 /**
  * What an option field shows under itself: its error or warning, and those of
  * its list entries (`fld-<key>-<index>`) by index.
@@ -174,7 +174,9 @@ class PanelEditor extends HauiDialog {
     // The rich item list is edited in _itemListData; the panel data is its saved state.
     const itemCount = (options) => options.reduce((count, opt) => {
       const list = this._itemListData?.[opt.key] ?? ep.data[opt.key];
-      return count + (Array.isArray(list) ? list.length : 0);
+      if (!Array.isArray(list)) return count;
+      // a value slot left empty is a hole in the list, not an entry
+      return count + list.filter((entry) => entry !== null && entry !== '').length;
     }, 0);
 
     // Hub-driven popups reuse this field while their other advanced controls stay hidden.

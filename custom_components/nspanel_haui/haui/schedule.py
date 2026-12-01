@@ -1,4 +1,4 @@
-"""Device schedule: time windows that override sound, brightness and display-off.
+"""Device schedule: time windows that override sound, brightness, dimming and display-off.
 
 An entry is active from its start to its end; each boundary is a local clock
 time (``HH:MM``) or a sun event (``sunrise`` / ``sunset``) shifted by an offset
@@ -26,7 +26,8 @@ class ScheduleEntry:
     """One schedule window and the settings it applies.
 
     A ``None`` value means the entry does not set it: the device setting of the
-    same name applies.
+    same name applies.  ``sound``, ``display_off`` and ``auto_dimming`` are
+    always explicit, because they are what the entry decides.
     """
 
     start: str
@@ -35,6 +36,9 @@ class ScheduleEntry:
     brightness: int | None
     display_off: bool
     timeout_display_off: int | None
+    # Whether the display dims during the window: an entry saved before this
+    # setting existed dims, which is what its dimming values already did.
+    auto_dimming: bool = True
     # Minutes added to a sun event boundary; unused for a clock time.
     start_offset: int = 0
     end_offset: int = 0
@@ -52,6 +56,7 @@ class ScheduleEntry:
             brightness=config.get("brightness"),
             display_off=config["display_off"],
             timeout_display_off=config.get("timeout_display_off"),
+            auto_dimming=config.get("auto_dimming", True),
             start_offset=config.get("start_offset", 0),
             end_offset=config.get("end_offset", 0),
             brightness_dim=config.get("brightness_dim"),

@@ -118,7 +118,7 @@ def test_slider_read_flushes_via_fallback_timer():
     """TOUCH_END comes from a 500 ms touch poll and can be missed entirely
     for short drags — the fallback timer must flush the read anyway."""
     page = _bare_page()
-    slider = Component(11, "hVertPos")
+    slider = Component(11, "hPos")
     calls = []
     page.bind_slider(slider, lambda v: calls.append(("handler", v)))
 

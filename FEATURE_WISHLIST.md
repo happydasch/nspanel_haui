@@ -32,10 +32,11 @@ discussion it came from when there is one.
 
 Content and everyday use, opened by **0.6.0**: pictures on the panel — an image the panel
 draws by itself, a media panel that shows its cover and a camera page that keeps its
-snapshot current, plus an info panel of pages you write or upload. What the rest of the
-cycle carries: the pages themselves — a fan, a graph, templated text, cover tilt, water
-heater and humidifier, an energy view, the spare climate slots — and the idle and
-disconnected-page behaviour, plus the options that make a panel feel finished. Other
+snapshot current, plus an info panel of pages you write or upload — and followed by
+**0.6.1** with a fan page, pictures in a notification and a refreshed background set.
+What the rest of the cycle carries: the pages themselves — a graph, templated text, a cover's tilt
+beside its position, water heater and humidifier, an energy view, the spare climate slots — and the
+idle and disconnected-page behaviour, plus the options that make a panel feel finished. Other
 candidates remain in the open pool until selected for it.
 
 ### Panels
@@ -47,20 +48,10 @@ experiences.
   Home Assistant history — house power, temperature, humidity, solar — with
   min/max and a colour per panel. The number on a tile says little without its
   shape.
-- **Templated text on the info panel** — The Info panel shows one static text; let
-  its lines be templates so the agenda, the todo list or the notice updates by
-  itself. Nothing on the page follows an entity today.
-- **Fan panel** — Off/low/medium/high as buttons when the fan has three speeds or
-  fewer, a percentage slider when it supports `set_percentage`, and a preset-mode
-  picker otherwise; show the active preset and an oscillation toggle when
-  supported. A `fan` entity is only a tile today; light, climate, cover, media
-  and vacuum all have a detail popup. Done: a `fan` item opens a detail page that
-  switches the fan and sets its speed, percentage or preset on both display
-  models, the active state is visible without opening the picker, and an entity
-  that supports none of the three controls still offers on/off and its current
-  state. A cheaper first step: render a `fan` item as a speed slider in the row
-  panel when the entity supports `set_speed`, which the row already does for
-  `number` / `input_number`.
+- **Templated text on the info panel** — Each entry of the Info panel's *Pages*
+  option is a text written in the editor; let those lines be templates so the
+  agenda, the todo list or the notice updates by itself. Nothing on the page
+  follows an entity today.
 - **Diagnostics page** — A read-only page of panel facts for someone standing at the
   wall: uptime, Wi-Fi signal, free heap, connection state and the last command
   error, with the versions the About panel already carries. The editor's
@@ -70,11 +61,13 @@ experiences.
   follow changes while it is open, and a reading the firmware does not report
   reads unknown instead of zero. (The shipped **Info** panel is different: it shows
   a text or a picture you write yourself.)
-- **Cover tilt and battery** — A second slider beside position so position *and*
-  tilt are visible and settable at once, plus a battery level when the cover or
-  a configured sensor reports one. `cover.py` handles `current_position` only —
-  `set_cover_tilt_position` is never called, so tilt-only blinds cannot be aimed
-  from the panel.
+- **Cover tilt beside position, and battery** — A second slider beside the position
+  one, so a blind's position *and* tilt are visible and settable at the same time.
+  The tilt itself already reaches the panel: the header's secondary right button
+  switches the one slider between the two, lit while it sets the tilt
+  ([Cover panel](docs/user/panels/entities.md#cover)). What is missing is both at
+  once, plus a battery level when the cover or a configured sensor reports one —
+  no cover page reads one today.
 - **Water heater / humidifier panel** — A detail page for `water_heater` and
   `humidifier` entities: current and target temperature or humidity, a slider,
   and the supported operation modes. Both domains get a popup like climate and
@@ -130,15 +123,6 @@ panel covers the case where the picture is the content.
   [Images on the panel](docs/user/actions.md#images-on-the-panel)): it draws
   over the page instead of replacing an item's icon, and stays a mosaic at
   icon size, so crisp per-item assets are still wanted.
-- **A picture in a notification** — Let `send_notification` and the notify
-  entities carry an image — a URL, a file in the `www` folder or a camera entity
-  — drawn in the popup beside the message instead of its icon, with the text
-  fitted around it. The queue is the hard part: the picture has to be drawn again
-  when a queued notification's turn comes and cleared when it is dismissed, and
-  it may never delay the message itself, which the notification contract does not
-  allow. Done: a notification with an image shows it on both display models, a
-  queued one draws its picture when it is shown, dismissing clears it, and an
-  image that cannot be loaded shows the notification without one.
 
 ### Backgrounds
 
@@ -146,13 +130,6 @@ The pictures behind Clock, Clock Two and Weather are compiled into the TFTs, so
 a change to them is HMI and TFT work; the docs show the result
 ([Background pages](docs/user/editor/themes.md#background-pages)).
 
-- **Update and refresh the background set** — The decorative pictures have
-  barely changed since the first releases, and their dimmed crop is the look
-  users see most. Rework them — a new source where a picture no longer fits, a
-  fresh crop and dim pass where it does — while keeping every key and its
-  contrast variant. Done: both orientations carry the refreshed set, each key
-  keeps its palette, and the docs gallery and card renders show the same
-  pictures.
 - **Show the backgrounds in the docs** — The Background pages section lists
   the pictures as a table, so nobody can see what **Modern**, **Spring** or
   **Cat** looks like before choosing one. Add a gallery of every picture in
@@ -160,12 +137,19 @@ a change to them is HMI and TFT work; the docs show the result
   same tiles the TFTs carry so it cannot drift from the display. Done: the
   themes page shows every background, and the normal generated-asset check
   fails while the gallery is stale.
-- **More background pictures** — Grow the set beyond the seasons and the pets
-  with a new batch — for example sea, forest, city or abstract art. Include at
-  least one light picture, since **Light Color** is the only choice for a
-  light palette today, and give each a portrait crop and a `BACKGROUND_VARIANTS`
-  entry. Done: both HMIs and TFTs carry the pictures, the **Background** list
-  offers them, and the docs gallery shows them.
+- **Refresh the pet pictures** — **Modern**, the four seasons and the three glow
+  tiles were redrawn in 0.6.1, but **Dog 1**, **Dog 2** and **Cat** still carry
+  their first-release crop and dim pass, though they are the look a panel with one
+  of them shows most. Rework them — a new source where the picture no longer
+  fits, a fresh crop and dim where it does — keeping every key and its palette.
+  Done: both orientations carry the refreshed pictures, the **Background** list
+  names the same keys, and the card renders show them.
+- **A background for the light palette** — Every picture beyond **Light Color**
+  carries a dark palette, so a light theme has one flat fill to choose from. Add
+  at least one picture drawn for a light palette, with its dim pass, a portrait
+  crop and a `BACKGROUND_VARIANTS` entry. Done: both HMIs and TFTs carry the
+  picture, the **Background** list offers it under a light palette, and the themes
+  table names it.
 
 ### Panel options and interaction polish
 
@@ -207,8 +191,9 @@ a change to them is HMI and TFT work; the docs show the result
   silently drawing the generic fallback glyph.
 - **Section headings** — Let a `text` item render as a heading, larger and dimmer,
   to group the rows of a long page without adding a widget type.
-- **Volume step** — A configurable media volume step that the buttons move by and
-  the slider snaps to, instead of the integration's own default.
+- **Volume slider snapping** — The media panel's volume slider keeps its 1 % precision, so a drag can
+  land between the two levels the − / + pair steps by. A slider that snaps to the panel's
+  **Volume step** would keep both on one grid, the buttons still moving it by one step.
 - **Media mute** — A mute/unmute control on the media panel when the player
   supports volume mute, with the button state following `is_volume_muted`.
 - **Stop at the last page** — An option to stop paging at the last page instead of
@@ -421,8 +406,15 @@ These are covered today; the linked docs show how.
 - **Light effects** and per-light `rgb_color` colouring.
 - **Media panel** with multi-room grouping, Sonos favourites, shuffle and repeat,
   and a source picker.
-- **Detail popups** for alarm, climate, cover, light, media player, select,
-  timer and vacuum, each overridable per item with `popup_key`.
+- **Fan panel** — power, one speed up or down, a speed slider or the fan's own
+  steps, and a settings list for the preset modes, oscillation and direction,
+  each shown only when the fan supports it — [Fan panel](docs/user/panels/entities.md#fan).
+- **Cover tilt** — a cover that reports `SET_TILT_POSITION` aims its slats from the
+  cover panel: the header's secondary right button switches the slider between the
+  position and the tilt, lit while it sets the tilt, and the status line names it —
+  [Cover panel](docs/user/panels/entities.md#cover).
+- **Detail popups** for alarm, camera, climate, cover, fan, light, media player,
+  select, timer and vacuum, each overridable per item with `popup_key`.
 - **Notification queue** with `icon_color`, `sound`, `timeout`, `force_show`,
   persistent looping, and a queue view in the editor —
   [Notifications](docs/user/actions.md).
@@ -431,12 +423,18 @@ These are covered today; the linked docs show how.
   that fits) or a font id — [Notifications](docs/user/actions.md).
 - **Quiet hours, and a panel that stays dark** — A schedule entry with `sound`
   off silences notifications inside its window while they still queue, and its
-  `display_off`/`brightness` keep the panel dark; nothing is dropped, delayed or
-  hidden — [Device settings](docs/user/editor/device.md).
+  `display_off`/`brightness` keep the panel dark while `auto_dimming` off holds
+  it at full brightness; nothing is dropped, delayed or hidden —
+  [Device settings](docs/user/editor/device.md).
 - **Notification readability** — `text_size` sets the size per message, a
   per-panel theme sets the contrast (the theme library's light and dark
   palettes), and `persistent: true` keeps a message on screen until it is
   dismissed — [Notifications](docs/user/actions.md).
+- **A picture in a notification** — `send_notification` takes `image` (a URL, a
+  `/local/…` file or an uploaded picture) or `camera` (a live stream while the
+  popup is open), drawn beside the message or across its whole width, cleared
+  when the notification is dismissed, and left out on older firmware, which
+  keeps the message — [Pictures in a notification](docs/user/actions.md#pictures-in-a-notification).
 - **Images on a page** — `nspanel_haui.show_image` draws a picture from a URL or
   from a file in the `www` folder into a rectangle on whatever page the panel is
   showing, `clear_image` removes it, and the editor preview and the card render

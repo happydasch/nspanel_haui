@@ -59,13 +59,16 @@ def _ensure_models() -> None:
         """One entry of the ``schedule`` device setting.
 
         A value left out (``None``) is not set by the entry: the device setting
-        of the same name applies.
+        of the same name applies.  ``sound``, ``display_off`` and
+        ``auto_dimming`` are always explicit: the entry decides them, and while
+        a schedule has entries the hub writes the two switches from them.
         """
 
         model_config = ConfigDict(extra="forbid")
         start: str
         end: str
         sound: bool
+        auto_dimming: bool = True
         brightness: int | None = Field(None, ge=0, le=100)
         brightness_dim: int | None = Field(None, ge=0, le=100)
         display_off: bool

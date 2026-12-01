@@ -96,7 +96,7 @@ Open the Device screen, press **Updates** below the side cards, and press **Repa
 installed versions: it installs a small repair screen for your display model and then the display file
 this firmware needs, in one go. See [repair display](editor/device.md#updates). The button only appears
 when the release you follow ships a repair screen for your model; otherwise install the `.tft` by hand
-— **Install** on the **Display (TFT)** row, then **From URL** or **From local file**, or
+— **Install** on the **Display (TFT)** row, then **From local file**, or
 `nspanel_haui.update_tft` with a `url`.
 
 ### "Reading from UART timed out at byte 0!" or "Upgrade response is 0"

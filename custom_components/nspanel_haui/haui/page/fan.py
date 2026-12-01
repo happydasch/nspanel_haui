@@ -7,6 +7,11 @@ from ..abstract.haui_event import HAUIEvent
 from ..abstract.haui_item import HAUIItem
 from ..abstract.haui_page import HAUIPage
 from ..abstract.haui_panel import HAUIPanel
+from ..abstract.mixins.preset_buttons_mixin import (
+    PresetButtonsMixin,
+    preset_count_option,
+    preset_option,
+)
 from ..features import FanFeatures
 from ..mapping.const import PopupPanelKey
 from ..mapping.descriptor import PageDescriptor, PageOption, _
@@ -22,12 +27,12 @@ MAX_COARSE_SPEEDS = 3
 # The tInfo widget as both HMIs define it: one short line of 10 characters.
 _INFO_FONT = 2
 _INFO_BOXES = {
-    "landscape": TextBox(158, 32, 2, 10),
+    "landscape": TextBox(160, 32, 2, 10),
     "portrait": TextBox(296, 36, 2, 10),
 }
 
-# The right secondary header slot carries the settings: a fan's preset,
-# oscillation and direction are lists of choices, not controls of their own.
+# The function of the settings menu: a fan's preset, oscillation and direction are
+# lists of choices, not controls of their own.
 _SETTINGS_FNC = "fan_settings"
 
 # Menu values: a preset carries its mode, the two toggles their own name.
@@ -36,7 +41,7 @@ _OSCILLATE_VALUE = "oscillate"
 _DIRECTION_VALUE = "direction"
 
 
-class FanPage(HAUIPage):
+class FanPage(PresetButtonsMixin, HAUIPage):
     DESCRIPTOR = PageDescriptor(
         type_key="fan",
         page_name="fan",
@@ -55,6 +60,22 @@ class FanPage(HAUIPage):
                 description=_("Fan entity to switch on and off and to set its speed."),
                 section=_("Fan"),
             ),
+            preset_count_option(),
+            preset_option(
+                "speed_presets",
+                _("Speed presets"),
+                _(
+                    "Speeds the value buttons apply, in percent, top to bottom: full "
+                    "speed at the top, as the slider runs. A slot left empty spreads over "
+                    "25-100 %."
+                ),
+                unit="%",
+                # The row stands beside a vertical slider whose 100 % is at the top, so
+                # the top button is full speed and the spread comes down from it.
+                spread_range=(100, 25),
+                minimum=1,
+                maximum=100,
+            ),
         ],
         can_show_popup=True,
         icon="mdi:fan",
@@ -68,18 +89,44 @@ class FanPage(HAUIPage):
         fnc_right_pri=Component(6, "bFncRPri"),
         fnc_right_sec=Component(7, "bFncRSec"),
         btn_speed_up=Component(8, "bUp"),
-        btn_power=Component(9, "bStop"),
+        # the middle button of the stepper column: the settings menu
+        btn_settings=Component(9, "bSet"),
         btn_speed_down=Component(10, "bDown"),
-        h_speed=Component(11, "hVertPos"),
+        h_speed=Component(11, "hSpeed"),
         t_info=Component(12, "tInfo"),
+        # the big tile in the middle: the body's power control
+        btn_power=Component(13, "bPower"),
+        btn_add_1=Component(14, "bAdd1"),
+        btn_add_2=Component(15, "bAdd2"),
+        btn_add_3=Component(16, "bAdd3"),
+        btn_add_4=Component(17, "bAdd4"),
+        btn_add_5=Component(18, "bAdd5"),
     )
+
+    #: the five speeds beside the slider, top to bottom
+    PRESET_BUTTONS = ("btn_add_1", "btn_add_2", "btn_add_3", "btn_add_4", "btn_add_5")
+
+    # The body controls, in the order the page draws them: the two steppers around
+    # the settings button, the speed slider beside them and the power tile.
+    BODY_CONTROLS = (
+        COMPONENTS.btn_speed_up,
+        COMPONENTS.btn_settings,
+        COMPONENTS.btn_speed_down,
+        COMPONENTS.h_speed,
+        COMPONENTS.btn_power,
+    )
+
+    # the header's power button, as the light and climate pages carry it
+    POWER_FNC = "power"
 
     _title = ""
     _fan_item: HAUIItem | None = None
-    # whether this panel's header carries the settings function
-    _settings_slot = False
 
     # panel
+
+    def prepare(self) -> None:
+        self._init_presets()
+        self._speed_presets: list[int | None] = []
 
     def start_panel(self, panel: HAUIPanel) -> None:
         # set component callbacks
@@ -93,27 +140,25 @@ class FanPage(HAUIPage):
         )
         item = self._resolve_panel_item(panel)
         self.set_fan_item(item)
-        # set function buttons
-        # A fan with presets or the two switches gets the settings slot; without
-        # them the slot stays the plain header button the auto-assignment fills
-        # with navigation or the notification badge.
-        self._settings_slot = self.has_settings()
-        settings_btn: Any = self.COMPONENTS.fnc_right_sec
-        if self._settings_slot:
-            settings_btn = {
-                "fnc_component": self.COMPONENTS.fnc_right_sec,
-                "fnc_name": _SETTINGS_FNC,
-                "fnc_args": {
-                    "icon": ICO_PRESET,
-                    "color": self.get_color("header_accent"),
-                    "visible": False,
-                },
-            }
+        self.setup_preset_buttons()
+        self._preset_count = self.read_preset_count(panel, "speed_presets")
+        self._speed_presets = self.read_presets(panel, "speed_presets")
+        # The header's secondary right slot carries power, as the light page's does.
+        # The settings menu sits between the steppers instead, so a fan with presets
+        # keeps it on every orientation and in the popup.
         self.set_function_buttons(
             self.COMPONENTS.fnc_left_pri,
             self.COMPONENTS.fnc_left_sec,
             self.COMPONENTS.fnc_right_pri,
-            settings_btn,
+            {
+                "fnc_component": self.COMPONENTS.fnc_right_sec,
+                "fnc_name": self.POWER_FNC,
+                "fnc_args": {
+                    "icon": ICO_POWER,
+                    "color": self.get_color("header_accent"),
+                    "visible": False,
+                },
+            },
         )
         # set title
         self._title = self._panel_title(panel, item, self.translate("Fan"))
@@ -127,14 +172,19 @@ class FanPage(HAUIPage):
     def set_fan_item(self, item: HAUIItem | None) -> None:
         self._fan_item = item
         # The controls are registered for every panel, hidden: update_fan() shows
-        # the ones the entity supports and hides the rest again.
-        for component in (
-            self.COMPONENTS.btn_speed_up,
-            self.COMPONENTS.btn_power,
-            self.COMPONENTS.btn_speed_down,
-            self.COMPONENTS.h_speed,
-        ):
-            self.set_function_component(component, component.name, visible=False, touch=False)
+        # the ones the entity supports and hides the rest again. Touch stays the
+        # widgets' own, so a control that is shown responds.
+        for component in self.BODY_CONTROLS:
+            self.set_function_component(component, component.name, visible=False)
+        # the middle button of the column opens the settings menu, so it carries
+        # that function rather than a press of its own
+        self.set_function_component(
+            self.COMPONENTS.btn_settings,
+            self.COMPONENTS.btn_settings.name,
+            _SETTINGS_FNC,
+            icon=ICO_PRESET,
+            visible=False,
+        )
         if not item or not item.has_item_id():
             return
         for attribute in ("state", "percentage", "preset_mode", "oscillating", "direction"):
@@ -203,41 +253,66 @@ class FanPage(HAUIPage):
     def update_fan(self) -> None:
         item = self._fan_item
         if not self.item_is_available(item):
-            for component in (
-                self.COMPONENTS.btn_speed_up,
-                self.COMPONENTS.btn_power,
-                self.COMPONENTS.btn_speed_down,
-                self.COMPONENTS.h_speed,
-            ):
+            for component in self.BODY_CONTROLS:
                 self.update_function_component(component.name, visible=False)
-            if self._settings_slot:
-                self.update_function_component(self.FNC_BTN_R_SEC, visible=False)
+            self.update_function_component(self.FNC_BTN_R_SEC, visible=False)
             self.set_info_text(self.info_text())
             return
         is_on = item.get_item_state() == "on"
         speed = self.get_speed_feature()
         for component in (self.COMPONENTS.btn_speed_up, self.COMPONENTS.btn_speed_down):
             self.update_supported_component(
-                component.name, bool(speed), **self.button_color_args(is_on)
+                component.name, bool(speed), touch=True, **self.button_color_args(is_on)
             )
-        # the fan domain always has turn_on and turn_off, so power is never hidden
+        self.update_function_component(
+            self.COMPONENTS.btn_settings.name,
+            visible=self.has_settings(),
+            touch=True,
+        )
+        # A fan always has turn_on and turn_off, so the page always carries a power
+        # control: the header button works in both states and stays muted while the
+        # fan is off. The big tile is the body's power button in the slot the speed
+        # slider takes once the fan runs, so a fan with a slider is switched off from
+        # the header while one stepped through its speeds keeps the tile.
+        has_slider = self.has_speed_slider()
         self.update_function_component(
             self.COMPONENTS.btn_power.name,
-            visible=True,
+            visible=not (is_on and has_slider),
+            touch=True,
             icon=ICO_POWER,
-            **self.button_color_args(is_on),
+            **self.button_color_args(True),
         )
-        if self.has_speed_slider():
+        self.update_function_component(
+            self.FNC_BTN_R_SEC,
+            visible=True,
+            color=self.get_color("header_accent" if is_on else "text_inactive"),
+        )
+        if is_on and has_slider:
             self.set_slider_color(self.COMPONENTS.h_speed, show_toggle=False)
             percentage = item.get_item_attr("percentage")
             if percentage is not None:
                 self.set_component_value(self.COMPONENTS.h_speed, value=int(percentage))
-            self.update_function_component(self.COMPONENTS.h_speed.name, visible=True)
+            self.update_function_component(self.COMPONENTS.h_speed.name, visible=True, touch=True)
         else:
             self.update_function_component(self.COMPONENTS.h_speed.name, visible=False)
-        if self._settings_slot:
-            self.update_function_component(self.FNC_BTN_R_SEC, visible=self.has_settings())
         self.set_info_text(self.info_text())
+        self.update_presets(self.preset_values())
+
+    def preset_values(self) -> list[tuple[int, str]] | None:
+        """The speeds on the buttons, top to bottom — full speed at the top.
+
+        ``None`` without a speed to set, which hides the row.
+        """
+        if not self.has_speed_slider() or not self.item_is_available(self._fan_item):
+            return None
+        slots = self.preset_slots(self._speed_presets, "speed_presets")
+        return [(value, f"{value}%") for value in slots]
+
+    def apply_preset(self, value: int) -> None:
+        """Set the speed a button carries."""
+        self.log(f"Preset fan speed value {value}")
+        if self.item_is_available(self._fan_item):
+            self._fan_item.call_item_service("set_percentage", percentage=int(value))
 
     def info_text(self) -> str:
         """The status line: the speed, else the preset mode, else the state.
@@ -280,6 +355,14 @@ class FanPage(HAUIPage):
             self.log(f"Unknown fan item attribute: {attribute}")
 
     def callback_power(self, event: HAUIEvent, component: Component) -> None:
+        self.toggle_power()
+
+    def toggle_power(self) -> None:
+        """Switch the fan off, or on again.
+
+        The header button and the body's power tile both land here, so the two
+        read the same state.
+        """
         if not self.item_is_available(self._fan_item):
             return
         if self._fan_item.get_item_state() == "on":
@@ -294,7 +377,12 @@ class FanPage(HAUIPage):
         self.step_speed(-1)
 
     def callback_function_component(self, fnc_id: str, fnc_name: str) -> None:
-        if fnc_name != _SETTINGS_FNC or not self.item_is_available(self._fan_item):
+        if not self.item_is_available(self._fan_item):
+            return
+        if fnc_name == self.POWER_FNC:
+            self.toggle_power()
+            return
+        if fnc_name != _SETTINGS_FNC:
             return
         items = self.settings_items()
         if not items:

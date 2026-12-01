@@ -10,7 +10,7 @@
 import { html, nothing } from './lit-import.js';
 import { t } from './localize.js';
 import { isPortraitModel } from './constants.js';
-import { deviceBrightness, hasUpdateAvailable } from './device-status.js';
+import { hasUpdateAvailable } from './device-status.js';
 import { groupPanels } from './panel-utils.js';
 import { resolveIdleKeys } from './panel-roles.js';
 import { buildPreviewContext } from './previews/context.js';
@@ -212,24 +212,8 @@ export function renderDeviceScreen(host) {
       if (state.ui.route.panel) host._router?.navigate({ view: 'device', device: name, panelView: 'panels' }, { replace: true });
     }} @dialog-save=${(event) => host._save(event)}
   ></nspanel-panel-editor>` : null;
-  // The settings follow the stored config, so a save in a sidebar opened from
-  // them (theme) reaches their form.
-  const deviceSettings = html`<nspanel-device-settings
-    .hass=${host.hass} .open=${true}
-    .config=${device.config}
-    .panels=${device.panels}
-    .panelTypes=${host._panelTypes}
-    .systemPanels=${state.hub.systemPanels || []}
-    .builtinThemes=${host._builtinThemes}
-    .customThemes=${host._customThemes}
-    .deviceBrightness=${deviceBrightness(status, host.hass)}
-    .section=${host._deviceSettingsSection}
-    .saving=${host._saving}
-    .api=${host.api} .entryId=${host.entryId}
-    @dialog-closed=${() => host._closeDeviceConfig()}
-    @dialog-save=${(event) => host._onDeviceConfigSave(event)}
-    @section-change=${(event) => host._openDeviceSettingsSection(event.detail.section)}
-  ></nspanel-device-settings>`;
+  // Above the side stack, the settings layer follows the stored config, so a
+  // save in a sidebar opened from it (theme) reaches its form.
   const catalog = () => panelCatalog({
     panelTypes: host._panelTypes,
     query: host._panelCatalogSearch,
@@ -256,7 +240,7 @@ export function renderDeviceScreen(host) {
     ? html`<div class="haui-sidebar-layer" ?hidden=${kind !== sidebarKind}>${content()}</div>`
     : nothing);
   // The modal sidebar opens over the page; the side stack below it stays as it is.
-  const sidebarContent = sidebarKind ? html`${layer('device-settings', () => deviceSettings)}${
+  const sidebarContent = sidebarKind ? html`${layer('device-settings', () => host._renderDeviceSettings(name))}${
     layer('panel-catalog', catalog)}${layer('panel-editor', () => panelEditor)}${
     layer('backups', () => host._renderBackups(name))}${layer('updates', () => host._renderUpdates(name))}${
     layer('theme', theme)}${layer('logs', () => host._renderLogs())}` : null;

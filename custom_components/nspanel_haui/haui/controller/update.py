@@ -81,22 +81,34 @@ FIRMWARE_INSTALL_TIMEOUT_SECONDS = 10 * 60
 FIRMWARE_UPDATE_EVENT = "nspanel_haui.firmware_update_changed"
 # How far the editor may put off a scheduled automatic firmware install.
 DEFER_SECONDS = (3600, 86400)
-# Typical install time, for the editor's estimate (no byte progress).
+# Typical install time: the install timeout and the editor's bar gain from it,
+# and it is the only estimate a firmware install has (a display install reports
+# its own byte position instead).
 FIRMWARE_EXPECTED_SECONDS = 3 * 60
 TFT_EXPECTED_SECONDS = 15 * 60
 # The TFT yardstick is the shipped display file at the rate the shipped TFT
-# boots the display link at, and only its wire time follows the file and the
-# link (8N1, ten bits per byte); the rest is the display writing each 4 KB
-# chunk plus the HTTP download, which neither a faster link nor a smaller file
-# shortens. So a panel whose boot scan fell back to an older TFT's rate, and a
-# repair or custom file, each move only their own share of the estimate.
-TFT_REFERENCE_BAUD = 921600
-# That file's wire share: 135 s of 8N1 at the reference rate.
+# boots the display link at. Its wire time follows the file and the link (8N1,
+# ten bits per byte), and the rest of the fifteen minutes -- the display writing
+# each 4 KB chunk and acknowledging it, plus the HTTP download -- follows the
+# file alone, so a repair or custom TFT shortens that share in proportion too:
+# seconds or a few minutes, not a quarter of an hour.
 TFT_REFERENCE_BYTES = 12_441_600
+TFT_REFERENCE_BAUD = 921600
 TFT_BITS_PER_BYTE = 10
-TFT_OVERHEAD_SECONDS = TFT_EXPECTED_SECONDS - round(
-    TFT_REFERENCE_BYTES * TFT_BITS_PER_BYTE / TFT_REFERENCE_BAUD
-)
+# That chunk share as a rate: the yardstick's wire time (135 s of 8N1 at the
+# reference rate) taken off, the remaining 765 s spread over 12.4 MB.
+TFT_CHUNK_SECONDS_PER_BYTE = (
+    TFT_EXPECTED_SECONDS - round(TFT_REFERENCE_BYTES * TFT_BITS_PER_BYTE / TFT_REFERENCE_BAUD)
+) / TFT_REFERENCE_BYTES
+# A transfer reports the position the display acknowledged
+# (``esphome.tft_upload_progress``), and what is left follows the rate those
+# reports show over the last window -- on a current panel a full file takes a
+# minute, not the yardstick's quarter of an hour. Two reports must span at
+# least ``UPLOAD_RATE_MIN_SPAN_SECONDS`` before that rate means anything, and a
+# transfer that stopped reporting loses it instead of keeping a stale figure.
+UPLOAD_RATE_WINDOW_SECONDS = 20.0
+UPLOAD_RATE_MIN_SPAN_SECONDS = 3.0
+UPLOAD_REPORTS_KEPT = 24
 
 
 class _AutoAttempt(TypedDict):
@@ -116,6 +128,18 @@ class _Progress(TypedDict):
     phase_started_at: str
     started_at: str | None
     expected_seconds: int
+    # Whether the panel reports the transfer's own position. A display install
+    # does, so its remaining time is measured; a firmware install never does,
+    # and ``expected_seconds`` is the only estimate there is.
+    byte_progress: bool
+    # The position the display acknowledged, the file's size, and what is left
+    # at the measured rate -- None until the panel reported, and None while the
+    # reports are too few or too stale to give a rate. ``measured_at`` is when
+    # the last report arrived, so the editor can count down between polls.
+    transferred_bytes: int | None
+    total_bytes: int | None
+    remaining_seconds: int | None
+    measured_at: str | None
 
 
 class _AutoSnapshot(TypedDict):
@@ -219,6 +243,10 @@ class HAUIUpdateController(HAUIBase):
         # both frozen when the upload starts.
         self._install_baud: int | None = None
         self._install_bytes: int | None = None
+        # The acknowledged byte positions the panel reported while installing,
+        # newest last, and the size it reported (``_upload_measurement``).
+        self._upload_samples: list[tuple[datetime.datetime, int]] = []
+        self._upload_total: int | None = None
         # The boot handshake reads tft_version before the display reports it; an
         # empty snapshot is "unknown", never outdated.
         self._pending_state_check = False
@@ -917,12 +945,15 @@ class HAUIUpdateController(HAUIBase):
         self.log(f"Installing TFT {version} from {tft_url}")
         return self._start_tft_upload(tft_url, version)
 
-    def _start_tft_upload(self, url: str, version: str | None) -> dict[str, Any]:
+    def _start_tft_upload(
+        self, url: str, version: str | None, size: int | None = None
+    ) -> dict[str, Any]:
         """Send the TFT at ``url`` to the device and track the install.
 
         Args:
             url (str): TFT file the device downloads and flashes
             version (str | None): Expected TFT version; None for a URL install
+            size (int | None): The file's length, when the caller already has it
 
         Returns:
             dict: The update state after the attempt (``get_update_state()``)
@@ -955,9 +986,11 @@ class HAUIUpdateController(HAUIBase):
         self._last_install_at = datetime.datetime.now(tz=datetime.UTC)
         self._last_install_confirmed = False
         self._last_install_url = url
-        # The size the estimate's wire time follows, read before the panel is
-        # told to start: the file cannot report it mid-transfer.
-        self._install_bytes = self._tft_file_bytes(url)
+        # The size the estimate follows, known before the panel is told to
+        # start: the file cannot report it mid-transfer. A local upload hands
+        # its own length down, so the estimate can never fall back to the
+        # shipped file for a custom one.
+        self._install_bytes = size if size is not None else self._tft_file_bytes(url)
         self._set_update_state(UPDATE_STATE_INSTALLING, version=version)
         self._start_install_timeout_timer()
         self.log(f"The panel was sent the TFT upload command for {url}")
@@ -1022,6 +1055,8 @@ class HAUIUpdateController(HAUIBase):
         version: str | None,
         url: str | None,
         on_complete: Callable[[dict[str, Any]], None],
+        *,
+        size: int | None = None,
     ) -> None:
         """Resolve the TFT manifest off-worker before starting the display upload."""
         if not self._updates_enabled():
@@ -1038,7 +1073,7 @@ class HAUIUpdateController(HAUIBase):
         if url is not None:
             # A URL request is an answer of its own: deriving a manifest
             # install instead installs a different TFT than the one asked for.
-            on_complete(self.install_tft_url(url))
+            on_complete(self.install_tft_url(url, size))
             return
         if not self.app.device.connected:
             on_complete(self.install_tft(version))
@@ -1148,13 +1183,18 @@ class HAUIUpdateController(HAUIBase):
         )
         return {"releases": releases, "required": required, "error": error}
 
-    def install_tft_url(self, url: str) -> dict[str, Any]:
+    def install_tft_url(self, url: str, size: int | None = None) -> dict[str, Any]:
         """Install the TFT file at ``url`` for custom or development builds.
 
         The upload needs the panel's ESPHome API, not the display handshake:
         refusing on ``connected`` (the HAUI handshake state) turned a URL
         request into a manifest install or a silent failure on a panel that was
         merely still handshaking.
+
+        Args:
+            url (str): TFT file the panel downloads and flashes
+            size (int | None): Its length, when the caller uploaded the bytes
+                itself and so knows it; otherwise it is read off-worker.
         """
         if not self.app.device.connected:
             self.log(
@@ -1170,7 +1210,7 @@ class HAUIUpdateController(HAUIBase):
         self._last_install_at = None
         self._update_version = None
         self._auto_attempts.pop("tft", None)
-        result = self._start_tft_upload(url, None)
+        result = self._start_tft_upload(url, None, size)
         if result["state"] == UPDATE_STATE_INSTALLING:
             self._manual_tft_firmware = (self.app.device.device_info or {}).get("yaml_version")
         return result
@@ -1329,10 +1369,12 @@ class HAUIUpdateController(HAUIBase):
     ) -> None:
         """Record a transition of the TFT update state.
 
-        The display gives no byte-level progress, so only coarse transitions
-        are tracked.  Every state but ``error`` clears the recorded error (the
-        update entity shows it first); ``installing`` stamps the start time;
-        other transitions keep the previous timestamp.
+        The panel reports the transfer's acknowledged position while it
+        installs (``_on_tft_upload_progress``), so a transfer's remaining time
+        is measured; every other transition just closes that measurement.  Every
+        state but ``error`` clears the recorded error (the update entity shows
+        it first); ``installing`` stamps the start time; other transitions keep
+        the previous timestamp.
 
         Args:
             state (str): New update state
@@ -1348,11 +1390,17 @@ class HAUIUpdateController(HAUIBase):
             # of an upload that already started. ``_install_bytes`` is set by the
             # install that starts here (``_start_tft_upload``).
             self._install_baud = self._display_link_baud()
+            # A new upload reports from byte 0: the last install's positions
+            # would read as a rate this one never ran at.
+            self._upload_samples.clear()
+            self._upload_total = None
         else:
             # Only an upload has a transfer rate and a file; a later check reads
             # the link again.
             self._install_baud = None
             self._install_bytes = None
+            self._upload_samples.clear()
+            self._upload_total = None
         self._update_last_error = error if state == UPDATE_STATE_ERROR else None
         self._update_state = state
         self.log(f"TFT update state: {state}")
@@ -1704,33 +1752,51 @@ class HAUIUpdateController(HAUIBase):
         return size
 
     def _tft_expected_seconds(self) -> int:
-        """How long a TFT upload takes: its wire time plus the fixed overhead.
+        """How long a TFT upload takes: its chunk writes plus its wire time.
 
-        Only the wire time follows the file and the link.  At 115200 bps, the
-        rate every TFT before 0.4.6 and the stock one use, the same file is
-        eight times as long on the wire, so a fixed fifteen minutes would
-        report that install as overdue while it is still transferring.  A
-        small repair or custom file is correspondingly shorter; the chunk
-        writes that dominate a full one dominate it as well.
+        This is the yardstick the install timeout and the bar before the panel's
+        first byte report use, not the remaining time the editor shows: a
+        current panel reports its acknowledged position, and what is left
+        follows those reports (``_upload_measurement``).
+
+        Both halves follow the file, so a small repair or custom TFT is
+        estimated in seconds: the display writes and acknowledges it in 4 KB
+        chunks, so a shorter file needs fewer of them. Only the wire time
+        follows the link as well.  At 115200 bps, the rate every TFT before
+        0.4.6 and the stock one use, the same file is eight times as long on the
+        wire, so a fixed fifteen minutes would report that install as overdue
+        while it is still transferring.
         """
         baud = self._install_baud or self._display_link_baud() or TFT_REFERENCE_BAUD
         size = self._install_bytes or TFT_REFERENCE_BYTES
-        return round(TFT_OVERHEAD_SECONDS + size * TFT_BITS_PER_BYTE / baud)
+        return round(size * (TFT_CHUNK_SECONDS_PER_BYTE + TFT_BITS_PER_BYTE / baud))
 
     def _progress(self, kind: str) -> _Progress | None:
         """The step the ``firmware`` or ``tft`` install is at, for the editor.
 
         Each change of step stamps when it began, so the editor can show how
-        long the current step has run.
+        long the current step has run.  A display install also carries the
+        panel's acknowledged byte position and what is left at the rate it
+        shows; a firmware install has no byte reports, so its only estimate
+        is the model figure.
         """
         if kind == "firmware":
             phase = self._firmware_phase()
             started = self._firmware_install_at if phase != "scheduled" else None
             expected = FIRMWARE_EXPECTED_SECONDS
+            byte_progress = False
+            sent = total = remaining = None
+            measured_at = None
         else:
             phase = self._display_phase()
             started = self._update_started_at
             expected = self._tft_expected_seconds()
+            # The panel reports its own position for every TFT transfer, so the
+            # model figure is not an estimate for this install even before the
+            # first report arrives: showing it would be the quarter of an hour
+            # a current panel beats several times over.
+            byte_progress = True
+            sent, total, remaining, measured_at = self._upload_measurement()
         if phase is None:
             self._phase_since.pop(kind, None)
             return None
@@ -1743,7 +1809,62 @@ class HAUIUpdateController(HAUIBase):
             "phase_started_at": known[1].isoformat(),
             "started_at": started.isoformat() if started else None,
             "expected_seconds": expected,
+            "byte_progress": byte_progress,
+            "transferred_bytes": sent,
+            "total_bytes": total,
+            "remaining_seconds": remaining,
+            "measured_at": measured_at.isoformat() if measured_at else None,
         }
+
+    def _upload_measurement(
+        self,
+    ) -> tuple[int | None, int | None, int | None, datetime.datetime | None]:
+        """What the running transfer's reports say, and what is left at their rate.
+
+        Both ends of the rate come from the reports themselves: the newest
+        acknowledged position and the oldest one still inside the window, so a
+        slow start is not averaged over the whole transfer. The total prefers
+        the size the panel reports (it read it off the file it downloads) and
+        falls back to the size the hub knows.
+
+        Returns:
+            tuple: ``(sent, total, remaining_seconds, measured_at)``; every
+            measure is None until the panel reported one, and the remaining
+            time stays None while the reports are too few to give a rate.
+        """
+        if not self._upload_samples:
+            return None, self._install_bytes, None, None
+        measured_at, sent = self._upload_samples[-1]
+        total = self._upload_total or self._install_bytes
+        if not total:
+            return sent, None, None, measured_at
+        if sent >= total:
+            return sent, total, 0, measured_at
+        base_at, base_sent = self._rate_base(measured_at)
+        span = (measured_at - base_at).total_seconds()
+        moved = sent - base_sent
+        if span < UPLOAD_RATE_MIN_SPAN_SECONDS or moved <= 0:
+            return sent, total, None, measured_at
+        return sent, total, round((total - sent) / (moved / span)), measured_at
+
+    def _rate_base(self, now: datetime.datetime) -> tuple[datetime.datetime, int]:
+        """The report the rate is measured from, and its position.
+
+        The oldest one inside the window, so a slow start is not averaged over
+        the whole transfer -- but never one so close to the newest that the two
+        cannot give a rate, and never the newest itself (a single report says
+        nothing about speed). A link that reports less often than the window is
+        long measures over the reports it does send.
+        """
+        base = self._upload_samples[-1]
+        for sample in reversed(self._upload_samples[:-1]):
+            age = (now - sample[0]).total_seconds()
+            if age < UPLOAD_RATE_MIN_SPAN_SECONDS:
+                continue
+            base = sample
+            if age > UPLOAD_RATE_WINDOW_SECONDS:
+                break
+        return base
 
     def _recent_unconfirmed_install(self, version: str | None) -> bool:
         """True when ``version`` was installed and the display never confirmed it.
@@ -2609,6 +2730,58 @@ class HAUIUpdateController(HAUIBase):
             msg += f": {reason}"
         self._set_install_failed(msg)
 
+    def _on_tft_upload_progress(self, event: HAUIEvent) -> None:
+        """The panel acknowledged more of the file it is receiving.
+
+        The reports are what the editor's remaining time is measured from, so
+        they are kept as they arrive and dropped when the install ends.  Only an
+        in-flight install is measured: a report from a transfer the hub no
+        longer tracks (a direct ``upload_tft_url`` call, or one that outlived
+        its install) belongs to no install the editor shows.
+        """
+        if self._update_state != UPDATE_STATE_INSTALLING:
+            return
+        sample = self._parse_upload_progress(event.value)
+        if sample is None:
+            self.log(
+                f"Ignoring an unreadable TFT upload progress report: {event.value!r}",
+                level="WARNING",
+            )
+            return
+        sent, total = sample
+        now = datetime.datetime.now(tz=datetime.UTC)
+        if self._upload_samples and sent < self._upload_samples[-1][1]:
+            # The panel went back: a retry starts the file again, and a display
+            # that rewound discarded the bytes after the position it names. The
+            # samples before it would read as a rate this transfer never ran at.
+            self.log(f"The panel restarted its TFT transfer at byte {sent}", level="DEBUG")
+            self._upload_samples.clear()
+        # The panel read the size off the file it downloads, so it wins over the
+        # size the hub read (or was handed) before the transfer started.
+        self._upload_total = total
+        self._upload_samples.append((now, sent))
+        del self._upload_samples[:-UPLOAD_REPORTS_KEPT]
+        self.log(f"The panel acknowledged {sent} of {total} TFT bytes", level="DEBUG")
+
+    @staticmethod
+    def _parse_upload_progress(value: Any) -> tuple[int, int] | None:
+        """The position and size in a ``{sent},{total}`` report, None when invalid.
+
+        A firmware that reports something else (or a truncated report) is not
+        measured at all: a remaining time from a misread position is worse than
+        none.
+        """
+        parts = str(value or "").split(",")
+        if len(parts) != 2:
+            return None
+        try:
+            sent, total = int(parts[0]), int(parts[1])
+        except ValueError:
+            return None
+        if total <= 0 or sent < 0 or sent > total:
+            return None
+        return sent, total
+
     def process_event(self, event: HAUIEvent) -> None:
         """Process events.
 
@@ -2622,6 +2795,9 @@ class HAUIUpdateController(HAUIBase):
             return
         if event.name == ESPEvent.TFT_UPLOAD_FAILED:
             self._on_tft_upload_failed(event)
+            return
+        if event.name == ESPEvent.TFT_UPLOAD_PROGRESS:
+            self._on_tft_upload_progress(event)
             return
 
         # device state received (includes yaml_version, tft_required_version and tft_version)

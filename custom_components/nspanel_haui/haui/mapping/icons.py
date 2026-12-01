@@ -30,6 +30,9 @@ ICO_PRESET: Final[str] = get_icon("mdi:view-list")
 ICO_SWING: Final[str] = get_icon("mdi:arrow-all")
 ICO_POWER: Final[str] = get_icon("mdi:power")
 
+# CoverPage icons
+ICO_TILT: Final[str] = get_icon("mdi:angle-acute")
+
 # LightPage icons
 ICO_BRIGHTNESS: Final[str] = get_icon("mdi:brightness-6")
 ICO_COLOR: Final[str] = get_icon("mdi:palette")

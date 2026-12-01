@@ -321,6 +321,39 @@ def test_the_panel_reports_a_tft_upload_it_could_not_start():
     assert "tft_upload_error()" in upload
 
 
+def test_the_panel_reports_the_bytes_it_acknowledged_during_a_transfer():
+    """The upload blocks the main loop, so its position comes from inside it.
+
+    Without the reports the hub could only estimate a transfer from the shipped
+    file's duration (a quarter of an hour), which a current panel beats several
+    times over.
+    """
+    upload = _read("scripts_common.yaml").split("- id: prepare_tft_upload")[1]
+    # Registered before the blocking call, or the first report has nowhere to go.
+    assert upload.index("add_upload_progress_callback") < upload.index("upload_tft()")
+    assert '"esphome.tft_upload_progress"' in upload
+    # `homeassistant.event` writes to the API socket directly, which reaches the
+    # hub while the panel's own loop is blocked; the payload is `{sent},{total}`.
+    assert 'snprintf(payload, sizeof(payload), "%" PRIu32 ",%" PRIu32, sent, total)' in upload
+
+    patch = ROOT.parent / "nextion_patch" / "nextion"
+    # The component coalesces the reports and sends them per acknowledged chunk.
+    assert (
+        "upload_progress_callback_.call(sent, total)" in (patch / "nextion_upload.cpp").read_text()
+    )
+    esp32 = (patch / "nextion_upload_esp32.cpp").read_text()
+    # A report follows each acknowledged chunk, and one follows the position the
+    # display asked to resume from, so bytes it discarded are never a rate.
+    chunk_report = (
+        "this->report_upload_progress_("
+        "static_cast<uint32_t>(this->tft_size_) - this->content_length_);"
+    )
+    assert esp32.count(chunk_report) == 2
+    assert f"{chunk_report}{chr(10)}      recv_string.clear();" in esp32
+    # One report per 5 % of the file, not one per 4 KB chunk.
+    assert "this->upload_progress_step_ = static_cast<uint32_t>(this->tft_size_) / 20;" in esp32
+
+
 def test_a_transfer_the_display_cannot_hold_falls_back_to_the_safe_baud():
     """The 921600 link is fast; a display that cannot transfer at it is not lost.
 
@@ -791,14 +824,14 @@ def test_the_hub_and_firmware_agree_on_the_command_spacing():
     ``base.yaml``'s ``command_spacing_ms`` is what the panel actually paces at.
     A drift between them makes every ``quality`` time estimate wrong.
     """
-    from custom_components.nspanel_haui.haui.utils.draw_wire import COMMAND_SPACING_MS
+    from custom_components.nspanel_haui.haui.picture.draw_wire import COMMAND_SPACING_MS
 
     assert COMMAND_SPACING_MS == _pace_ms()
 
 
 def test_a_draw_slice_the_hub_builds_is_never_over_the_firmware_limit():
     """The hub slices a pass; the device's own backstop must be above one slice."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import DRAW_SLICE_CHARS
+    from custom_components.nspanel_haui.haui.picture.draw_wire import DRAW_SLICE_CHARS
 
     firmware_max = int(_substitution(_read("image.yaml"), "draw_program_max"))
     assert firmware_max >= DRAW_SLICE_CHARS
@@ -810,7 +843,7 @@ def test_the_firmware_decodes_a_packed_run_back_into_a_fill():
 
     # The enqueue lambda rebuilds "fill x,y,w,h,colour" from five numbers, and a
     # run it cannot decode is counted instead of sent. Verified against the hub's
-    # packer by compiling the lambda on the host (haui/utils/draw_wire.pack_run).
+    # packer by compiling the lambda on the host (haui/picture/draw_wire.pack_run).
     assert '"fill %ld,%ld,%ld,%ld,%ld"' in image
     assert "base 36" in image
     assert "id(haui_draw_rejected)++" in image
@@ -823,7 +856,7 @@ def test_the_firmware_reports_the_draw_format_it_decodes():
     an older firmware streams as they are - the alternative, packing for a
     firmware without the decoder, painted nothing at all.
     """
-    from custom_components.nspanel_haui.haui.utils.draw_wire import DRAW_FORMAT_PACKED
+    from custom_components.nspanel_haui.haui.picture.draw_wire import DRAW_FORMAT_PACKED
 
     version = _read("version.yaml")
     assert int(_substitution(version, "draw_format")) == DRAW_FORMAT_PACKED
@@ -1007,7 +1040,7 @@ def test_a_draw_retry_stays_one_shot():
 
 def test_the_hub_packs_only_numbers_the_firmware_decoder_accepts():
     """The base-36 decoder is bounded at 65535 per field; the packer must agree."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_run, unpack_run
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_run, unpack_run
 
     for run in (
         "fill 0,0,1,1,0",
@@ -1072,9 +1105,9 @@ def test_the_firmware_reports_the_program_queue_it_keeps():
 
     Both handshakes carry the capability - an older hub ignores the field, and a
     hub that hears nothing keeps the one-program-at-a-time path
-    (``haui/utils/draw_wire.draw_pipeline``).
+    (``haui/picture/draw_wire.draw_pipeline``).
     """
-    from custom_components.nspanel_haui.haui.utils.draw_wire import DRAW_PIPELINE
+    from custom_components.nspanel_haui.haui.picture.draw_wire import DRAW_PIPELINE
 
     version = _read("version.yaml")
     assert int(_substitution(version, "draw_pipeline")) == DRAW_PIPELINE

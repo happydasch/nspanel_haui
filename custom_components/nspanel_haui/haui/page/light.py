@@ -7,6 +7,11 @@ from ..abstract.haui_event import HAUIEvent
 from ..abstract.haui_item import HAUIItem
 from ..abstract.haui_page import HAUIPage
 from ..abstract.haui_panel import HAUIPanel
+from ..abstract.mixins.preset_buttons_mixin import (
+    PresetButtonsMixin,
+    preset_count_option,
+    preset_option,
+)
 from ..mapping.const import ESPEvent, PopupPanelKey
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_BRIGHTNESS, ICO_COLOR, ICO_COLOR_TEMP, ICO_EFFECT, ICO_POWER
@@ -14,7 +19,7 @@ from ..utils.color import color_to_rect_pos, rect_pos_to_color
 from ..utils.value import scale
 
 
-class LightPage(HAUIPage):
+class LightPage(PresetButtonsMixin, HAUIPage):
     DESCRIPTOR = PageDescriptor(
         type_key="light",
         page_name="light",
@@ -39,6 +44,38 @@ class LightPage(HAUIPage):
                 description=_("Show Kelvin instead of mireds. Home Assistant uses Kelvin."),
                 section=_("Light"),
             ),
+            preset_count_option(),
+            preset_option(
+                "brightness_presets",
+                _("Brightness presets"),
+                _(
+                    "Brightness the value buttons apply while the slider sets it, in "
+                    "percent, top to bottom: full at the top, as the slider runs. A slot "
+                    "left empty spreads over 25-100 %."
+                ),
+                unit="%",
+                # The row stands beside a vertical slider whose 100 % is at the top, so
+                # the top button is full brightness and the spread comes down from it.
+                spread_range=(100, 25),
+                minimum=1,
+                maximum=100,
+            ),
+            preset_option(
+                "color_temp_presets",
+                _("Color temperature presets"),
+                _(
+                    "Colour temperatures the value buttons apply while the slider sets "
+                    "them, top to bottom: the warmest at the top, as the slider runs. A "
+                    "slot left empty spreads over the light's own range."
+                ),
+                unit="K",
+                # The slider's 100 % is the light's warmest end, which is the low kelvin,
+                # so the row already runs with it and the entity's range is used as is.
+                spread_range=None,
+                kelvin_key="show_kelvin",
+                minimum=1500,
+                maximum=9000,
+            ),
         ],
         can_show_popup=True,
         icon="mdi:lightbulb-outline",
@@ -60,13 +97,22 @@ class LightPage(HAUIPage):
         h_color_temp=Component(14, "hColorTemp"),
         btn_power=Component(15, "bPower"),
         t_info=Component(16, "tInfo"),
+        btn_add_1=Component(17, "bAdd1"),
+        btn_add_2=Component(18, "bAdd2"),
+        btn_add_3=Component(19, "bAdd3"),
+        btn_add_4=Component(20, "bAdd4"),
+        btn_add_5=Component(21, "bAdd5"),
     )
+
+    #: the five values beside the slider, top to bottom: brightness or kelvin,
+    #: whichever function the light is showing
+    PRESET_BUTTONS = ("btn_add_1", "btn_add_2", "btn_add_3", "btn_add_4", "btn_add_5")
 
     # pColorWheel size, fixed to avoid repeated display reads
     PIC_COLOR_RECT_W = 200
     PIC_COLOR_RECT_H = 200
     # pColorWheel origin per orientation; tests/test_page_light.py checks it
-    PIC_COLOR_RECT_POS = {"landscape": (125, 75), "portrait": (60, 124)}
+    PIC_COLOR_RECT_POS = {"landscape": (125, 70), "portrait": (60, 124)}
 
     DEFAULT_FUNCTION = "brightness"
 
@@ -82,6 +128,9 @@ class LightPage(HAUIPage):
         self._displayed_light_function: str | None = None
         self._touch_track = False
         self._touch_color: tuple[int, int, int] | None = None
+        self._init_presets()
+        self._brightness_presets: list[int | None] = []
+        self._color_temp_presets: list[int | None] = []
 
     def start_panel(self, panel: HAUIPanel) -> None:
         # set component callbacks
@@ -118,6 +167,10 @@ class LightPage(HAUIPage):
         self._show_kelvin = self.option(panel, "show_kelvin")
         item = self._resolve_panel_item(panel)
         self.set_light_item(item)
+        self.setup_preset_buttons()
+        self._preset_count = self.read_preset_count(panel, "brightness_presets")
+        self._brightness_presets = self.read_presets(panel, "brightness_presets")
+        self._color_temp_presets = self.read_presets(panel, "color_temp_presets")
         # set title
         title = panel.get_title(self.translate("Light"))
         if item is not None:
@@ -421,6 +474,7 @@ class LightPage(HAUIPage):
             if fnc["show_info"]:
                 self.show_component(self.COMPONENTS.t_info)
             self.update_light_function_info(fnc)
+        self.update_presets(self.preset_values())
 
     def update_light_function_info(self, fnc: dict) -> None:
         name = fnc["name"]
@@ -432,6 +486,51 @@ class LightPage(HAUIPage):
             self.set_color_info(val)
         elif name == "color_temp":
             self.set_color_temp_info(val)
+
+    # presets
+
+    def preset_values(self) -> list[tuple[int, str]] | None:
+        """The values on the buttons, for the function the page is showing.
+
+        A light shows one control at a time, so the row follows it: percentages
+        while the slider sets the brightness, kelvin while it sets the colour
+        temperature — and nothing for the colour wheel or an effect list, which
+        take no single value.
+
+        Both rows run the way their slider runs, top to bottom: full brightness
+        down to a quarter, and the warmest colour temperature (the slider's 100 %)
+        down to the coolest.
+        """
+        if not self.item_is_available(self._light_item):
+            return None
+        if self._current_light_function == "brightness":
+            slots = self.preset_slots(self._brightness_presets, "brightness_presets")
+            return [(value, f"{value}%") for value in slots]
+        if self._current_light_function == "color_temp":
+            slots = self.preset_slots(
+                self._color_temp_presets,
+                "color_temp_presets",
+                entity_range=self.get_color_temp_range(),
+            )
+            return [(value, self.kelvin_label(value)) for value in slots]
+        return None
+
+    def kelvin_label(self, kelvin: int) -> str:
+        """A colour temperature as the panel shows it: kelvin, or mireds."""
+        if self._show_kelvin:
+            return f"{kelvin}K"
+        return f"{round(1_000_000 / kelvin)}Mired"
+
+    def apply_preset(self, value: int) -> None:
+        """Apply one button's value to the function the page is showing."""
+        if self._light_item is None or not self.item_is_available(self._light_item):
+            return
+        if self._current_light_function == "brightness":
+            self.process_brightness(value)
+        elif self._current_light_function == "color_temp":
+            self.log(f"Preset color temperature value {value}")
+            if self._light_item.get_item_attr("color_temp_kelvin") != value:
+                self._light_item.call_item_service("turn_on", color_temp_kelvin=value)
 
     def color_rect_origin(self) -> tuple[int, int]:
         """Top-left corner of ``pColorWheel`` in the TFT layout this device runs."""

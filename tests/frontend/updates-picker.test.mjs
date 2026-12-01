@@ -83,14 +83,14 @@ function releasesHass(urls, releases) {
   };
 }
 
-test('the TFT picker offers the required version, the releases and a URL', () => {
+test('the TFT picker offers the required version, the releases and a local file, but no URL', () => {
   const { dlg } = picker('tft');
   const labels = collectTemplateStrings(dlg._renderPicker('haui', '0.4.2', {})).join(' ');
   assert.match(labels, /Version the firmware needs \(0\.4\.2\)/);
   assert.match(labels, /v0\.4\.1/);
-  assert.match(labels, /From URL/);
   assert.match(labels, /From local file/);
-  assert.match(labels, /From local file/);
+  // A display file is installed from the release or from a file the user holds.
+  assert.doesNotMatch(labels, /From URL/);
 });
 
 test('the TFT picker loads the releases of the device', async () => {
@@ -104,6 +104,37 @@ test('the TFT picker loads the releases of the device', async () => {
   assert.deepEqual(urls, ['/api/nspanel_haui/tft_releases/entry1?device=haui']);
   assert.deepEqual(dlg._picker.releases, ['v0.4.2', 'v0.4.1']);
   assert.equal(dlg._picker.choice, '');
+});
+
+test('opening the local update picker starts with fresh selection and error state', async () => {
+  const { dlg } = picker('tft', {
+    choice: 'file',
+    url: 'http://ha.local/previous.tft',
+    file: { name: 'previous.tft' },
+    error: 'previous upload failed',
+    uploading: true,
+  });
+  dlg.api = {
+    updates: {
+      async tftReleases() {
+        return { releases: ['v0.4.3'], required: '0.4.2', error: null };
+      },
+    },
+  };
+  dlg.entryId = 'entry1';
+
+  await dlg._openPicker('tft', 'haui');
+
+  assert.deepEqual(
+    {
+      choice: dlg._picker.choice,
+      url: dlg._picker.url,
+      file: dlg._picker.file,
+      error: dlg._picker.error,
+      uploading: dlg._picker.uploading,
+    },
+    { choice: '', url: '', file: null, error: '', uploading: false },
+  );
 });
 
 test('the TFT picker selects the available TFT when firmware has no required version', async () => {
@@ -132,7 +163,7 @@ test('the TFT picker selects the available TFT when firmware has no required ver
   ]);
 });
 
-test('the TFT picker falls back to a URL when firmware has no requirement or manifest TFT', async () => {
+test('the TFT picker falls back to a local file when firmware has no requirement or manifest TFT', async () => {
   const { dlg } = picker('tft');
   Object.assign(dlg, {
     api: createApiClient(() => dlg.hass),
@@ -151,10 +182,10 @@ test('the TFT picker falls back to a URL when firmware has no requirement or man
 
   await dlg._openPicker('tft', 'haui');
 
-  assert.equal(dlg._picker.choice, 'url');
+  assert.equal(dlg._picker.choice, 'file');
 });
 
-test('the TFT picker offers URL installation when the required TFT is not in the manifest', async () => {
+test('the TFT picker offers a local file when the required TFT is not in the manifest', async () => {
   const { dlg } = picker('tft');
   Object.assign(dlg, {
     api: createApiClient(() => dlg.hass),
@@ -173,7 +204,7 @@ test('the TFT picker offers URL installation when the required TFT is not in the
 
   await dlg._openPicker('tft', 'haui');
 
-  assert.equal(dlg._picker.choice, 'url');
+  assert.equal(dlg._picker.choice, 'file');
 });
 
 test('the TFT picker installs the required version by default', () => {
@@ -189,27 +220,59 @@ test('the TFT picker installs an older release', () => {
   assert.deepEqual(events[0].detail, { name: 'haui', version: 'v0.4.1' });
 });
 
-test('the TFT picker installs from a URL', () => {
-  const { dlg, events } = picker('tft', { choice: 'url', url: ' http://ha.local/nspanel_haui.tft ' });
-  dlg._installFromPicker();
-  assert.deepEqual(events[0].detail, { name: 'haui', url: 'http://ha.local/nspanel_haui.tft' });
-});
-
 test('the TFT picker uploads a selected local .tft file', () => {
-  const file = { name: 'custom.tft' };
+  const file = { name: 'custom.tft', size: 12_348_880 };
   const { dlg, events } = picker('tft', { choice: 'file', file });
 
   const labels = collectTemplateStrings(dlg._renderPicker('haui', '0.4.2', {})).join(' ');
   dlg._installFromPicker();
 
   assert.match(labels, /Local TFT file/);
-  assert.match(labels, /Chosen file: custom\.tft/);
+  // The chosen file stays visible with its length, and with a control to drop it.
+  assert.match(labels, /custom\.tft/);
+  assert.match(labels, /11\.8 MB/);
+  assert.match(labels, /Remove the chosen file/);
   assert.equal(dlg._picker.uploading, true);
-  dlg._finishLocalUpload();
+  // The upload answers the picker that started it.
+  const settled = events[0].detail.onSettled;
+  assert.equal(typeof settled, 'function');
+  settled('');
   assert.equal(dlg._picker, null);
-  assert.deepEqual(events.map((e) => [e.type, e.detail]), [
-    ['update-tft', { name: 'haui', file }],
+  assert.deepEqual(events.map((e) => [e.type, e.detail.name, e.detail.file]), [
+    ['update-tft', 'haui', file],
   ]);
+});
+
+test('a failed local TFT upload keeps the file chosen and the picker open', () => {
+  const file = { name: 'custom.tft', size: 1024 };
+  const { dlg, events } = picker('tft', { choice: 'file', file });
+
+  dlg._installFromPicker();
+  events[0].detail.onSettled('The upload exceeded the device limit');
+
+  assert.equal(dlg._picker.uploading, false);
+  assert.equal(dlg._picker.error, 'The upload exceeded the device limit');
+  assert.equal(dlg._picker.file, file);
+});
+
+test('the picker drops a chosen file again, and with it the install', () => {
+  const { dlg } = picker('tft', { choice: 'file', file: { name: 'custom.tft' } });
+
+  dlg._clearLocalFile();
+
+  assert.equal(dlg._picker.file, null);
+  const labels = collectTemplateStrings(dlg._renderPicker('haui', '0.4.2', {})).join(' ');
+  assert.match(labels, /downloaded by the panel from its internal address/);
+});
+
+test('a chosen file that is not the kind the picker installs is refused at once', () => {
+  const { dlg } = picker('tft', { choice: 'file', file: null });
+  dlg.deviceStatus.update.enabled = true;
+
+  dlg._chooseLocalFile({ files: [{ name: 'panel.bin' }], value: 'x' });
+
+  assert.equal(dlg._picker.file, null);
+  assert.equal(dlg._picker.error, 'Choose a Nextion TFT file (.tft)');
 });
 
 test('the TFT picker requires a .tft file before install', () => {
@@ -217,13 +280,6 @@ test('the TFT picker requires a .tft file before install', () => {
   dlg._installFromPicker();
   assert.equal(events.length, 0);
   assert.equal(dlg._picker.error, 'Choose a Nextion TFT file (.tft)');
-});
-
-test('the TFT picker rejects a URL that is not http(s)', () => {
-  const { dlg, events } = picker('tft', { choice: 'url', url: 'ftp://ha.local/x.tft' });
-  dlg._installFromPicker();
-  assert.equal(events.length, 0);
-  assert.equal(dlg._picker.error, 'Enter the http(s) URL of a .tft file');
 });
 
 test('the firmware picker offers the offered update, the releases and a URL', () => {
@@ -263,15 +319,16 @@ test('the firmware picker installs an older release or a URL', () => {
 });
 
 test('the firmware picker uploads a selected local OTA image', () => {
-  const file = { name: 'nspanel_haui_ota.bin' };
+  const file = { name: 'nspanel_haui_ota.bin', size: 1_572_864 };
   const { dlg, events } = picker('firmware', { choice: 'file', file });
 
   const labels = collectTemplateStrings(dlg._renderPicker('haui', '0.4.2', {})).join(' ');
   dlg._installFromPicker();
 
   assert.match(labels, /Local firmware OTA image/);
-  assert.deepEqual(events.map((e) => [e.type, e.detail]), [
-    ['update-firmware', { name: 'haui', file }],
+  assert.match(labels, /1\.5 MB/);
+  assert.deepEqual(events.map((e) => [e.type, e.detail.name, e.detail.file]), [
+    ['update-firmware', 'haui', file],
   ]);
 });
 

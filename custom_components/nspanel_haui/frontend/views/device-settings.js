@@ -439,7 +439,7 @@ class DeviceSettings extends HauiDialog {
       ${intField(this, "dc-timeout_display_off", "timeout_display_off", cfg, t("Display-off timeout (s)"), 120, 0, 3600,
         t("Seconds of inactivity before the display turns off (0 = disabled, max 3600)."))}
       ${checkbox(this, "dc-use_auto_dimming", "use_auto_dimming", cfg, t("Auto dimming"),
-        t("When enabled, the display dims automatically after the dimming timeout. Disable to keep full brightness. Automations may control this switch; HAUI does not reapply it on reconnects or page changes."))}
+        t("When enabled, the display dims automatically after the dimming timeout. Disable to keep full brightness. Automations may control this switch; HAUI does not reapply it on reconnects or page changes. With a schedule, HAUI sets it from the active entry or from this setting."))}
       ${checkbox(this, "dc-use_auto_display_off", "use_auto_display_off", cfg, t("Auto display off"),
         t("When enabled, the display turns off (brightness to zero) after the display-off timeout. Disable to prevent automatic off. Automations may control this switch; HAUI does not reapply it on reconnects or page changes. With a schedule, HAUI sets it from the active entry or from this setting."))}
       <section class="haui-settings-schedule">${this._schedulePart(cfg)}</section>

@@ -16,9 +16,9 @@ from typing import Any
 from ...haui.page.camera import CameraPage, picture_rect, quality_profile
 from ...haui.page.notify import NotifyPage, body_widget
 from ...haui.page.notify import picture_rect as notify_picture_rect
+from ...haui.picture.image_program import Rect
+from ...haui.picture.image_stream import ImageStreamError, PictureQuality
 from ...haui.utils.icon import parse_icon
-from ...haui.utils.image_program import Rect
-from ...haui.utils.image_stream import ImageStreamError, PictureQuality
 from ...haui.utils.page import get_page_class_for_panel
 from ...hub.camera_stream import plan_still_frame, snapshot_size
 from .panel_render import _PanelRender

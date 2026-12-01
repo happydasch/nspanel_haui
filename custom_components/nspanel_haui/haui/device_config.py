@@ -94,10 +94,10 @@ DEVICE_CONFIG: dict[str, Any] = {
     "brightness_dim": None,
     # Schedule windows override sound, brightness, dimming and display-off; the
     # first entry containing now applies. Entry: {"start": "21:00", "end":
-    # "sunrise", "end_offset": -30, "sound": False, "brightness": 20,
-    # "brightness_dim": 5, "display_off": True, "timeout_dimming": 10,
-    # "timeout_display_off": 30}; a None value falls back to the device setting.
-    # Offsets are minutes, -720..720.
+    # "sunrise", "end_offset": -30, "sound": False, "auto_dimming": False,
+    # "brightness": 20, "brightness_dim": 5, "display_off": True,
+    # "timeout_dimming": 10, "timeout_display_off": 30}; a None value falls back
+    # to the device setting. Offsets are minutes, -720..720.
     "schedule": [],
     "sound_on_startup": False,
     # Active semantic colour definitions (built-ins or saved themes).

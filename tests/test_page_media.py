@@ -28,10 +28,11 @@ from custom_components.nspanel_haui.haui.mapping.icons import (
 from custom_components.nspanel_haui.haui.page.media import (
     _METADATA_BOXES,
     _METADATA_FONTS,
+    COVER_REPAINT_LIMIT,
     ICON_RECT,
     MediaPage,
 )
-from custom_components.nspanel_haui.haui.utils.image_program import Rect
+from custom_components.nspanel_haui.haui.picture.image_program import Rect
 from custom_components.nspanel_haui.haui.version import DRAW_RUNS_FIRMWARE_VERSION
 
 _COLORS = {"component_active": 1, "text_disabled": 2}
@@ -252,6 +253,52 @@ def _last_vis(cmds, name):
     return [cmd for cmd in cmds if cmd.startswith(f"vis {name},")][-1]
 
 
+def test_the_volume_pair_steps_by_the_panels_step(monkeypatch):
+    """A press moves the level by the percent the panel sets, not the player's own."""
+    item = _MediaItem("playing", {"supported_features": F.VOLUME_SET, "volume_level": 0.42})
+    page = _show(monkeypatch, item, volume_step=5)
+
+    page.callback_function_component("fnc", "volume_up")
+    page.callback_function_component("fnc", "volume_down")
+
+    assert item.calls == [
+        ("volume_set", {"volume_level": 0.47}),
+        ("volume_set", {"volume_level": 0.37}),
+    ]
+
+
+def test_the_volume_pair_steps_ten_percent_without_a_panel_step(monkeypatch):
+    item = _MediaItem("playing", {"supported_features": F.VOLUME_SET, "volume_level": 0.5})
+    page = _show(monkeypatch, item)
+
+    page.callback_function_component("fnc", "volume_up")
+
+    assert item.calls == [("volume_set", {"volume_level": 0.6})]
+
+
+def test_the_volume_pair_stops_at_the_ends(monkeypatch):
+    """A press where the step would leave the range sends nothing."""
+    item = _MediaItem("playing", {"supported_features": F.VOLUME_SET, "volume_level": 0.96})
+    page = _show(monkeypatch, item, volume_step=10)
+
+    page.callback_function_component("fnc", "volume_up")
+    assert item.calls == [("volume_set", {"volume_level": 1.0})]
+
+    item.attrs["volume_level"] = 1.0
+    page.callback_function_component("fnc", "volume_up")
+    assert len(item.calls) == 1
+
+
+def test_a_player_without_a_level_steps_itself(monkeypatch):
+    """There is no level to step from, so the player's own service moves it."""
+    item = _MediaItem("playing", {"supported_features": F.VOLUME_SET})
+    page = _show(monkeypatch, item, volume_step=5)
+
+    page.callback_function_component("fnc", "volume_down")
+
+    assert item.calls == [("volume_down", {})]
+
+
 def test_media_controls_come_back_when_the_player_is_available_again(monkeypatch):
     features = F.PLAY | F.PAUSE | F.PREVIOUS_TRACK | F.NEXT_TRACK | F.VOLUME_SET
     item = _MediaItem("playing", {"supported_features": features, "volume_level": 0.5})
@@ -289,7 +336,7 @@ def test_a_light_theme_repaints_the_white_body_text():
 # favorites
 
 
-def _favorites_app(**options):
+def _favorites_app(player_attrs=None, **options):
     """A player with sources and volume, plus whatever favorites the panel configures."""
     app = PageApp(
         {
@@ -298,6 +345,7 @@ def _favorites_app(**options):
                 {
                     "media_title": "Morning Coffee",
                     "supported_features": F.PLAY | F.PAUSE,
+                    **(player_attrs or {}),
                 },
             ),
             "sensor.sonos_favorites": Entity("0", {"items": {"a": "Jazz", "b": "Radio"}}),
@@ -385,6 +433,94 @@ def test_a_sonos_favorite_is_picked_as_a_source():
     app.navigation.opened[0][1]["selection_callback_fnc"]("sonos_favorites:Radio")
 
     assert app.entities[_ENTITY_ID].calls == [("select_source", {"source": "Radio"})]
+
+
+@pytest.mark.parametrize("marker", [{"app_id": "music_assistant"}, {"mass_player_type": "player"}])
+def test_a_music_assistant_favorite_is_played_from_its_library(marker):
+    """Music Assistant keeps its favorites in its library, not among its sources."""
+    app, page = _favorites_app(
+        player_attrs=marker,
+        sonos_favorites="sensor.sonos_favorites",
+    )
+    app.config_entries["music_assistant"] = ["entry"]
+    app.responses["music_assistant.search"] = {
+        "radio": [{"name": "Radio", "uri": "library://radio/1", "media_type": "radio"}]
+    }
+    page.callback_function_component(_HEADER, "favorites")
+
+    app.navigation.opened[0][1]["selection_callback_fnc"]("sonos_favorites:Radio")
+
+    # the name is searched in the library, and the item it names is what plays
+    ((service, kwargs),) = app.services
+    assert service == "music_assistant.search"
+    assert kwargs["service_data"]["name"] == "Radio"
+    assert kwargs["service_data"]["library_only"] is True
+    assert kwargs["service_data"]["config_entry_id"] == "entry"
+    assert app.entities[_ENTITY_ID].calls == [
+        ("play_media", {"media_content_type": "radio", "media_content_id": "library://radio/1"})
+    ]
+
+
+def test_a_music_assistant_favorite_the_library_lacks_starts_nothing():
+    """Handing the name over instead would let the player's own search pick a match."""
+    app, page = _favorites_app(
+        player_attrs={"app_id": "music_assistant"},
+        sonos_favorites="sensor.sonos_favorites",
+    )
+    app.config_entries["music_assistant"] = ["entry"]
+    app.responses["music_assistant.search"] = {"radio": [], "playlist": []}
+    page.callback_function_component(_HEADER, "favorites")
+
+    app.navigation.opened[0][1]["selection_callback_fnc"]("sonos_favorites:Radio")
+
+    assert app.entities[_ENTITY_ID].calls == []
+
+
+def test_a_music_assistant_favorite_is_looked_up_once():
+    """A second tap replays what the first one found instead of searching again."""
+    app, page = _favorites_app(
+        player_attrs={"app_id": "music_assistant"},
+        sonos_favorites="sensor.sonos_favorites",
+    )
+    app.config_entries["music_assistant"] = ["entry"]
+    app.responses["music_assistant.search"] = {
+        "playlist": [{"name": "Radio", "uri": "library://playlist/7", "media_type": "playlist"}]
+    }
+    page.callback_function_component(_HEADER, "favorites")
+    callback = app.navigation.opened[0][1]["selection_callback_fnc"]
+
+    callback("sonos_favorites:Radio")
+    callback("sonos_favorites:Radio")
+
+    assert len(app.services) == 1
+    assert len(app.entities[_ENTITY_ID].calls) == 2
+
+
+def test_a_source_of_a_music_assistant_player_is_still_selected():
+    """A source it offers is a source: only the favorites come from the library."""
+    app, page = _favorites_app(
+        player_attrs={
+            "app_id": "music_assistant",
+            "supported_features": F.PLAY | F.PAUSE | F.SELECT_SOURCE,
+            "source_list": ["Line-in"],
+        },
+        sonos_favorites="sensor.sonos_favorites",
+        sonos_favorites_in_source=True,
+    )
+    app.config_entries["music_assistant"] = ["entry"]
+    app.responses["music_assistant.search"] = {
+        "radio": [{"name": "Radio", "uri": "library://radio/1", "media_type": "radio"}]
+    }
+    page.callback_select_source(HAUIEvent(ESPEvent.COMPONENT, f"{_PAGE_ID},0,0"), None)
+    callback = app.navigation.opened[0][1]["selection_callback_fnc"]
+
+    callback("Line-in")
+    callback("Radio")
+
+    assert app.entities[_ENTITY_ID].calls == [
+        ("select_source", {"source": "Line-in"}),
+        ("play_media", {"media_content_type": "radio", "media_content_id": "library://radio/1"}),
+    ]
 
 
 def test_a_media_favorite_is_played_with_its_content_type_and_id():
@@ -545,6 +681,207 @@ def test_a_player_without_cover_art_keeps_the_icon():
     assert _icon_commands(app)
 
 
+def test_a_pause_keeps_the_cover_and_a_stop_gives_the_icon_back():
+    """The status says *when* the sleeve may change; the picture says *what* is in it.
+
+    A paused player still holds its song, so its cover stays there - a player that is
+    paused when the page opens gets the cover too. Only a player with nothing to show,
+    or with no picture at all, gets the icon, and that is the moment the sleeve is free
+    to take the next track's picture.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    app.cmds.clear()
+
+    player.state = "paused"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "paused", {})
+
+    # the song is still the one in the sleeve: neither the icon nor a second fetch
+    assert _icon_commands(app) == []
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+
+    del player.attributes["entity_picture"]
+    player.state = "idle"
+    page.callback_media_entity(_ENTITY_ID, "state", "paused", "idle", {})
+
+    assert _icon_commands(app)
+
+    app.cmds.clear()
+    player.attributes["entity_picture"] = _PICTURE
+    player.state = "playing"
+    page.callback_media_entity(_ENTITY_ID, "state", "idle", "playing", {})
+
+    assert _icon_commands(app) == []
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, _PICTURE]
+
+
+def test_a_pause_keeps_the_cover_when_the_player_drops_its_picture():
+    """A paused player publishes no `entity_picture` for a moment now and then.
+
+    The song is still the one the sleeve holds, so a picture that goes away and comes
+    back is that song's cover: nothing is written into the rectangle, and the URL that
+    returns is not fetched a second time.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    app.cmds.clear()
+
+    del player.attributes["entity_picture"]
+    player.state = "paused"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "paused", {})
+
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+    assert page.holds_widget(page.COMPONENTS.t_icon) is True
+
+    player.attributes["entity_picture"] = _PICTURE
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", None, _PICTURE, {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+
+
+def test_a_pause_keeps_the_cover_when_the_picture_url_changes():
+    """The picture a paused player publishes with another token is the same cover.
+
+    Asking for it again would paint the rectangle from the first fill, so a cover that
+    is already up would look like it was reset by the pause.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/same.png"
+    player.state = "paused"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "paused", {})
+    app.cmds.clear()
+
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+
+    # and the song it resumed is the same song: its cover stays through that too
+    player.state = "playing"
+    page.callback_media_entity(_ENTITY_ID, "state", "paused", "playing", {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+
+
+def test_a_pause_takes_the_next_tracks_cover_when_the_track_moves_on():
+    """A paused player that is nexted holds another track, and its picture is the sleeve's.
+
+    The track key is what tells this apart from the paused song's own picture blinking:
+    the pause is not the end of the sleeve's claim, the track change is.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/evening.png"
+    player.state = "paused"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "paused", {})
+    app.cmds.clear()
+
+    player.attributes.update(
+        media_title="Evening Tea", media_content_id="track-2", entity_picture=second
+    )
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+    assert _icon_commands(app) == []
+
+
+def test_a_pause_that_moves_to_a_track_without_cover_art_gives_the_icon_back():
+    """The track the paused player moved to publishes no picture: the icon is the sleeve's.
+
+    Keeping the previous track's art up would show the art of a song the player is not on.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    player.state = "paused"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "paused", {})
+    app.cmds.clear()
+
+    player.attributes.update(media_title="Evening Tea", media_content_id="track-2")
+    del player.attributes["entity_picture"]
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, None, {})
+
+    assert _icon_commands(app)
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert page.holds_widget(page.COMPONENTS.t_icon) is False
+
+
+def test_a_player_paused_when_the_page_opens_gets_its_cover():
+    """A cover exists and none is loaded: the sleeve loads it, playing or not."""
+    app = _cover_app(_PICTURE)
+    app.entities[_ENTITY_ID].state = "paused"
+    page = _show_cover(app)
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    app.cover(["fill 12,76,170,170,16"])
+
+    assert app.cmds[-1] == "fill 12,76,170,170,16"
+    assert _icon_commands(app) == []
+    assert page.holds_widget(page.COMPONENTS.t_icon) is True
+
+
+def test_a_stop_cuts_the_pass_before_the_icon_goes_in():
+    """The icon lands after the pass is cut: no band of it follows the icon down."""
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    app.cmds.clear()
+
+    del player.attributes["entity_picture"]
+    player.state = "idle"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
+
+    assert controller.draw_cancels == 1
+    assert _icon_commands(app)
+
+
+def test_the_next_tracks_cover_takes_the_sleeve_when_the_player_stops():
+    """Next song: the cover swaps at the stop, and the old pass is cut for the new one.
+
+    A player stops for a moment between two tracks and publishes the new art there, so
+    that is where the sleeve takes it - never while the song that claimed it still
+    plays. The pass still carrying the old track must not paint into the rectangle the
+    new one is drawn in.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/second.png"
+    app.cmds.clear()
+
+    player.state = "idle"
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
+    app.cmds.clear()
+    app.cover(["fill 12,76,170,170,9"])
+
+    assert controller.draw_cancels == 1
+    assert [cmd for cmd in app.cmds if cmd.startswith("fill ")] == ["fill 12,76,170,170,9"]
+    assert _icon_commands(app) == []
+    controller.finish_draw(True)
+    assert app.covers == [{"url": second, "rect": page.icon_rect, "runs": ["fill 12,76,170,170,9"]}]
+
+
 def test_firmware_without_a_draw_action_keeps_the_icon():
     """An old firmware would be sent a program it cannot paint."""
     app = _cover_app(_PICTURE, device_info={})
@@ -585,48 +922,112 @@ def test_the_cover_stays_when_the_player_blinks_unavailable():
     assert _icon_commands(app) == []
 
 
-def test_a_cover_that_fails_replaces_the_previous_tracks_picture():
-    """The picture left up belongs to the last track, so a failed one gives the icon back."""
+def test_a_picture_that_cannot_be_fetched_leaves_the_icon_in_the_sleeve():
+    """A failed fetch is the one way back to the icon once a cover was up.
+
+    The track that ended had its cover and the next one published a picture the hub
+    could not fetch: the sleeve must not keep showing the track that is over, so the
+    icon stands there until a picture arrives.
+    """
     app = _cover_app(_PICTURE)
     page = _show_cover(app)
     app.cover(["fill 12,72,170,170,1"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/second.png"
+    player.state = "idle"
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
     app.cmds.clear()
-
-    app.entities[_ENTITY_ID].attributes["entity_picture"] = "http://radio.example/other.png"
-    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, "other", {})
-    assert _icon_commands(app) == []
 
     app.cover(None, RuntimeError("404"))
 
-    assert _icon_commands(app)
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+    assert "fill" not in " ".join(app.cmds)
+    # and the widget is the page's again, so the icon can be written at all
+    assert page.holds_widget(page.COMPONENTS.t_icon) is False
 
 
-def test_the_cover_comes_back_when_the_player_drops_it():
+def test_a_track_whose_picture_blinks_keeps_its_cover():
+    """The player dropping ``entity_picture`` for a moment is not the end of a track."""
     app = _cover_app(_PICTURE)
     page = _show_cover(app)
     app.cover(["fill 12,68,50,50,1"])
     app.cmds.clear()
 
     app.entities[_ENTITY_ID].attributes.pop("entity_picture")
-    page.callback_media_entity(_ENTITY_ID, "entity_picture", None, None, {})
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, None, {})
 
+    assert _icon_commands(app) == []
     assert "fill" not in " ".join(app.cmds)
-    assert _icon_commands(app)
+    # the picture that comes back is the one already on the sleeve: not fetched twice
+    app.entities[_ENTITY_ID].attributes["entity_picture"] = _PICTURE
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", None, _PICTURE, {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+
+
+def test_a_station_logo_that_blinks_mid_station_is_not_fetched_again():
+    """A station publishes one logo for every track, so its picture follows the track.
+
+    Without that, a blink on the next track would look like another track's picture,
+    clear the URL the page holds, and fetch and repaint the same logo again.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,68,50,50,1"])
+    attributes = app.entities[_ENTITY_ID].attributes
+    attributes["media_title"] = "Second Cup"
+    page.callback_media_entity(_ENTITY_ID, "media_title", "Morning Coffee", "Second Cup", {})
+    attributes.pop("entity_picture")
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, None, {})
+    attributes["entity_picture"] = _PICTURE
+    app.cmds.clear()
+
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", None, _PICTURE, {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+
+
+def test_a_new_track_without_cover_art_keeps_the_cover_up():
+    """A title that changes with no ``entity_picture`` does not rub the cover out.
+
+    A player publishes the new title before the new ``entity_picture``, and one that
+    drops the picture for a moment must not rub the cover out: the sleeve follows the
+    state, so the cover stays until the player stops and starts the next track.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,68,50,50,1"])
+    attributes = app.entities[_ENTITY_ID].attributes
+    attributes["media_content_id"] = "track:2"
+    attributes["media_title"] = "Second Cup"
+    attributes.pop("entity_picture")
+    app.cmds.clear()
+
+    page.callback_media_entity(_ENTITY_ID, "media_title", "Morning Coffee", "Second Cup", {})
+
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
 
 
 def test_a_cover_for_the_previous_track_is_dropped():
+    """An answer that arrives for a track the player has left paints nothing."""
     app = _cover_app(_PICTURE)
     page = _show_cover(app)
     answer_first = app.cover_requests[0]["on_done"]
-
-    app.entities[_ENTITY_ID].attributes["entity_picture"] = "http://radio.example/other.png"
-    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, "other", {})
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/other.png"
+    player.state = "idle"
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
     app.cmds.clear()
     answer_first(["fill 12,68,50,50,1"], None)
 
-    assert [request["url"] for request in app.cover_requests][-1] == (
-        "http://radio.example/other.png"
-    )
+    assert [request["url"] for request in app.cover_requests][-1] == second
     assert app.cmds == []
 
 
@@ -638,6 +1039,25 @@ def test_a_cover_that_could_not_be_fetched_leaves_the_icon():
     app.cover(None, RuntimeError("404"))
 
     assert "fill" not in " ".join(app.cmds)
+
+
+def test_a_picture_that_could_not_be_fetched_is_not_asked_for_again():
+    """A player that sits paused keeps publishing the same URL, once a second.
+
+    Asking for it again on every one of its updates would fetch a picture that cannot
+    be drawn on every tick, so the sleeve remembers the URL it failed on and keeps the
+    icon until the player publishes another one.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(None, RuntimeError("404"))
+    app.cmds.clear()
+
+    page.callback_media_entity(_ENTITY_ID, "volume_level", None, 0.5, {})
+    page.refresh_panel()
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
 
 
 def test_a_cover_the_panel_painted_whole_is_kept_for_its_card():
@@ -697,27 +1117,45 @@ def test_every_display_model_is_painted_in_its_own_sleeve():
         assert "fill" not in " ".join(app.cmds)
 
 
-@pytest.mark.parametrize("change", ["url_removed", "unavailable", "same_page_reopened"])
-def test_obsolete_download_does_not_paint_even_after_media_page_reuse(change):
+def test_a_picture_requested_before_the_page_was_loaded_again_is_dropped():
+    """The page that comes back asks for its own picture: the old answer is not it."""
     app = _cover_app(_PICTURE)
     page = _show_cover(app)
     answer = app.cover_requests[0]["on_done"]
-    if change == "same_page_reopened":
-        page.set_panel(page.panel)
-        assert len(app.cover_requests) == 2
-    else:
-        if change == "unavailable":
-            app.entities[_ENTITY_ID].state = "unavailable"
-        else:
-            del app.entities[_ENTITY_ID].attributes["entity_picture"]
-        page.refresh_panel()
+    page.set_panel(page.panel)
+    assert len(app.cover_requests) == 2
     app.cmds.clear()
+
     answer(["fill 0,50,270,270,1"], None)
+
     assert app.cmds == []
 
 
-def test_the_icon_goes_in_when_the_pass_ends_without_the_picture(monkeypatch):
-    """The pass owns the sleeve until it drains, and the page's state goes in after."""
+@pytest.mark.parametrize("change", ["url_removed", "unavailable"])
+def test_a_picture_on_its_way_lands_even_if_the_player_blinks(change):
+    """A picture asked for is the sleeve's until it answers.
+
+    The blink says nothing about it - a player that drops ``entity_picture`` for a
+    moment between two updates, or that dips out of ``unavailable``, is still the
+    player of the track that is up. Written before the pass starts, the icon would
+    repaint the rectangle the pass then paints into.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    if change == "unavailable":
+        app.entities[_ENTITY_ID].state = "unavailable"
+    else:
+        del app.entities[_ENTITY_ID].attributes["entity_picture"]
+    page.refresh_panel()
+    app.cmds.clear()
+
+    app.cover(["fill 0,50,270,270,1"], None)
+
+    assert app.cmds == ["fill 0,50,270,270,1"]
+
+
+def test_a_pass_that_lands_after_the_picture_went_writes_nothing(monkeypatch):
+    """A pass that finished for a picture the page still wants settles on its own."""
     app = _cover_app(_PICTURE)
     page = _show_cover(app)
     draw = Mock(return_value=True)
@@ -729,12 +1167,53 @@ def test_the_icon_goes_in_when_the_pass_ends_without_the_picture(monkeypatch):
     page.refresh_panel()
 
     assert _icon_commands(app) == []
-    # The pass arrives whole after the player dropped the picture: the sleeve is a
-    # picture the page does not want, so the icon replaces it - in one write, not a
-    # ``ref`` over a half-painted rectangle.
+    # The pass arrives whole after the player blinked the picture away, for a track
+    # that did not change: the sleeve holds this track's picture, so nothing is
+    # written and the widget stays the picture's.
     draw.call_args.kwargs["on_done"](True)
-    assert _icon_commands(app)
+    assert _icon_commands(app) == []
     assert "ref tIcon" not in app.cmds
+    page.set_component_text(page.COMPONENTS.t_icon, "music")
+    assert _icon_commands(app) == []
+
+
+def test_the_sleeve_is_left_alone_while_its_picture_is_on_its_way():
+    """The picture's program is streamed at once, the page's own writes wait in a batch.
+
+    So the sleeve is not written while a picture is coming: written then, the
+    ``tIcon`` command lands in the batch *below* the pass (or repaints a picture
+    that is still up), which is what put the icon on top of the cover art.
+    """
+    app = _cover_app(_PICTURE)
+    answers = []
+    app.request_picture = lambda url, rect, on_done: answers.append(on_done)
+    _show_cover(app)
+
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+
+    answers[0](["fill 12,76,170,170,16"], None)
+
+    assert "fill 12,76,170,170,16" in app.cmds
+    assert _icon_commands(app) == []
+
+
+def test_a_picture_with_nothing_to_draw_puts_the_sleeve_back_to_its_icon():
+    """A render with no kept program for the picture answers with nothing to paint.
+
+    That is no picture at all rather than a failure: the sleeve keeps the icon it
+    would show anyway, and nothing is logged as a warning for a card that simply
+    has not seen this picture yet.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cmds.clear()
+
+    app.cover([], None)
+
+    assert _icon_commands(app)
+    # the sleeve's widget is the page's again, so the icon can be written at all
+    assert page.holds_widget(page.COMPONENTS.t_icon) is False
 
 
 def _hold_pass(app):
@@ -749,7 +1228,7 @@ def _hold_pass(app):
 
 
 def test_the_sleeve_takes_no_write_while_a_pass_paints_it():
-    """A re-render writes no widget a pass is painting into."""
+    """A re-render writes no widget a pass is painting into, and settles on its own."""
     app = _cover_app(_PICTURE)
     page = _show_cover(app)
     controller = _hold_pass(app)
@@ -760,11 +1239,217 @@ def test_the_sleeve_takes_no_write_while_a_pass_paints_it():
     app.entities[_ENTITY_ID].attributes.pop("entity_picture")
     page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, None, {})
 
-    # the icon belongs in the sleeve now, but a write would repaint the rectangle
-    # and erase what the pass has already painted
+    # the icon must not go in now, because a write would repaint the rectangle and
+    # erase what the pass has already painted
     assert _icon_commands(app) == []
     controller.finish_draw(True)
+    # and not afterwards either: the picture is this track's own, it only blinked
+    assert _icon_commands(app) == []
+
+
+def test_a_pass_that_lands_after_another_track_took_over_writes_nothing():
+    """A pass for a track the player has left paints nothing and settles nothing."""
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    program_a = ["fill 12,76,170,170,16"]
+    program_b = ["fill 12,76,170,170,9"]
+    app.cover(program_a)
+    first_pass = controller.draw_done
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/other.png"
+    player.state = "idle"
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
+    app.cover(program_b)
+    app.cmds.clear()
+
+    first_pass(True)
+
+    # the pass is the old track's: it neither writes the sleeve nor stands for a card
+    assert _icon_commands(app) == []
+    assert app.covers == []
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+
+
+def test_a_pass_that_did_not_land_whole_is_painted_again():
+    """A half-painted sleeve is never handed back to the icon: the picture goes again.
+
+    A pass the display did not take whole leaves it with holes in it, and the icon
+    written over that is exactly the sleeve that looks broken. The program is still
+    the page's, and its first fill covers the whole rectangle, so the repair is the
+    same picture once more - and only a picture that keeps failing gives up.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    program = ["fill 12,76,170,170,16", "fill 40,100,20,20,2016"]
+    app.cover(program)
+    app.cmds.clear()
+
+    controller.finish_draw(False)
+
+    assert [cmd for cmd in app.cmds if cmd.startswith("fill ")] == program
+    assert _icon_commands(app) == []
+    # and the second attempt is the one that counts
+    controller.finish_draw(True)
+    assert app.covers == [{"url": _PICTURE, "rect": page.icon_rect, "runs": program}]
+    assert _icon_commands(app) == []
+
+
+def test_a_sleeve_that_keeps_failing_falls_back_to_the_icon():
+    """Two repairs, then the icon: a picture that never lands must not loop."""
+    app = _cover_app(_PICTURE)
+    _show_cover(app)
+    controller = _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    app.cmds.clear()
+
+    for _ in range(COVER_REPAINT_LIMIT + 1):
+        controller.finish_draw(False)
+
     assert _icon_commands(app)
+
+
+def test_a_write_that_tries_to_reach_the_painted_sleeve_paints_it_again():
+    """A held write is dropped, but the picture cannot know whether one got through.
+
+    A command buffered before the widget was taken, a transport that reorders: the
+    page counts every write it kept away and paints the picture again when the pass
+    ends, so a stray write costs a repaint instead of a hole in the cover.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    program = ["fill 12,76,170,170,16"]
+    app.cover(program)
+    app.cmds.clear()
+
+    page.set_component_text(page.COMPONENTS.t_icon, "music")
+    controller.finish_draw(True)
+
+    assert [cmd for cmd in app.cmds if cmd.startswith("fill ")] == program
+    assert _icon_commands(app) == []
+
+
+def test_a_clean_pass_is_not_painted_a_second_time():
+    """A pass that landed whole costs one pass: this is the common case."""
+    app = _cover_app(_PICTURE)
+    _show_cover(app)
+    program = ["fill 12,76,170,170,16", "fill 40,100,20,20,2016"]
+
+    app.cover(program)
+
+    assert [cmd for cmd in app.cmds if cmd.startswith("fill ")] == program
+    assert _icon_commands(app) == []
+
+
+def test_a_stop_and_its_new_picture_in_one_update_still_swap_the_sleeve():
+    """A player that keeps the old art while it stops publishes the next one when it plays.
+
+    The claim is the stopped song's, and that song is over: the new picture takes the
+    sleeve even though the update carrying it says ``playing``. What must never happen
+    is a picture change *inside* one playback, and there is none here.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/second.png"
+    player.state = "idle"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
+    # the player publishes no new art while it is stopped: the cover of the song that
+    # ended stays up until the next one brings its own
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    app.cmds.clear()
+
+    player.state = "playing"
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "state", "idle", "playing", {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+    assert _icon_commands(app) == []
+
+
+def test_a_pause_and_resume_does_not_free_the_sleeve_for_the_next_tracks_art():
+    """The stop marks the claim ended; playing the same song again clears that.
+
+    Otherwise a pause would be enough to fall back into following the attribute, and
+    pressing next on the song that resumed would draw the next cover too early.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/second.png"
+
+    player.state = "paused"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "paused", {})
+    player.state = "playing"
+    page.callback_media_entity(_ENTITY_ID, "state", "paused", "playing", {})
+    app.cmds.clear()
+
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+
+
+def test_a_picture_the_player_publishes_before_its_state_moves_is_left_alone():
+    """The next track's art arrives while the current one plays: it is not the sleeve's.
+
+    A player publishes the new ``entity_picture`` a moment before it says the track
+    changed. Taking it then drew the next cover over a song that was still playing, so
+    the sleeve waits for the state: the stop is where the new picture takes it.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/other.png"
+    app.cmds.clear()
+
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert controller.draw_cancels == 0
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+    assert page.holds_widget(page.COMPONENTS.t_icon) is True
+
+    player.state = "idle"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
+
+    # the song that claimed the sleeve is over, so the new picture takes it here, and
+    # the pass still painting the old one is cut when its own program starts
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+    assert _icon_commands(app) == []
+    app.cover(["fill 12,76,170,170,9"])
+
+    assert controller.draw_cancels == 1
+    assert [cmd for cmd in app.cmds if cmd.startswith("fill ")] == ["fill 12,76,170,170,9"]
+
+
+def test_a_panel_rendered_again_keeps_the_picture_the_display_holds():
+    """A settings reload renders the displayed panel again without loading the page.
+
+    The cover is still on the display, so the render asks for its picture anew
+    rather than writing the icon into the rectangle the pass painted - the write
+    would sit in the batch below the new pass anyway.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    app.cmds.clear()
+
+    page.set_panel(HAUIPanel(app, {"type": "media", "item": _ENTITY_ID}))
+
+    assert _icon_commands(app) == []
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, _PICTURE]
 
 
 def test_the_cover_keeps_its_touch_target_while_a_pass_paints_it():
@@ -795,9 +1480,11 @@ def test_leaving_the_page_cuts_its_pass_short():
 
     assert controller.draw_cancels == 1
     assert app.cmds == []
-    # the sleeve's widget is the page's again, so the next panel writes its icon
+    # the panel that comes back asks for its picture again rather than writing the
+    # sleeve: the pass it starts paints what is there, so nothing else may
     page.set_panel(HAUIPanel(app, {"type": "media", "item": _ENTITY_ID}))
-    assert _icon_commands(app)
+    assert _icon_commands(app) == []
+    assert len(app.cover_requests) == 2
 
 
 def test_an_update_that_leaves_the_sleeve_alone_does_not_repaint_it():

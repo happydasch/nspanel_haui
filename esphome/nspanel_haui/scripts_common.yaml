@@ -135,6 +135,19 @@ script:
           id(haui_disp).set_tft_url(url.c_str());
           id(publish_event_native).execute("esphome.tft_upload_started", url);
       - script.execute: suspend_activities
+      # The upload blocks the main loop, so its acknowledged position is
+      # published from inside the transfer: `homeassistant.event` writes
+      # straight to the API socket, which the Hub reads while the panel is busy.
+      # The component coalesces the reports to one per 5 % of the file, so this
+      # is ~20 events, not one per 4 KB chunk. The Hub derives the remaining
+      # time from their rate; a firmware that sends none is measured from
+      # nothing rather than guessed.
+      - lambda: |-
+          id(haui_disp).add_upload_progress_callback([](uint32_t sent, uint32_t total) {
+            char payload[32];
+            snprintf(payload, sizeof(payload), "%" PRIu32 ",%" PRIu32, sent, total);
+            id(publish_event_native).execute("esphome.tft_upload_progress", std::string(payload));
+          });
       - lambda: |-
           id(haui_disp).upload_tft();
       # Only a failure gets here: a successful upload reboots the panel.

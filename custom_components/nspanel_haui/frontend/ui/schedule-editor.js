@@ -7,7 +7,7 @@ import { entryList } from './entry-list.js';
 /** The schedule entry "Add entry" starts with. */
 export const NEW_SCHEDULE_ENTRY = {
   start: '22:00', start_offset: 0, end: '07:00', end_offset: 0,
-  sound: true, brightness: 20, brightness_dim: null, display_off: true,
+  sound: true, auto_dimming: true, brightness: 20, brightness_dim: null, display_off: true,
   timeout_dimming: null, timeout_display_off: 30, duration_dimming: null,
 };
 
@@ -97,6 +97,9 @@ export function scheduleEditor({
         })}
       </div>`;
     };
+    // An entry saved before this setting existed dims: its dimming values were
+    // the only thing that made the display dim during the window.
+    const dimming = item.auto_dimming !== false;
     return html`
       ${boundary(id('start'), t('From'), item.start, item.start_offset, '22:00',
         (start, start_offset) => setBoundary('start', 'start_offset', start, start_offset))}
@@ -104,19 +107,26 @@ export function scheduleEditor({
         (end, end_offset) => setBoundary('end', 'end_offset', end, end_offset))}
       <div class="haui-field-pair">
         ${numberField('brightness', t('Brightness full (%)'), item.brightness, { min: 0, max: 100 })}
-        ${numberField('brightness_dim', t('Brightness dimmed (%)'), item.brightness_dim, { min: 0, max: 100 })}
+        ${dimming ? numberField('brightness_dim', t('Brightness dimmed (%)'), item.brightness_dim, { min: 0, max: 100 }) : nothing}
       </div>
-      <div class="haui-field-pair">
+      ${dimming ? html`<div class="haui-field-pair">
         ${numberField('timeout_dimming', t('Dimming timeout (s)'), item.timeout_dimming, { min: 0, max: 3600 })}
         ${numberField('duration_dimming', t('Dimming duration (s)'), item.duration_dimming,
           { min: 0, max: 5, step: 'any' })}
-      </div>
+      </div>` : nothing}
       <div class="haui-checkbox-wrap">
         <div class="haui-checkbox-row">
           <label for=${id('display_off')}>${t('Screen off')}</label>
           ${renderToggle(id('display_off'), Boolean(item.display_off), (checked) => setField('display_off', checked))}
         </div>
         <div class="haui-field-hint">${t('Turn the display off after the display-off timeout. When off, the display stays on.')}</div>
+      </div>
+      <div class="haui-checkbox-wrap">
+        <div class="haui-checkbox-row">
+          <label for=${id('auto_dimming')}>${t('Auto dimming')}</label>
+          ${renderToggle(id('auto_dimming'), dimming, (checked) => setField('auto_dimming', checked))}
+        </div>
+        <div class="haui-field-hint">${t('Dim the display to the dimmed brightness after the dimming timeout. When off, the display keeps full brightness throughout the entry.')}</div>
       </div>
       <div class="haui-checkbox-wrap">
         <div class="haui-checkbox-row">
@@ -139,8 +149,11 @@ export function scheduleEditor({
     onRemove: (index) => onChange(schedule.filter((_, i) => i !== index)),
     onToggle: onEntryToggle,
     summary: scheduleWindowLabel,
-    note: (item) => [item.sound ? '' : t('Silent'), item.display_off ? t('Screen off') : '']
-      .filter(Boolean).join(' · '),
+    note: (item) => [
+      item.sound ? '' : t('Silent'),
+      item.auto_dimming === false ? t('No dimming') : '',
+      item.display_off ? t('Screen off') : '',
+    ].filter(Boolean).join(' · '),
     body,
   });
 }

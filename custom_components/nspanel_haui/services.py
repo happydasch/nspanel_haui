@@ -18,7 +18,7 @@ from homeassistant.helpers import config_validation as cv
 
 from .const import DOMAIN
 from .haui.mapping.const import DEFAULT_NOTIFICATION_SOUND, SOUND_NAMES
-from .haui.utils.image_program import (
+from .haui.picture.image_program import (
     MAX_RECOMMENDED_CELL_PX,
     MAX_RUN_BUDGET,
     MIN_RUN_BUDGET,
@@ -29,7 +29,7 @@ from .haui.utils.image_program import (
     display_size,
     image_plan,
 )
-from .haui.utils.image_stream import (
+from .haui.picture.image_stream import (
     DEFAULT_QUALITY,
     QUALITY,
     ImageStreamError,

@@ -211,7 +211,10 @@ export const fleetStyles = css`
      so a panel that never goes dark or starts an hour late stands out against its neighbours. The
      rail is decorative; each row carries the same windows as text for a screen reader. */
   .haui-schedule-card { margin-top: 16px; overflow: hidden; --schedule-action: 30px; }
-  .haui-schedule-head { display: flex; align-items: baseline; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--divider-color); }
+  /* The title band carries the card's heading, the count of panels inside a window, and the fleet's
+     next boundary at the band's end; on a card too narrow for the sentence it drops to a second line
+     under the title, left-aligned, where it can run the band's width. */
+  .haui-schedule-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--divider-color); }
   .haui-schedule-heading { min-width: 0; flex: 1 1 auto; }
   .haui-schedule-rows { display: grid; margin: 0; padding: 8px 0; list-style: none; }
   /* The hours above the rails, on the same columns — the row's closing control included, so the
@@ -233,6 +236,8 @@ export const fleetStyles = css`
     background: repeating-linear-gradient(135deg, transparent 0 5px, var(--haui-surface-soft) 5px 10px);
     box-shadow: inset 0 0 0 1px var(--divider-color);
   }
+  /* A block is square at both ends: two windows that meet share one straight edge, so a boundary
+     reads where the row's summary says it falls, and the track's own radius clips the day's ends. */
   .haui-schedule-block {
     position: absolute;
     inset: 0 auto 0 var(--from);
@@ -243,7 +248,6 @@ export const fleetStyles = css`
     width: var(--to);
     overflow: hidden;
     padding: 0 8px;
-    border-radius: var(--haui-radius-control);
   }
   .haui-schedule-block.is-off { color: var(--haui-schedule-off-ink); background: var(--haui-schedule-off); }
   .haui-schedule-block.is-dim { color: var(--haui-warn-text); background: var(--haui-schedule-dim); }
@@ -251,6 +255,9 @@ export const fleetStyles = css`
   .haui-schedule-block.is-silent { color: var(--secondary-text-color); outline: 1px dashed var(--haui-border-strong); outline-offset: -2px; }
   /* A window whose stored entry is not in hand: outlined, never tinted, since what it does is unknown. */
   .haui-schedule-block.is-unknown { color: var(--secondary-text-color); outline: 1px dashed var(--divider-color); outline-offset: -2px; }
+  /* The off glyph sits inside the band, so it takes the badge's size: the 24px of a control filled
+     the 22px rail and was clipped at both edges. */
+  .haui-schedule-block ha-icon { flex: 0 0 auto; --mdc-icon-size: 14px; }
   .haui-schedule-block-label { overflow: hidden; font-size: var(--haui-text-badge); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
   .haui-schedule-sun { position: absolute; top: 2px; left: var(--at); display: inline-flex; margin-left: -4px; color: var(--haui-warn-text); --mdc-icon-size: 12px; }
   .haui-schedule-now { position: absolute; inset: 0 auto 0 var(--at); width: 2px; background: var(--primary-color); }
@@ -268,9 +275,15 @@ export const fleetStyles = css`
   .haui-schedule-swatch.is-lit { background: var(--haui-schedule-lit); }
   .haui-schedule-swatch.is-silent { outline: 1px dashed var(--haui-border-strong); outline-offset: -1px; }
   .haui-schedule-swatch.is-none { background: var(--haui-surface-soft); box-shadow: inset 0 0 0 1px var(--divider-color); }
-  /* The next boundary reads under the legend on a narrow card and at its end on a wide one. */
-  .haui-schedule-next { min-width: 0; margin: 0; color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
-  @container haui-editor (min-width: 981px) { .haui-schedule-next { margin-inline-start: auto; text-align: end; } }
+  /* The next boundary: at the band's end beside the title on a wide card, under the title on a
+     narrow one, where the sentence can run the band's width instead of a squeezed column. */
+  .haui-schedule-next { min-width: 0; flex: 1 1 100%; margin: 0; color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
+  @container haui-editor (min-width: 981px) {
+    .haui-schedule-head { flex-wrap: nowrap; }
+    /* The title keeps its width, so a long list of names cannot squeeze it into a wrapped column. */
+    .haui-schedule-heading { flex: 0 0 auto; }
+    .haui-schedule-next { flex: 1 1 0; margin-inline-start: auto; text-align: end; }
+  }
   @container haui-editor (max-width: 720px) {
     .haui-schedule-row { grid-template-columns: minmax(0, 1fr) var(--schedule-action); gap: 4px; padding: 8px 12px; }
     /* Stacked, the rail takes the row's full width under the name and its edit control. */

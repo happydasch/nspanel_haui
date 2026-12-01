@@ -44,11 +44,11 @@ export function isAnchoredOverlayKind(kind) {
 }
 
 /**
- * Overlay kinds shown in the Device screen's modal sidebar (Logs also on
- * Fleet: its subject is a device, or null for every device). The topmost one is
- * shown; one opened from another covers it as a layer. The device settings'
- * groups are not overlays of their own: the settings element renders the group
- * they are on.
+ * Overlay kinds shown in a screen's modal sidebar (Logs on Fleet too: its
+ * subject is a device, or null for every device; Device settings on Fleet too,
+ * from the schedule rows). The topmost one is shown; one opened from another
+ * covers it as a layer. The device settings' groups are not overlays of their
+ * own: the settings element renders the group they are on.
  */
 export const SIDEBAR_OVERLAY_KINDS = Object.freeze([
   'device-settings', 'panel-catalog', 'panel-editor', 'backups', 'updates', 'theme', 'logs',

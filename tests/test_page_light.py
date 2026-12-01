@@ -71,8 +71,13 @@ def _show(entity, **panel_cfg):
 
 
 # light function buttons: brightness, color temperature, effect
+BTN_COLOR = LightPage.COMPONENTS.btn_light_fnc_1
 BTN_COLOR_TEMP = LightPage.COMPONENTS.btn_light_fnc_2
 BTN_EFFECT = LightPage.COMPONENTS.btn_light_fnc_3
+
+
+def _last_vis(cmds, name):
+    return [cmd for cmd in cmds if cmd.startswith(f"vis {name},")][-1]
 
 
 def _drag_color_temp(page, value):
@@ -215,6 +220,124 @@ def test_color_temp_range_is_read_when_light_becomes_available():
 
     assert "hColorTemp.val=56" in app.cmds
     assert entity.calls == [("turn_on", {"color_temp_kelvin": 6500})]
+
+
+# value buttons
+
+
+def test_the_buttons_show_brightness_presets_while_the_slider_sets_it():
+    app, _page = _show(Entity("on", _attributes()))
+
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,1"
+    # the row runs down beside the slider, whose 100 % is at the top
+    assert 'bAdd1.txt="100%"' in app.cmds
+    assert 'bAdd5.txt="25%"' in app.cmds
+
+
+def test_a_brightness_button_turns_the_light_on_at_that_percentage():
+    entity = Entity("on", _attributes())
+    _app, page = _show(entity)
+
+    page.callback_preset(None, LightPage.COMPONENTS.btn_add_1)
+
+    assert entity.calls == [("turn_on", {"brightness": 255})]
+
+
+def test_the_buttons_switch_to_kelvin_with_the_colour_temperature():
+    app, page = _show(Entity("on", _attributes()))
+
+    page.callback_light_function_button(None, BTN_COLOR_TEMP)
+
+    # the colour temperature slider's 100 % is the light's warmest end, so the row
+    # climbs in kelvin on the way down, unlike the brightness row
+    assert 'bAdd1.txt="2000K"' in app.cmds
+    assert 'bAdd5.txt="6500K"' in app.cmds
+
+
+def test_a_kelvin_button_sets_the_colour_temperature():
+    entity = Entity("on", _attributes())
+    _app, page = _show(entity)
+
+    page.callback_light_function_button(None, BTN_COLOR_TEMP)
+    page.callback_preset(None, LightPage.COMPONENTS.btn_add_5)
+
+    assert entity.calls == [("turn_on", {"color_temp_kelvin": 6500})]
+
+
+def test_the_kelvin_buttons_carry_the_panels_own_temperatures():
+    app, page = _show(Entity("on", _attributes()), color_temp_presets=[2700, 4000])
+
+    page.callback_light_function_button(None, BTN_COLOR_TEMP)
+
+    assert 'bAdd1.txt="2700K"' in app.cmds
+    assert 'bAdd2.txt="4000K"' in app.cmds
+    # the slots the panel left empty spread over the light's own range
+    assert 'bAdd3.txt="4250K"' in app.cmds
+
+
+def test_the_panels_count_spreads_the_buttons_over_the_column():
+    app, _page = _show(Entity("on", _attributes()), preset_count="3")
+
+    # three buttons are the column's top, middle and bottom, so the row spans it
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,1"
+    assert _last_vis(app.cmds, "bAdd3") == "vis bAdd3,1"
+    assert _last_vis(app.cmds, "bAdd5") == "vis bAdd5,1"
+    assert _last_vis(app.cmds, "bAdd2") == "vis bAdd2,0"
+    assert _last_vis(app.cmds, "bAdd4") == "vis bAdd4,0"
+    assert 'bAdd1.txt="100%"' in app.cmds
+    assert 'bAdd3.txt="62%"' in app.cmds
+    assert 'bAdd5.txt="25%"' in app.cmds
+
+
+def test_a_button_the_row_left_out_applies_nothing():
+    entity = Entity("on", _attributes())
+    _app, page = _show(entity, preset_count="3")
+
+    page.callback_preset(None, LightPage.COMPONENTS.btn_add_2)
+
+    assert entity.calls == []
+
+
+def test_one_button_takes_the_middle_of_the_range_and_of_the_column():
+    app, _page = _show(Entity("on", _attributes()), preset_count="1")
+
+    assert _last_vis(app.cmds, "bAdd3") == "vis bAdd3,1"
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,0"
+    assert _last_vis(app.cmds, "bAdd2") == "vis bAdd2,0"
+    assert 'bAdd3.txt="62%"' in app.cmds
+
+
+def test_the_count_applies_to_the_kelvin_buttons_too():
+    app, page = _show(Entity("on", _attributes()), preset_count="1")
+
+    page.callback_light_function_button(None, BTN_COLOR_TEMP)
+
+    assert _last_vis(app.cmds, "bAdd3") == "vis bAdd3,1"
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,0"
+    # the middle of the light's own 2000-6500 K range
+    assert 'bAdd3.txt="4250K"' in app.cmds
+
+
+def test_count_none_hides_the_row():
+    app, _page = _show(Entity("on", _attributes()), preset_count="")
+
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,0"
+
+
+def test_a_preset_outside_the_colour_temperature_range_is_dropped():
+    app, page = _show(Entity("on", _attributes()), color_temp_presets=[2700, 12000])
+
+    page.callback_light_function_button(None, BTN_COLOR_TEMP)
+
+    assert 'bAdd1.txt="2700K"' in app.cmds
+    assert 'bAdd2.txt="3125K"' in app.cmds
+
+
+def test_the_buttons_hide_while_the_colour_wheel_is_shown():
+    app, page = _show(Entity("on", _attributes(supported_color_modes=["rgb"])))
+    page.callback_light_function_button(None, BTN_COLOR)
+
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,0"
 
 
 # effects

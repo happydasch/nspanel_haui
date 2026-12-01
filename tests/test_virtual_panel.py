@@ -31,9 +31,10 @@ from custom_components.nspanel_haui.haui.page.clock import ClockPage
 from custom_components.nspanel_haui.haui.page.grid import GridPage
 from custom_components.nspanel_haui.haui.page.light import LightPage
 from custom_components.nspanel_haui.haui.page.media import ICON_RECT
+from custom_components.nspanel_haui.haui.page.notify import picture_rect as notify_picture_rect
 from custom_components.nspanel_haui.haui.page.unlock import UnlockPage
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
-from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
+from custom_components.nspanel_haui.haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
 from custom_components.nspanel_haui.hub import camera_stream
 from custom_components.nspanel_haui.web.preview import panel_cards
 from custom_components.nspanel_haui.web.preview.sample_data import sample_snapshot
@@ -1850,7 +1851,8 @@ def test_a_popup_card_shows_its_descriptor_sample(session, env):
     commands = result["commands"]
     assert any(command.startswith("tIcon.txt=") for command in commands)
     assert 'bBtnRight.txt="Confirm"' in commands
-    assert any(command.startswith("fill 154,70,") for command in commands)
+    body = notify_picture_rect(portrait=False, widget="tText")
+    assert any(command.startswith(f"fill {body.x},{body.y},") for command in commands)
 
 
 def test_add_panel_previews_include_a_sample_entity(session, env):
@@ -2045,7 +2047,7 @@ def test_the_simulated_firmware_takes_a_program_ahead():
     sandbox firmware says the same and models the slot, or a preview would run a
     path no panel runs.
     """
-    from custom_components.nspanel_haui.haui.utils.draw_wire import draw_pipeline
+    from custom_components.nspanel_haui.haui.picture.draw_wire import draw_pipeline
     from custom_components.nspanel_haui.web.preview.virtual_app import VirtualESPHomeProxy
 
     # ``_device_state`` reads only the page and the info the sandbox was given.
@@ -2060,7 +2062,7 @@ def test_the_simulated_firmware_takes_a_program_ahead():
 
 def test_a_queued_program_is_held_until_the_one_before_it_reports():
     """One slot behind the streaming program, as the firmware's ``haui_draw_pending``."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
     first = pack_program(["fill 0,0,10,10,1"])
@@ -2087,7 +2089,7 @@ def test_a_queued_program_is_held_until_the_one_before_it_reports():
 
 def test_a_program_that_arrives_while_nothing_streams_starts_at_once():
     """A ``draw_queue`` on an idle display is a fresh pass, not a held one."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 
@@ -2100,7 +2102,7 @@ def test_a_program_that_arrives_while_nothing_streams_starts_at_once():
 
 def test_a_slice_that_arrives_mid_program_restarts_it():
     """``haui_draw_runs`` is ``mode: restart``, so the replaced program never reports."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 
@@ -2120,7 +2122,7 @@ def test_a_slice_that_arrives_mid_program_restarts_it():
 
 def test_a_refused_program_takes_the_one_held_behind_it():
     """The firmware drops the held program, so a refused pass paints nothing more."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
     proxy.refuse_next_slice = True
@@ -2136,7 +2138,7 @@ def test_a_refused_program_takes_the_one_held_behind_it():
 
 def test_draw_cancel_drops_the_pass_and_the_program_it_held():
     """``draw_cancel`` ends the program in flight, unnumbered and unreported."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 
@@ -2151,7 +2153,7 @@ def test_draw_cancel_drops_the_pass_and_the_program_it_held():
 
 def test_a_page_switch_drops_the_pass_in_flight():
     """``goto_page`` cancels the draw, so nothing of it reaches the new page."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 

@@ -33,6 +33,24 @@ bool Nextion::upload_end_(bool successful) {
   return successful;
 }
 
+// Report the byte position the display acknowledged, coalesced to one report
+// per step of the file: a chunk is 4 KB, so reporting each acknowledged chunk
+// of a 12 MB TFT would cost ~3000 Home Assistant events. The hub derives the
+// remaining time from the reports' rate, so they must follow acknowledged
+// chunks only, never bytes that were merely sent.
+void Nextion::report_upload_progress_(uint32_t sent) {
+  const uint32_t total = static_cast<uint32_t>(this->tft_size_);
+  if (sent > total) {
+    sent = total;
+  }
+  if (sent < this->upload_progress_next_ && sent != total) {
+    return;
+  }
+  this->upload_progress_next_ = sent + (this->upload_progress_step_ > 0 ? this->upload_progress_step_ : 1);
+  ESP_LOGV(TAG, "Progress: %" PRIu32 "/%" PRIu32, sent, total);
+  this->upload_progress_callback_.call(sent, total);
+}
+
 }  // namespace esphome::nextion
 
 #endif  // USE_NEXTION_TFT_UPLOAD

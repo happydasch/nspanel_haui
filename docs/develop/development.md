@@ -56,6 +56,8 @@ mypy
 
 Three layers: `NSPanelHAUI` inside Home Assistant reads entity states, renders display commands and owns navigation; the ESPHome firmware is the serial bridge to the display and relays touches and button presses; the Nextion draws widgets, holds widget state and reports touch input.
 
+Inside the integration, `haui/picture/` is the picture pipeline: `draw_wire` (the wire format of a draw program and its slicing), `image_program` (a still image as a bounded program of `fill` runs) and `image_stream` (camera frames as deltas against the painted model). It is pure and synchronous — it plans off the worker and touches neither Home Assistant nor `asyncio`.
+
 ### Design invariants
 
 Changing one of these is an architecture decision, not a refactor.

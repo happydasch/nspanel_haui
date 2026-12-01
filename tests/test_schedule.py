@@ -58,6 +58,22 @@ def test_entry_is_built_from_its_stored_config():
         None,
         None,
     )
+    # An entry stored before the setting existed dims, as its values did.
+    assert entry.auto_dimming is True
+
+
+def test_entry_reads_its_auto_dimming_choice():
+    entry = ScheduleEntry.from_config(
+        {
+            "start": "22:00",
+            "end": "07:00",
+            "sound": True,
+            "auto_dimming": False,
+            "display_off": True,
+        }
+    )
+
+    assert entry.auto_dimming is False
 
 
 def test_entry_reads_the_dimming_settings_it_sets():

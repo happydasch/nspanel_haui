@@ -127,10 +127,11 @@ never requires an idle page.
 - **Auto dimming** and **Auto display off** turn the two timeouts on or off.
 
 **Use Auto-Dimming** and **Use Auto Display-Off** also exist on the panel. The integration writes
-them only when you change the setting, so automations can control them — except **Use Auto
-Display-Off** while a schedule has entries. With a **Brightness full** or **Brightness dimmed** value,
-the integration sets **Brightness Full** / **Brightness Dimmed** on every connect and at every
-schedule boundary; while a field is empty, the editor shows the panel's current reading.
+them only when you change the setting, so automations can control them — except while a schedule has
+entries: then the active entry decides both switches, and outside every entry **Auto dimming** and
+**Auto display off** apply again. With a **Brightness full** or **Brightness dimmed** value, the
+integration sets **Brightness Full** / **Brightness Dimmed** on every connect and at every schedule
+boundary; while a field is empty, the editor shows the panel's current reading.
 
 While the panel has no connection to Home Assistant, the display still dims after the dimming
 timeout, even with auto-dimming off. It never turns off while disconnected.
@@ -158,6 +159,7 @@ tile shows how many entries there are.
 | **From** / **To** | `HH:MM`, `sunrise` or `sunset`. The window may cross midnight; the end is exclusive. |
 | **From offset** / **To offset** | Minutes added to a sun boundary, -720 to 720. Ignored for a clock time. |
 | **Notification sound** | Off: no sounds, and a notification does not wake the display. |
+| **Auto dimming** | Off: the display keeps full brightness during the entry, so the dimming fields are hidden. |
 | **Brightness** | Full brightness during the entry, 0–100 %. |
 | **Brightness dimmed** | Dimmed brightness during the entry, 0–100 %. |
 | **Dimming timeout** | Dimming timeout, 0–3600 seconds. |
@@ -166,8 +168,8 @@ tile shows how many entries there are.
 | **Display-off timeout** | Display-off timeout, 0–3600 seconds. |
 
 **Brightness**, **Brightness dimmed**, **Dimming timeout**, **Dimming duration** and **Display-off
-timeout** are optional and fall back to the matching **Screen** setting; **Notification sound** and
-**Screen off** are always explicit.
+timeout** are optional and fall back to the matching **Screen** setting; **Notification sound**,
+**Auto dimming** and **Screen off** are always explicit.
 
 - Outside every entry, **Screen** and **Sounds** apply.
 - A schedule needs **Brightness full** to restore after an entry. When you add the first entry with it
@@ -177,8 +179,9 @@ timeout** are optional and fall back to the matching **Screen** setting; **Notif
   schedule.
 - `sunrise` and `sunset` use Home Assistant's location; where the sun does not rise or set, an entry
   using it is inactive that day.
-- While entries exist, the integration owns **Use Auto Display-Off**. Removing every entry hands it
-  back to **Auto display off** and then to automations. A schedule boundary does not count as a touch.
+- While entries exist, the integration owns **Use Auto-Dimming** and **Use Auto Display-Off**: the
+  active entry sets both. Removing every entry hands them back to **Auto dimming** and **Auto display
+  off** and then to automations. A schedule boundary does not count as a touch.
 
 ## Sounds
 
@@ -246,7 +249,7 @@ logger:
 
 ## Updates
 
-The **Update settings** card in the **Updates** sidebar controls checks and installs for this device;
+The **Update settings** card under the installed versions in the **Updates** sidebar controls checks and installs for this device;
 see [Updating](../update.md#update-settings).
 
 **Repair display**, under the installed versions in the **Updates** sidebar, restores a display the

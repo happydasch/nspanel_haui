@@ -35,7 +35,7 @@ export function clockLabel(minutes) {
 export function windowTone(entry) {
   if (!entry) return 'unknown';
   if (entry.display_off === true) return 'off';
-  if (entry.brightness_dim != null) return 'dim';
+  if (entry.brightness_dim != null && entry.auto_dimming !== false) return 'dim';
   if (entry.brightness != null) return 'lit';
   return 'silent';
 }
@@ -72,7 +72,10 @@ export function windowSummary(entry) {
   if (entry.brightness != null) {
     parts.push(t('Brightness {value}%').replace('{value}', String(entry.brightness)));
   }
-  if (entry.brightness_dim != null) {
+  // Dimming off keeps the display at that brightness: the dimmed value an
+  // entry still holds does not apply.
+  if (entry.auto_dimming === false) parts.push(t('No dimming'));
+  else if (entry.brightness_dim != null) {
     parts.push(t('Dimmed {value}%').replace('{value}', String(entry.brightness_dim)));
   }
   if (entry.sound === false) parts.push(t('Silent'));
@@ -92,7 +95,9 @@ function blockLabel(tone, entry) {
       ? t('Brightness {value}%').replace('{value}', String(entry.brightness))
       : t('Brightness');
   }
-  return t('Silent');
+  // A window with no brightness of its own changes the sound, the dimming or
+  // nothing at all: the summary already says which of those it is.
+  return windowSummary(entry);
 }
 
 /** A moment on the rail as the rail's own percentage. @param {number} minutes */
@@ -241,6 +246,9 @@ export function scheduleCard({ devices, className = '', onEdit = null }) {
         titleId: 'haui-schedule-heading',
       })}
       ${active ? badge(t('{count} in a window').replace('{count}', String(active)), 'neutral') : nothing}
+      ${next ? html`<p class="haui-schedule-next">
+        ${t('Next {time}').replace('{time}', atLabel)} · ${next.names.join(', ')} · ${next.what}
+      </p>` : nothing}
     </header>
     <div class="haui-schedule-ticks" aria-hidden="true">
       <span></span>
@@ -257,9 +265,6 @@ export function scheduleCard({ devices, className = '', onEdit = null }) {
         <li><span class="haui-schedule-swatch is-none"></span>${t('Device settings')}</li>
         <li>${icon('brightness')}${t('Sun boundary')}</li>
       </ul>
-      ${next ? html`<p class="haui-schedule-next">
-        ${t('Next {time}').replace('{time}', atLabel)} · ${next.names.join(', ')} · ${next.what}
-      </p>` : nothing}
     </footer>
   </section>`;
 }

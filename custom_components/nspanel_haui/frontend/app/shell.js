@@ -234,8 +234,10 @@ class NSPanelEditor extends LitElement {
     if (routeDevice !== this.__routeDevice) {
       const left = this.__routeDevice;
       this.__routeDevice = routeDevice;
-      // Fleet's Logs sidebar belongs to Fleet: Forward into a device closes it too.
-      if ((left || this._isOverlayOpen('logs')) && this._closeSidebarForRouteChange()) return;
+      // Fleet's Logs and settings sidebars belong to Fleet: Forward into a
+      // device closes them too.
+      const fleetSidebar = this._isOverlayOpen('logs') || this._isOverlayOpen('device-settings');
+      if ((left || fleetSidebar) && this._closeSidebarForRouteChange()) return;
     }
     const state = this._store.getState();
     // Status polls commit a new `byName` every 5 s; only rebuild the panel
@@ -872,15 +874,14 @@ class NSPanelEditor extends LitElement {
   /* ── device settings and YAML ─────────────────────────────────────── */
 
   /**
-   * Open the selected device's settings in the sidebar, on its Device screen.
-   * Opened from another sidebar (the Panels view's Schedule and Gestures
-   * buttons), they go on top of it on that group; closing them returns there.
+   * Open the selected device's settings in the sidebar, over the screen that is
+   * showing: Fleet's schedule rows open them on the Screen group without
+   * leaving Fleet, closing them returns there.
    * @param {string[]} [sections] - the group to open, e.g. ['screen']
    */
   _openSettings(sections = []) {
     const name = this._selectedDevice;
     if (!name) return;
-    this._ensureDeviceRoute(name);
     this._deviceSettingsSection = sections[0] ?? null;
     this._loadDeviceConfig(name);
     this._openDeviceConfig();
@@ -1166,6 +1167,11 @@ class NSPanelEditor extends LitElement {
   /** @param {any} event */
   async _onDeviceConfigSave(event) {
     return DeviceConfig.onDeviceConfigSave(this, event);
+  }
+
+  /** The settings sidebar's body, for the screens that open it. @param {string} name */
+  _renderDeviceSettings(name) {
+    return DeviceSidebars.renderDeviceSettings(this, name);
   }
 
   /* ── backups sidebar ──────────────────────────────────────────────── */

@@ -38,8 +38,8 @@ from ..abstract.haui_panel import HAUIPanel
 from ..abstract.mixins.entity_bar_mixin import EntityBarMixin, item_bar_option
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_NEXT_PAGE
+from ..picture.image_program import Rect
 from ..utils.icon import parse_text_icons
-from ..utils.image_program import Rect
 from ..utils.text import TextBox, fit_line, fit_text, picture_label
 from ..version import firmware_supports_draw_runs
 
@@ -71,8 +71,8 @@ DEFAULT_PAGES: list[dict[str, str]] = [
 #: of each HMI. A Nextion reads back a widget's ``.txt`` and ``.val``, never its position or
 #: size, so the values are the ones its layout was compiled from.
 PICTURE_RECT: dict[str, Rect] = {
-    "landscape": Rect(12, 65, 426, 190),
-    "portrait": Rect(12, 55, 296, 290),
+    "landscape": Rect(12, 60, 426, 190),
+    "portrait": Rect(12, 60, 296, 290),
 }
 
 #: The page's text widget per orientation, as the HMIs compile it (w, h, borderw,
@@ -250,11 +250,13 @@ class InfoPage(EntityBarMixin, HAUIPage):
         self._current_page = 0
         self._font = _AUTO_FONTS[-1]
         self._sent_font: int | None = None
-        # the picture: its address, whether the display holds it, and a token that
-        # drops an answer meant for content that is no longer shown
+        # the picture: its address, whether the display holds it, a token that
+        # drops an answer meant for content that is no longer shown, and whether
+        # this page's own pass is still painting one
         self._picture_url = ""
         self._picture_shown = False
         self._picture_token = 0
+        self._picture_drawing = False
         self._picture_supported = False
 
     def start_panel(self, panel: HAUIPanel) -> None:
@@ -297,8 +299,9 @@ class InfoPage(EntityBarMixin, HAUIPage):
         self.update_entity_bar()
 
     def _stop_panel(self, panel: HAUIPanel) -> None:
-        # a picture still on its way belongs to a panel that is gone
-        self._picture_token += 1
+        # a picture still on its way, and a pass still painting one, belong to a
+        # panel that is gone
+        self._drop_picture()
 
     def _plan_pages(self, pages: list[PageContent]) -> None:
         """What each page shows, its text in the largest font that holds it.
@@ -394,12 +397,11 @@ class InfoPage(EntityBarMixin, HAUIPage):
     def _show_text(self, text: str) -> None:
         """Show a page's text; the text widget covers the picture area.
 
-        A picture still on its way belongs to content that is no longer shown: the
-        token drops it, so a slow fetch cannot paint over the text.
+        A picture still on its way, or a pass still painting one, belongs to content
+        that is no longer shown: the first is dropped by the token, the second cut,
+        so neither paints over the text (``_drop_picture``).
         """
-        self._picture_token += 1
-        self._picture_url = ""
-        self._picture_shown = False
+        self._drop_picture()
         self.set_component_text(self.COMPONENTS.text_area, text)
         self.show_component(self.COMPONENTS.text_area)
 
@@ -409,9 +411,9 @@ class InfoPage(EntityBarMixin, HAUIPage):
             # a refresh repaints widgets, not the page: the picture stays as it is
             return
         if self._picture_url != url:
+            # the area belongs to another picture now, so the one it holds goes first
+            self._drop_picture()
             self._picture_url = url
-            self._picture_shown = False
-            self._picture_token += 1
             if self._picture_supported:
                 self.app.request_picture(
                     url,
@@ -423,6 +425,30 @@ class InfoPage(EntityBarMixin, HAUIPage):
         self.set_component_text(self.COMPONENTS.text_area, label)
         self.show_component(self.COMPONENTS.text_area)
 
+    def _drop_picture(self) -> None:
+        """Give the picture area back: what still paints it belongs to content that is gone.
+
+        Pagination keeps the display on the same page, so nothing else ends a pass
+        that is drawing the picture: the slices still to come would paint the
+        previous page's picture over the text that replaced it - or over the next
+        page's picture - for as long as the whole pass took. The token drops a
+        picture still on its way, the cancel the one already painting, and the
+        address is forgotten so the page that comes back paints it again.
+
+        Only this page's own pass is cut: a service image drawn onto the area is
+        somebody else's picture to finish.
+        """
+        self._picture_url = ""
+        self._picture_shown = False
+        self._picture_token += 1
+        if self._picture_drawing:
+            self._picture_drawing = False
+            self.cancel_draw()
+
+    def _picture_painted(self, _ok: bool) -> None:
+        """This page's pass settled: there is nothing left of it to cut."""
+        self._picture_drawing = False
+
     def _picture_ready(
         self, token: int, runs: list[str] | None, error: BaseException | None
     ) -> None:
@@ -430,15 +456,19 @@ class InfoPage(EntityBarMixin, HAUIPage):
         if token != self._picture_token:
             # other content, another page, another panel or a closed page took its place
             return
-        if error is not None or not runs:
+        if error is not None:
             self.log(
-                f"info page: {self._picture_url} was not drawn"
-                f" ({error or 'no picture in it'}); its name stays",
+                f"info page: {self._picture_url} was not drawn ({error}); its name stays",
                 level="WARNING",
             )
             return
+        if not runs:
+            # nothing to draw - a render has no program for this picture: its name
+            # stays, and that is not a failure to warn about
+            return
         self._picture_shown = True
-        self.draw_runs(runs, rect=self.picture_rect)
+        self._picture_drawing = True
+        self.draw_runs(runs, rect=self.picture_rect, on_done=self._picture_painted)
         with self.rec_cmd:
             self.hide_component(self.COMPONENTS.text_area)
 

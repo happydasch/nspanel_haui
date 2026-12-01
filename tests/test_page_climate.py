@@ -27,8 +27,8 @@ def _climate(state="heat", **attrs):
     return Entity(state, attributes)
 
 
-def _show(entity, *, unit="°C", variant="dark", **panel_cfg):
-    app = PageApp({"climate.living": entity}, temperature_unit=unit)
+def _show(entity, *, unit="°C", variant="dark", portrait=False, **panel_cfg):
+    app = PageApp({"climate.living": entity}, temperature_unit=unit, portrait=portrait)
     app.theme = Theme(variant)
     cfg = {"type": "climate", "item": {"item": "climate.living"}}
     cfg.update(panel_cfg)
@@ -47,7 +47,7 @@ def test_no_selected_item_hides_temperature_and_power():
 
     assert 'tTemp.txt=""' in app.cmds
     assert "vis bFncRSec,0" in app.cmds
-    page.callback_function_component("bFncRSec", "power_off")
+    page.callback_function_component("bFncRSec", "power")
 
     assert entity.calls == []
 
@@ -252,36 +252,123 @@ def test_setpoint_layout_follows_each_state_update():
 # hvac modes
 
 
+def _last_vis(cmds, name):
+    return [cmd for cmd in cmds if cmd.startswith(f"vis {name},")][-1]
+
+
 def test_hvac_modes_default_to_entity_modes():
     entity = _climate(hvac_modes=["off", "heat", "cool"])
     _app, page = _show(entity)
 
-    page.callback_function_component("btMode2", "hvac_mode")
+    page.callback_function_component("btMode3", "hvac_mode")
+    page.callback_function_component("btMode4", "hvac_mode")
 
-    assert entity.calls == [("set_hvac_mode", {"hvac_mode": "heat"})]
+    assert entity.calls == [
+        ("set_hvac_mode", {"hvac_mode": "heat"}),
+        ("set_hvac_mode", {"hvac_mode": "cool"}),
+    ]
+
+
+def test_off_is_the_header_power_button_and_never_a_mode_button():
+    """Two modes fill the middle two slots: the row carries no off entry."""
+    entity = _climate(hvac_modes=["off", "heat", "cool"])
+    app, _page = _show(entity)
+
+    for name in ("btMode3", "btMode4"):
+        assert _last_vis(app.cmds, name) == f"vis {name},1"
+    for name in ("btMode1", "btMode2", "btMode5", "btMode6"):
+        assert _last_vis(app.cmds, name) == f"vis {name},0"
+    assert "vis bFncRSec,1" in app.cmds
+
+
+def test_four_modes_sit_in_the_middle_of_the_landscape_row():
+    entity = _climate(hvac_modes=["off", "heat", "cool", "dry", "fan_only"])
+    app, _page = _show(entity)
+
+    for name in ("btMode2", "btMode3", "btMode4", "btMode5"):
+        assert _last_vis(app.cmds, name) == f"vis {name},1"
+    for name in ("btMode1", "btMode6"):
+        assert _last_vis(app.cmds, name) == f"vis {name},0"
+
+
+def test_portrait_modes_fill_both_rows_from_their_own_centre():
+    entity = _climate(hvac_modes=["off", "heat", "cool", "dry", "fan_only"])
+    app, _page = _show(entity, portrait=True)
+
+    for name in ("btMode1", "btMode2", "btMode3", "btMode5"):
+        assert _last_vis(app.cmds, name) == f"vis {name},1"
+    for name in ("btMode4", "btMode6"):
+        assert _last_vis(app.cmds, name) == f"vis {name},0"
 
 
 def test_hvac_modes_option_overrides_entity_modes():
+    # a saved off entry is ignored: off belongs to the header's power button
     entity = _climate(hvac_modes=["off", "heat", "cool"])
     app, page = _show(entity, hvac_modes=["cool", "off"])
 
-    page.callback_function_component("btMode1", "hvac_mode")
+    page.callback_function_component("btMode3", "hvac_mode")
 
     assert entity.calls == [("set_hvac_mode", {"hvac_mode": "cool"})]
-    assert "vis btMode3,1" not in app.cmds
+    for name in ("btMode1", "btMode2", "btMode4", "btMode5", "btMode6"):
+        assert _last_vis(app.cmds, name) == f"vis {name},0"
 
 
 def test_hvac_modes_option_skips_modes_the_entity_lacks():
     entity = _climate(hvac_modes=["off", "heat"])
     _app, page = _show(entity, hvac_modes=["dry", "heat"])
 
-    page.callback_function_component("btMode1", "hvac_mode")
+    page.callback_function_component("btMode3", "hvac_mode")
 
     assert entity.calls == [("set_hvac_mode", {"hvac_mode": "heat"})]
 
 
-def _last_vis(cmds, name):
-    return [cmd for cmd in cmds if cmd.startswith(f"vis {name},")][-1]
+def test_a_press_on_an_empty_mode_slot_sends_nothing():
+    entity = _climate(hvac_modes=["off", "heat"])
+    _app, page = _show(entity)
+
+    page.callback_function_component("btMode6", "hvac_mode")
+
+    assert entity.calls == []
+
+
+# header power button
+
+
+def test_header_power_button_switches_the_climate_off_and_on_again():
+    entity = _climate(hvac_modes=["off", "heat", "cool"])
+    _app, page = _show(entity)
+
+    page.callback_function_component("bFncRSec", "power")
+    entity.state = "off"
+    page.callback_function_component("bFncRSec", "power")
+
+    assert entity.calls == [
+        ("set_hvac_mode", {"hvac_mode": "off"}),
+        # Home Assistant's turn_on goes to the entity's first on mode
+        ("set_hvac_mode", {"hvac_mode": "heat"}),
+    ]
+
+
+def test_header_power_button_colour_follows_the_state():
+    entity = _climate()
+    app, page = _show(entity)
+    assert f"bFncRSec.pco={page.get_color('header_accent')}" in app.cmds
+
+    app.cmds.clear()
+    entity.state = "off"
+    page.callback_climate_item("climate.living", "state", None, "off", {})
+
+    assert f"bFncRSec.pco={page.get_color('text_inactive')}" in app.cmds
+
+
+def test_header_power_button_stays_hidden_without_a_mode_to_switch_to():
+    entity = _climate(state="off", hvac_modes=["off"])
+    app, page = _show(entity)
+
+    assert _last_vis(app.cmds, "bFncRSec") == "vis bFncRSec,0"
+    page.callback_function_component("bFncRSec", "power")
+
+    assert entity.calls == []
 
 
 def test_climate_controls_come_back_when_the_entity_is_available_again():
@@ -292,5 +379,7 @@ def test_climate_controls_come_back_when_the_entity_is_available_again():
         entity.state = state
         page.callback_climate_item("climate.living", "state", None, state, {})
 
-    for name in ("bUp", "bDown", "btMode1", "btMode2", "bFan", "bPreset"):
+    for name in ("bUp", "bDown", "btMode3", "bFan", "bPreset"):
         assert _last_vis(app.cmds, name) == f"vis {name},1"
+    # the slots without a mode stay hidden
+    assert _last_vis(app.cmds, "btMode1") == "vis btMode1,0"

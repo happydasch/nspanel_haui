@@ -1145,6 +1145,21 @@ class Nextion final : public NextionBase, public PollingComponent, public uart::
   bool tft_upload_display_fault() const { return this->tft_upload_display_fault_; }
 
   /**
+   * Add a callback for the TFT upload's acknowledged progress.
+   *
+   * It is called with the byte position the display acknowledged and the
+   * file's total size, at most once per 5 % of the file, so a hub can show a
+   * measured transfer rate instead of a guess. Only ESP32 reports it; a
+   * successful upload reboots the panel, so the last report is short of the
+   * total.
+   *
+   * @param callback The void(uint32_t sent, uint32_t total) callback.
+   */
+  template<typename F> void add_upload_progress_callback(F &&callback) {
+    this->upload_progress_callback_.add(std::forward<F>(callback));
+  }
+
+  /**
    * @brief Uploads the TFT file to the Nextion display.
    *
    * This function initiates the upload of a TFT file to the Nextion display. Users can specify a target baud rate for
@@ -1609,6 +1624,13 @@ class Nextion final : public NextionBase, public PollingComponent, public uart::
   std::string tft_upload_error_;
   /// Whether that failure came from the display (see ``tft_upload_display_fault()``).
   bool tft_upload_display_fault_ = false;
+  /// Acknowledged byte position reports, coalesced (see ``add_upload_progress_callback``).
+  CallbackManager<void(uint32_t, uint32_t)> upload_progress_callback_{};
+  /// Next acknowledged position that reports, and the step between reports.
+  uint32_t upload_progress_next_ = 0;
+  uint32_t upload_progress_step_ = 0;
+  /// Report the acknowledged position when it crossed the next step.
+  void report_upload_progress_(uint32_t sent);
   uint32_t content_length_ = 0;
   int tft_size_ = 0;
   uint32_t original_baud_rate_ = 0;

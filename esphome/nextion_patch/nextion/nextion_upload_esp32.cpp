@@ -236,6 +236,11 @@ int Nextion::upload_by_chunks_(esp_http_client_handle_t http_client, uint32_t &r
         } else {
           range_start = range_end + 1;
         }
+        // The display rewound to the position it acknowledged: report it, so
+        // the hub measures from bytes the display kept instead of counting
+        // the ones it asked to have sent again.
+        this->upload_progress_next_ = 0;
+        this->report_upload_progress_(static_cast<uint32_t>(this->tft_size_) - this->content_length_);
         // The response body may be only partially read; close so the next
         // range request starts on a clean connection.
         esp_http_client_close(http_client);
@@ -256,6 +261,9 @@ int Nextion::upload_by_chunks_(esp_http_client_handle_t http_client, uint32_t &r
         return -1;
       }
 
+      // The display acknowledged this chunk: the acknowledged position is the
+      // only one a transfer rate may be measured from.
+      this->report_upload_progress_(static_cast<uint32_t>(this->tft_size_) - this->content_length_);
       recv_string.clear();
     } else if (read_len == 0) {
       ESP_LOGV(TAG, "HTTP end");
@@ -387,6 +395,10 @@ bool Nextion::upload_tft(uint32_t baud_rate, bool exit_reparse) {
     ESP_LOGV(TAG, "Size check OK");
   }
   this->content_length_ = this->tft_size_;
+  // One report per 5 % of the file (~20 for any size) and a fresh window: a
+  // retry in the same boot starts its own transfer from byte 0.
+  this->upload_progress_step_ = static_cast<uint32_t>(this->tft_size_) / 20;
+  this->upload_progress_next_ = 0;
 
   ESP_LOGD(TAG, "Uploading");
 
@@ -464,6 +476,11 @@ bool Nextion::upload_tft(uint32_t baud_rate, bool exit_reparse) {
   // Proceed with the content download as before
 
   ESP_LOGV(TAG, "Start chunk transfer");
+
+  // The size the hub measures the transfer against, before any chunk lands: a
+  // percentage needs the total, and an install's first report would otherwise
+  // arrive once 5 % of the file was already on the display.
+  this->report_upload_progress_(0);
 
   uint32_t position = 0;
   while (this->content_length_ > 0) {

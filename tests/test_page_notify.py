@@ -10,7 +10,7 @@ from custom_components.nspanel_haui.haui.page.notify import (
     NotifyPage,
 )
 from custom_components.nspanel_haui.haui.utils.color import parse_color_value
-from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
+from custom_components.nspanel_haui.haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
 from custom_components.nspanel_haui.haui.utils.text import fit_text
 
 LAYOUTS = Path(__file__).resolve().parent.parent / "custom_components/nspanel_haui/frontend/virtual"
@@ -372,12 +372,31 @@ class _Draw:
 
     def __init__(self, timeline: list[str]):
         self.timeline = timeline
+        #: how often the page cut a pass short, and the callback it still owed
+        self.cancels = 0
+        self.done = None
 
     def draw_stream_frame(self, runs, on_done=None):
         self.timeline.extend(runs)
         if on_done:
             on_done(True)
         return True
+
+    def hold(self) -> None:
+        """Keep the next pass painting, the way a real draw's slices do."""
+        self.draw_stream_frame = self._hold_frame
+
+    def _hold_frame(self, runs, on_done=None):
+        self.timeline.extend(runs)
+        self.done = on_done
+        return True
+
+    def cancel_draw(self) -> None:
+        """Cut the pass in flight short: the content it painted is gone."""
+        self.cancels += 1
+        done, self.done = self.done, None
+        if done is not None:
+            done(False)
 
 
 class _PictureApp(_App):
@@ -609,6 +628,32 @@ def test_closing_the_popup_gives_the_camera_stream_back():
     page._stop_panel(panel)
 
     assert page.app.stream_stops == 1
+
+
+def test_closing_the_popup_cuts_the_pass_that_paints_its_picture():
+    """The rest of a picture's pass would land over the popup that comes next."""
+    page, panel = _picture_page(image="/local/doorbell.jpg", notification=MEDIUM)
+    page.render_panel(panel)
+    draw = page.app.controller["esphome"]
+    draw.hold()
+    page.app.pictures[0]["on_done"](["fill 154,70,2,2,65535"], None)
+    page.cmds.clear()
+
+    page._stop_panel(panel)
+
+    assert draw.cancels == 1
+    assert page.cmds == []
+
+
+def test_a_popup_that_paints_nothing_of_its_own_cuts_nothing():
+    """A popup showing a message must not cut a service image drawn onto the page."""
+    page, panel = _picture_page(notification=MEDIUM)
+    page.render_panel(panel)
+    draw = page.app.controller["esphome"]
+
+    page._stop_panel(panel)
+
+    assert draw.cancels == 0
 
 
 def test_a_picture_answer_after_the_popup_closed_is_dropped():

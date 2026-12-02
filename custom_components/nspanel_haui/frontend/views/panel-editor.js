@@ -23,9 +23,8 @@ import { countBadge } from '../ui/badge.js';
 import { sidebarFooterStyles } from '../styles/sidebar-footer.js';
 import { panelEditorStyles } from '../styles/panel-editor-styles.js';
 
-// Options that hold the panel's list of items, an info panel's pages included: the
-// section heading counts what each of them holds.
-const ITEM_LIST_KINDS = ['item_list', 'list_items', 'list_ints', 'list_entities', 'list_content'];
+// Options that hold the panel's list of items.
+const ITEM_LIST_KINDS = ['item_list', 'list_items', 'list_ints', 'list_entities'];
 /**
  * What an option field shows under itself: its error or warning, and those of
  * its list entries (`fld-<key>-<index>`) by index.

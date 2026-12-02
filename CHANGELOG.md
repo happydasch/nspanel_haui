@@ -145,9 +145,6 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Fixed
 
-- Editor: an **Info** panel's *Pages* field reports how many pages it holds — beside the field and in
-  its **Content** heading, which counted only item lists and said `0` next to a panel of three pages
-  ([Info](docs/user/panels/tools.md#info))
 - Editor: a **Latest events** row's level badge sits on its message's first line again instead of
   4 px below it, where the warning and error discs read as dropped against the text, and the rail
   stops at the last badge's centre

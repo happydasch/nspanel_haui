@@ -95,9 +95,7 @@ that do not belong to an entity: the house rules, the Wi-Fi password, a floor pl
 | **Shortcuts** | | Up to six entities shown as buttons under the text area; tap one to switch it, or to open its panel. |
 
 A new panel starts on two demo pages — a text, and the page that explains the next-page button — which
-you replace with your own. An Info panel takes as many pages as you need: **+ Add text page** and
-**+ Add picture page** add one each, the count beside **Pages** follows them, and the **Content**
-heading counts them too. The arrows put the pages in order and the bin removes one.
+you replace with your own. The arrows put the pages in order and the bin removes one.
 
 A **text** page holds as many lines as you like, and they stay together. It also draws **icons**: write
 a name the way Home Assistant writes it, and the panel shows the icon in its place.

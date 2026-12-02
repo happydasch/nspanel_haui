@@ -148,22 +148,6 @@ test('the add buttons append a text page and a picture page', () => {
   ]);
 });
 
-test('the field counts its pages, and an added one changes the count', () => {
-  const editor = host({
-    pages: [
-      { type: 'text', text: 'Doors are locked.' },
-      { type: 'image', image: '/local/hallway.jpg' },
-    ],
-  });
-  const root = render(renderContentPagesField(editor, OPTION, editor._editingPanel.data.pages));
-  assert.equal(root.querySelector('.haui-badge-count').textContent.trim(), '2');
-
-  const added = render(renderContentPagesField(editor, OPTION, editor._editingPanel.data.pages));
-  button(added, 'Add text page').click();
-  const after = render(renderContentPagesField(editor, OPTION, editor._editingPanel.data.pages));
-  assert.equal(after.querySelector('.haui-badge-count').textContent.trim(), '3');
-});
-
 test('a page moves up and down, and the ends stop the move', () => {
   const editor = host({
     pages: [

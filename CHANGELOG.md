@@ -131,6 +131,11 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   and the mark is small enough (11 px in the 19 px disc) that the tint rings it, where the same thin
   outline triangle filled the disc to its edge and read as a clipped circle rather than a warning
   ([Fleet screen regions](docs/develop/frontend.md#fleet-screen-regions))
+- Panel: an **Info** panel's picture arrives whole — the text area was hidden *after* the pass that paints
+  the picture had started, and hiding a widget repaints its whole rectangle, so the passes still to come
+  only painted the blocks they had planned as changed and the rest of the picture stayed black holes; the
+  widget now goes before the first fill, the way a notification's picture does
+  ([Panel Info](docs/user/panels/tools.md#info))
 
 ## [0.6.1] — 2026-11-30
 

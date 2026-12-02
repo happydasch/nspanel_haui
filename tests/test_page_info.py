@@ -168,13 +168,19 @@ def test_the_panel_asks_the_hub_for_its_picture_in_that_area():
     assert "vis tText,1" in _commands(app)
 
 
-def test_the_painted_picture_takes_the_placeholder_away():
+def test_the_painted_picture_takes_the_placeholder_away_before_its_first_fill():
+    """Hiding the text area repaints its rectangle, so it cannot land under the pass.
+
+    Only a plan's first pass covers the area; every pass after it paints just the
+    blocks the one before got wrong (``image_program``), so a repaint beneath a
+    running pass stays as a hole the picture never fills.
+    """
     app, _page = _show([{"type": "image", "image": _PICTURE}])
     _clear(app)
 
     app.cover(["fill 12,65,10,10,1"])
 
-    assert _commands(app) == ["fill 12,65,10,10,1", "vis tText,0"]
+    assert _commands(app) == ["vis tText,0", "fill 12,65,10,10,1"]
 
 
 def test_a_portrait_panel_paints_the_portrait_picture_area():

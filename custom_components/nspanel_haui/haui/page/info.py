@@ -468,9 +468,14 @@ class InfoPage(EntityBarMixin, HAUIPage):
             return
         self._picture_shown = True
         self._picture_drawing = True
-        self.draw_runs(runs, rect=self.picture_rect, on_done=self._picture_painted)
+        # Hiding the text area repaints its whole rectangle, so it goes before the
+        # fills: only the first pass of a plan covers the area (``image_program``),
+        # every pass after it paints just the blocks the one before got wrong, so a
+        # repaint under a running pass stays as a hole the rest of the picture
+        # never fills.
         with self.rec_cmd:
             self.hide_component(self.COMPONENTS.text_area)
+        self.draw_runs(runs, rect=self.picture_rect, on_done=self._picture_painted)
 
     # callback
 

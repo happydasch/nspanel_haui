@@ -1386,3 +1386,93 @@ def test_a_changed_carousel_starts_over_and_an_unchanged_one_continues():
     nav._resolve_idle_panels()
     nav.open_idle_panel()
     assert nav.opened == ["id-clock", "id-clocktwo", "id-clock"]
+
+
+# --- the idle page carousel keeps turning while the page stays --------------
+
+
+def _turning_nav(**device_cfg) -> "HAUINavigationController":
+    """A nav showing its first idle panel, with the carousel's turn due."""
+    nav = _carousel_nav(
+        ["clock", "clocktwo", "weather"],
+        idle_panel="clock",
+        idle_panel_extra="clocktwo, weather",
+        timeout_page=30,
+        **device_cfg,
+    )
+    nav.panel = DummyPanel("home")
+    nav.page = FakePage(page_id=3, started=True)
+    nav._resume_pending = False
+    nav.open_idle_panel(autostart=True)
+    nav.opened.clear()
+    return nav
+
+
+def test_the_idle_carousel_shows_the_next_page_after_the_page_timeout():
+    """A device nobody touches cycles its idle pages instead of sitting on one."""
+    nav = _turning_nav()
+    nav._activity_ts = time.monotonic()  # the user's last interaction is irrelevant
+
+    nav._idle_rotate_ts = time.monotonic() - 31
+    nav._check_inactivity({})
+
+    assert nav.opened == ["id-clocktwo"]
+    assert nav.idle_panel_active is True
+
+
+def test_the_idle_carousel_waits_for_the_next_turn():
+    nav = _turning_nav()
+
+    nav._idle_rotate_ts = time.monotonic() - 5
+    nav._check_inactivity({})
+
+    assert nav.opened == []
+
+
+def test_a_single_idle_panel_does_not_rotate():
+    nav = _carousel_nav(["clock"], idle_panel="clock", timeout_page=30)
+    nav.panel = DummyPanel("home")
+    nav.page = FakePage(page_id=3, started=True)
+    nav._resume_pending = False
+    nav.open_idle_panel(autostart=True)
+    nav.opened.clear()
+
+    nav._idle_rotate_ts = time.monotonic() - 31
+    nav._check_inactivity({})
+
+    assert nav.opened == []
+
+
+def test_a_page_that_holds_automatic_switching_keeps_the_idle_carousel_still():
+    """An enlarged QR code or camera picture is watched for longer than a timeout."""
+    nav = _turning_nav()
+    nav.page = FakePage(page_id=3, started=True, suspended=(AUTO_PAGE_HOLD,))
+
+    nav._idle_rotate_ts = time.monotonic() - 31
+    nav._check_inactivity({})
+
+    assert nav.opened == []
+
+
+def test_a_suspended_idle_session_does_not_rotate():
+    """A popup opened from the idle page keeps the page under it as it is."""
+    nav = _turning_nav()
+    nav._idle_panel_suspended = True
+
+    nav._idle_rotate_ts = time.monotonic() - 31
+    nav._check_inactivity({})
+
+    assert nav.opened == []
+
+
+def test_the_carousel_does_not_re_arm_the_wake_touch_guard():
+    """Turning on its own is no fresh idle entry: a dark display was already armed."""
+    nav = _turning_nav()
+    armed = []
+    nav.app.device.on_idle_page_opened = lambda: armed.append(True)
+    nav._idle_rotate_ts = time.monotonic() - 31
+
+    nav._check_inactivity({})
+
+    assert nav.opened == ["id-clocktwo"]
+    assert armed == []

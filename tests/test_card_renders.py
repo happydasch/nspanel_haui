@@ -175,13 +175,16 @@ def test_demo_clock_and_weather_cards_show_the_sample_forecast(hub_loop):
     renders = sample_world.render_every_card(hub_loop, "eu")
 
     clock = renders["clock"]["commands"]
-    assert "vis tMainIcon,1" in clock
-    assert any(cmd.startswith("tMainText.txt=") and cmd.endswith('18°C"') for cmd in clock)
-    assert 'tSubText.txt="1013hPa"' in clock
+    assert "vis tIcon,1" in clock
+    # Both pages draw their entries on the top line and after the date.
+    assert any(cmd.startswith("tTop.txt=") and "Inside 21.5" in cmd for cmd in clock), clock
+    assert any(cmd.startswith("tDate.txt=") and "Outside 18.5" in cmd for cmd in clock), clock
     weather = renders["weather"]["commands"]
     assert "vis f1Icon,1" in weather
     assert 'f1Val.txt="24°C"' in weather
     assert 'f1SubVal.txt="13°C"' in weather
+    assert any(cmd.startswith("tTop.txt=") and "Outside 18.5" in cmd for cmd in weather), weather
+    assert any(cmd.startswith("tDate.txt=") and "Humidity 48" in cmd for cmd in weather), weather
 
 
 def test_demo_entity_panels_show_the_controls_their_sample_entity_supports(hub_loop):
@@ -195,6 +198,11 @@ def test_demo_entity_panels_show_the_controls_their_sample_entity_supports(hub_l
     vacuum = renders["vacuum"]["commands"]
     for widget in ("bFan", "bAction", "bHome", "bLocate"):
         assert f"vis {widget},1" in vacuum
+    # The sample vacuum cleans by area and spot-cleans, and Home Assistant maps
+    # rooms to it, so its card shows both extra buttons.
+    assert 'bAdd1.txt="Rooms"' in vacuum
+    assert 'bAdd2.txt="Spot"' in vacuum
+    assert "vis bAdd1,1" in vacuum and "vis bAdd2,1" in vacuum
 
 
 @pytest.mark.parametrize(

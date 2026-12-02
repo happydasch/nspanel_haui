@@ -154,6 +154,43 @@ const weatherSlot = () => ({
 });
 
 /**
+ * The installation's camera, when it has one: a camera is not a room's, so the
+ * page reads the whole installation instead of the chosen area.
+ */
+const cameraSlot = () => ({
+  item: '', domain: 'camera', when: 'camera', installation: true,
+});
+
+/** The toggle that adds a preset's camera page, offered only with a camera. */
+const cameraToggle = () => ({
+  key: 'camera',
+  label: t('Add a camera page'),
+  description: t('The camera\'s live picture, refreshed several times a second.'),
+  when: 'camera',
+});
+
+/**
+ * The toggle that adds a preset's info page: a page of the user's own text or
+ * picture, which the setup starts with a placeholder and the editor fills in.
+ */
+const infoToggle = () => ({
+  key: 'info',
+  label: t('Add an info page'),
+  description: t('A page of your own: write a text or pick a picture for it in the editor.'),
+  default: false,
+});
+
+/**
+ * A preset's info page content: one text page holding a placeholder, which the
+ * editor replaces. An info panel is the user's own words, so the setup starts
+ * it with something that says how to fill it in rather than an empty page.
+ */
+const infoPage = () => ({
+  type: 'text',
+  text: t('Write your own text, or pick a picture for this page, in the editor.'),
+});
+
+/**
  * The preset's pages as navigation pages - the setting the panel editor calls
  * **Show in navigation**, which decides whether a page is reached by swiping and
  * from the header buttons, or stays a stacked page only something opens.
@@ -263,12 +300,10 @@ export function presets() {
             title: t('Clock'),
             show_time_date: true,
             show_weather: true,
-            show_home_temp: true,
             show_notifications: true,
             item: weatherSlot(),
-            inside_temp_item: { item: '', sensor: 'temperature', optional: true },
+            info_items: [sensorSlot('temperature', 'mdi:thermometer', true)],
             items: [
-              sensorSlot('temperature', 'mdi:thermometer', true),
               sensorSlot('humidity', 'mdi:water-percent', true),
               sensorSlot('power', 'mdi:flash', true),
               sensorSlot('battery', 'mdi:battery', true),
@@ -359,6 +394,22 @@ export function presets() {
           panel: { type: 'vacuum', title: t('Vacuum'), item: { item: '', domain: 'vacuum' } },
         },
         {
+          id: 'camera',
+          role: 'page',
+          when: 'camera',
+          panel: { type: 'camera', title: t('Camera'), item: cameraSlot() },
+        },
+        {
+          id: 'info',
+          role: 'page',
+          when: 'info',
+          panel: {
+            type: 'info',
+            title: t('Info'),
+            pages: [infoPage()],
+          },
+        },
+        {
           id: 'clock',
           role: 'idle',
           when: 'idle',
@@ -379,6 +430,8 @@ export function presets() {
           description: t('Start, pause and dock the robot.'),
           when: 'vacuum',
         },
+        cameraToggle(),
+        infoToggle(),
       ],
     },
     {
@@ -410,10 +463,9 @@ export function presets() {
             title: t('Weather'),
             forecast_type: 'daily',
             show_time_date: true,
-            show_home_temp: true,
             item: weatherSlot(),
-            inside_temp_item: { item: '', sensor: 'temperature', optional: true },
-            info_items: [sensorSlot('temperature', 'mdi:thermometer'), sensorSlot('humidity', 'mdi:water-percent')],
+            info_items: [sensorSlot('temperature', 'mdi:thermometer', true)],
+            date_items: [sensorSlot('humidity', 'mdi:water-percent', true)],
           },
         },
         {
@@ -468,6 +520,12 @@ export function presets() {
           },
         },
         {
+          id: 'camera',
+          role: 'page',
+          when: 'camera',
+          panel: { type: 'camera', title: t('Camera'), item: cameraSlot() },
+        },
+        {
           id: 'clock',
           role: 'idle',
           when: 'idle',
@@ -477,6 +535,7 @@ export function presets() {
       toggles: [
         navigationToggle(true),
         idleToggle(false),
+        cameraToggle(),
       ],
     },
     {

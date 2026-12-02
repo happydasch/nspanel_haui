@@ -29,13 +29,42 @@ class _Panel:
         return "Wifi"
 
 
+class _InfoItem:
+    """A text item beside the code, or the empty place a skip entry keeps."""
+
+    def __init__(self, *, skip=False, name="", value="", icon=""):
+        self.skip = skip
+        self.name = name
+        self.value = value
+        self.icon = icon
+
+    def is_skip(self):
+        return self.skip
+
+    def get_name(self):
+        return self.name
+
+    def get_value(self):
+        return self.value
+
+    def get_icon(self):
+        return self.icon
+
+
+class _Item:
+    """An item the page draws; a list of them stands for the panel's entries."""
+
+    def is_skip(self):
+        return False
+
+
 def _render(config, items):
     page = QRPage.__new__(QRPage)
     rendered = []
     page.app = SimpleNamespace(device=SimpleNamespace(is_portrait=False))
     page.texts = {}
     page.set_component_text = lambda component, text: page.texts.__setitem__(component.name, text)
-    page._build_items_from_panel = lambda panel, key: items
+    page._build_items_from_panel = lambda panel, key: [_Item() for _ in items]
     page._render_items = lambda items: rendered.append("items")
     page._render_text = lambda panel: rendered.append("text")
     page._apply_zoom_state = lambda: None
@@ -128,6 +157,32 @@ def test_configured_items_replace_network_text():
 
 def test_network_text_without_items():
     assert _render({}, []).rendered == ["text"]
+
+
+def test_a_skipped_text_item_keeps_its_slot_but_draws_nothing():
+    """A skip entry is an empty place beside the code, and Q2 keeps its item."""
+    page = QRPage.__new__(QRPage)
+    page.texts = {}
+    page.set_component_text_color = lambda component, color: None
+    page._set_info_text_colors = lambda: None
+    page.set_component_text = lambda component, text: page.texts.__setitem__(component.name, text)
+    skip, shown = _InfoItem(skip=True), _InfoItem(name="Temp", value="21", icon="temp")
+
+    page._render_items([skip, shown])
+
+    assert page.texts["q1Icon"] == ""
+    assert page.texts["q1Title"] == ""
+    assert page.texts["q2Icon"] == "temp"
+    assert page.texts["q2Title"] == "Temp"
+    assert page.texts["q2Text"] == "21"
+
+
+def test_only_skipped_entries_are_no_items_to_draw():
+    """Two empty places leave the network text in charge of the area."""
+    skip = _InfoItem(skip=True)
+
+    assert QRPage._has_item_content([skip, skip]) is False
+    assert QRPage._has_item_content([skip, _InfoItem()]) is True
 
 
 def test_title_is_shown_with_text_items_too():

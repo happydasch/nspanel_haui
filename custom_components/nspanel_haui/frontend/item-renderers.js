@@ -494,6 +494,13 @@ export function renderItemListField(host, opt, currentValue, feedback = {}) {
     host._itemListData[opt.key] = list;
   }
 
+  // A page whose items sit in fixed places (`slots`, else the list's cap) shows
+  // every place at once: the ones the panel does not use are skip entries, so a
+  // place is filled in rather than added.
+  const slots = Number(opt.slots ?? opt.max_items ?? 0) || 0;
+  const places = host._itemListData[opt.key];
+  while (slots && places.length < slots) places.push({ item: null });
+
   const id = `fld-${opt.key}`;
   const entities = host._itemListData[opt.key] || [];
   const domain = opt.domain || "";
@@ -531,7 +538,11 @@ export function renderItemListField(host, opt, currentValue, feedback = {}) {
                 host.requestUpdate();
               },
               onRemove: () => {
-                host._itemListData[opt.key] = host._itemListData[opt.key].filter((_, idx) => idx !== i);
+                const list = host._itemListData[opt.key];
+                // A place in a fixed row of places empties instead of closing
+                // up, so the items after it keep their places.
+                if (slots) list[i] = { item: null };
+                else list.splice(i, 1);
                 host.requestUpdate();
               },
             },
@@ -561,8 +572,12 @@ export function renderItemListField(host, opt, currentValue, feedback = {}) {
         ? ""
         : (() => {
             const max = opt.max_items;
+            // A list at its cap has nothing left to offer, and a fixed list of
+            // places says so by showing them all.
             if (max != null && entities.length >= max) {
-              return html`<div class="haui-item-list-limit">${t("Maximum {max} items").replace("{max}", max)}</div>`;
+              return slots
+                ? ""
+                : html`<div class="haui-item-list-limit">${t("Maximum {max} items").replace("{max}", max)}</div>`;
             }
             return addButton({
               label: t("Add Item"),

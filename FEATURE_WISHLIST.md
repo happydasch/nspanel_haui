@@ -34,11 +34,12 @@ Content and everyday use, opened by **0.6.0**: pictures on the panel — an imag
 draws by itself, a media panel that shows its cover and a camera page that keeps its
 snapshot current, plus an info panel of pages you write or upload — carried on by
 **0.6.1** with pictures in a notification and a refreshed background set, and by **0.6.2**
-with the Fan panel, a value button beside every slider and the tilt on a cover's own
-slider. What the rest of the cycle carries: the pages themselves — a graph, templated text,
-a second slider for a cover's tilt, water heater and humidifier, an energy view, the spare
-climate slots — and the idle and disconnected-page behaviour, plus the options that make a
-panel feel finished. Other candidates remain in the open pool until selected for it.
+with the Fan panel, a value button beside every slider, the tilt on a cover's own slider and
+the vacuum page's rooms. What the rest of the cycle carries: the pages themselves — a graph,
+templated text, a cover's position and tilt on two sliders at once, water heater and humidifier,
+an energy view, the spare climate slots — and a navigable idle page beside the disconnected-page
+behaviour, plus the options that make a panel feel finished. Other candidates remain in the open
+pool until selected for it.
 
 ### Panels
 

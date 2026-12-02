@@ -503,7 +503,7 @@ Every one of the 22 pages starts its `Preinitialize` with `sendme`, exactly once
 | settings | solid | 41 | 26 | 1 | 8 | zeroes both sliders, resets both percentage labels |
 | system | picture 3 | 16 | 0 | 4 | 0 | first-run QR and spinner, see below |
 | timer | solid | 77 | 53 | 11 | 8 | |
-| vacuum | solid | 71 | 43 | 11 | 12 | |
+| vacuum | solid | 56 | 37 | 7 | 8 | |
 | weather | picture 1 | 101 | 0 | 25 | 29 | background picture on the page and 30 widgets, no theme code |
 
 Four patterns are worth knowing by name:

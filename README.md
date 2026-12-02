@@ -183,10 +183,10 @@ The editor follows your Home Assistant theme. Each screen below is shown in the 
   </tr>
   <tr>
     <td align="center" valign="top" width="50%">
-      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-quick-start-pages-light.png" alt="Second step of the quick start in the light theme: the chosen configuration, its switches and the five pages it creates with each page's render and role" width="100%">
+      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-quick-start-pages-light.png" alt="Second step of the quick start in the light theme: the chosen configuration, its switches and the pages it creates, each with its render and role" width="100%">
     </td>
     <td align="center" valign="top" width="50%">
-      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-quick-start-pages-dark.png" alt="Second step of the quick start in the dark theme: the chosen configuration, its switches and the five pages it creates with each page's render and role" width="100%">
+      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-quick-start-pages-dark.png" alt="Second step of the quick start in the dark theme: the chosen configuration, its switches and the pages it creates, each with its render and role" width="100%">
     </td>
   </tr>
   <tr>

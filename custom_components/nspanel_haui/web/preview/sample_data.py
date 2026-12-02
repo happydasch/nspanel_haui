@@ -95,7 +95,9 @@ SAMPLE_ENTITIES: dict[str, tuple[str, dict[str, Any]]] = {
             "friendly_name": "Robot Vacuum",
             "fan_speed": "medium",
             "fan_speed_list": ["low", "medium", "high"],
-            "supported_features": 12860,
+            # pause, stop, return home, fan speed, locate, state, start, spot clean
+            # and area clean: the sample vacuum offers the page's extra buttons
+            "supported_features": 30268,
         },
     ),
     "sensor.robot_battery": (
@@ -141,6 +143,14 @@ SAMPLE_ENTITIES: dict[str, tuple[str, dict[str, Any]]] = {
             "friendly_name": "Temperature",
             "unit_of_measurement": "°C",
             "device_class": "temperature",
+        },
+    ),
+    "sensor.hallway_humidity": (
+        "48",
+        {
+            "friendly_name": "Hallway Humidity",
+            "unit_of_measurement": "%",
+            "device_class": "humidity",
         },
     ),
     "input_select.mode": (

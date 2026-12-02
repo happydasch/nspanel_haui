@@ -21,13 +21,15 @@ def _vacuum(state="docked", features=BASE_FEATURES):
     return Entity(state, {"friendly_name": "Robo", "supported_features": features})
 
 
-def _show(vacuum, battery=None, **panel_cfg):
+def _show(vacuum, battery=None, clean_areas=None, **panel_cfg):
     entities = {"vacuum.robo": vacuum, "switch.mop": Entity("off", {"friendly_name": "Mop"})}
     if battery is not None:
         entities["sensor.battery"] = battery
     # The device default: a header slot the page leaves unnamed is free for the
     # notification indicator.
     app = PageApp(entities, device_settings={"show_notifications_button": True})
+    if clean_areas is not None:
+        app.clean_areas["vacuum.robo"] = list(clean_areas)
     cfg = {"type": "vacuum", "item": {"item": "vacuum.robo"}}
     cfg.update(panel_cfg)
     panel = HAUIPanel(app, cfg)
@@ -43,13 +45,12 @@ def _press_action(page):
 # item resolution
 
 
-def test_no_selected_vacuum_hides_controls_and_keeps_secondary_items():
-    app, page = _show(None, item=None, items=[{"item": "switch.mop"}])
+def test_no_selected_vacuum_hides_controls():
+    app, page = _show(None, item=None)
 
     assert 'tStatus.txt=""' in app.cmds
     assert "vis bAction,0" in app.cmds
     assert "vis bHome,0" in app.cmds
-    assert "vis bEntity1,1" in app.cmds
     page.callback_function_component(VacuumPage.COMPONENTS.btn_action.name, "action")
 
 
@@ -60,15 +61,14 @@ def test_unavailable_vacuum_displays_note_instead_of_controls():
     assert "vis bAction,0" in app.cmds
 
 
-def test_editor_panel_controls_configured_item_and_keeps_all_secondary_items():
+def test_editor_panel_controls_configured_item():
     vacuum = _vacuum()
-    app, page = _show(vacuum, items=[{"item": "switch.mop"}])
+    app, page = _show(vacuum)
 
     _press_action(page)
 
     assert 'tTitle.txt="Robo"' in app.cmds
     assert vacuum.calls == [("start", {})]
-    assert "vis bEntity1,1" in app.cmds
 
 
 def test_popup_controls_item_passed_by_id():
@@ -231,14 +231,79 @@ def test_a_notification_event_leaves_the_battery_icon_alone():
     assert f'bFncRSec.txt="{get_icon("mdi:battery-90")}"' in app.cmds
 
 
-def test_secondary_item_button_opens_the_items_popup_like_grid():
-    app, page = _show(_vacuum(), items=[{"item": "switch.mop"}])
-    executed = []
-    page.execute_item = executed.append
+# extra buttons: rooms and a spot clean
 
-    page.callback_function_component("bEntity1", "item")
+_ROOMS = [("kitchen", "Kitchen"), ("hall", "Hall")]
 
-    assert [item.get_item_id() for item in executed] == ["switch.mop"]
+
+def _press_extra(page, index=1):
+    page.callback_function_component(f"bAdd{index}", "extra")
+
+
+def test_room_and_spot_buttons_show_for_a_vacuum_that_offers_them():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA | VacuumFeatures.CLEAN_SPOT
+    app, _page = _show(_vacuum(features=features), clean_areas=_ROOMS)
+
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,1"
+    assert _last_vis(app.cmds, "bAdd2") == "vis bAdd2,1"
+    assert 'bAdd1.txt="Rooms"' in app.cmds
+    assert 'bAdd2.txt="Spot"' in app.cmds
+
+
+def test_a_vacuum_without_those_features_keeps_the_extra_buttons_hidden():
+    app, _page = _show(_vacuum(), clean_areas=_ROOMS)
+
+    for name in ("bAdd1", "bAdd2"):
+        assert _last_vis(app.cmds, name) == f"vis {name},0"
+
+
+def test_area_clean_without_a_mapped_room_offers_no_room_button():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA
+    app, _page = _show(_vacuum(features=features))
+
+    assert _last_vis(app.cmds, "bAdd1") == "vis bAdd1,0"
+    assert any("no area is mapped" in message for message in app.logs)
+
+
+def test_an_unavailable_vacuum_hides_the_extra_buttons():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA | VacuumFeatures.CLEAN_SPOT
+    app, _page = _show(_vacuum(state="unavailable", features=features), clean_areas=_ROOMS)
+
+    for name in ("bAdd1", "bAdd2"):
+        assert _last_vis(app.cmds, name) == f"vis {name},0"
+
+
+def test_room_button_lists_the_mapped_rooms():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA
+    app, page = _show(_vacuum(features=features), clean_areas=_ROOMS)
+
+    _press_extra(page, 1)
+
+    key, kwargs = app.navigation.opened[-1]
+    assert key == "popup_select"
+    assert [(item["name"], item["value"]) for item in kwargs["items"]] == [
+        ("Kitchen", "kitchen"),
+        ("Hall", "hall"),
+    ]
+
+
+def test_picking_a_room_cleans_that_area():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA
+    vacuum = _vacuum(features=features)
+    _app, page = _show(vacuum, clean_areas=_ROOMS)
+
+    page.callback_room("hall")
+
+    assert vacuum.calls == [("clean_area", {"cleaning_area_id": ["hall"]})]
+
+
+def test_spot_button_cleans_a_spot():
+    vacuum = _vacuum(features=BASE_FEATURES | VacuumFeatures.CLEAN_SPOT)
+    _app, page = _show(vacuum)
+
+    _press_extra(page, 1)
+
+    assert vacuum.calls == [("clean_spot", {})]
 
 
 def _last_vis(cmds, name):

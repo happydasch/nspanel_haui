@@ -13,18 +13,17 @@ clock itself.
 
 <img src="../../assets/screens/landscape/weather.png" alt="weather panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/weather.png" alt="weather panel, portrait" width="142" height="213">
 
-Current weather, the time and date, optionally a forecast, and up to two more values below it.
+Current weather, the time and date, optionally a forecast, and two lines of readings you fill in.
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| **Item** | — | The weather entity. Optional; without one the panel shows the time and date, with no weather or forecast. |
-| **Info items** | — | Up to 2 entities shown below the weather, for example indoor temperature, humidity or CO2. |
+| **Item** | — | The weather entity. Its icon is the big one; add it to a line to show its temperature. Optional; without one the panel shows the time, the date and your entries. |
+| **Top line** | — | Up to 2 entries on the line beside the weather icon, each drawn as its icon, its name and its value. |
+| **Date line** | — | Up to 2 entries drawn after the date, each as its icon, its name and its value. |
 | **Background** | Dark Color | **Dark Color**, **Light Color** or a decorative picture. |
 | **Forecast type** | Off | **Off**, **Daily** or **Hourly**. A daily row is labelled with its weekday, an hourly row with the time. |
 | **Show weather** | On | Show the large weather icon. |
-| **Show temperature** | On | Show the temperature. |
-| **Show home temperature** | Off | Show the inside temperature next to the weather. |
-| **Inside temperature sensor** | Built-in sensor | Empty uses the NSPanel's built-in temperature sensor. |
+| **Inside temperature sensor** | Built-in sensor | The sensor the inside temperature cycle card reads; empty uses the NSPanel's own. |
 | **Weather icon color** | Color | **Color** colours the icons by condition, **Monochrome** uses the text colour. |
 | **Show notifications** | On | Use the weather icon as the notification bell. |
 
@@ -33,6 +32,15 @@ blinks while they are new, stays visible without blinking once you have seen the
 them, and opens them when tapped. The forecast shows up to 5 entries; fewer leave the remaining places
 empty, and a failed update keeps the last forecast. A daily row shows the day's high with its low
 below it, and each row's icon follows that entry's condition, including `clear-night`.
+
+Each entry is drawn as its icon, its name and its value, so a line says what a reading belongs to. A
+line too narrow for the names drops them and keeps the values, so the landscape model shows two
+readings as icon and value while the wider portrait lines keep the names; an entry you leave without a
+name always draws its icon and value alone, and only a line that still does not fit is cut and ends in
+`..`. A line is hidden while it has nothing to show. In portrait the top line is right-aligned beside
+the icon, so it grows towards the icon as it fills. Add the weather entity itself as an entry to show
+its temperature, and give an entry a **Value** template to show something an entity does not state
+directly, such as `{{ state_attr('weather.home', 'pressure') }} hPa`.
 
 ## Clock
 
@@ -45,13 +53,16 @@ The time and date in large letters, optionally the weather and up to 6 buttons.
 | **Item** | — | A weather entity. Optional; needed for the weather options. |
 | **Background** | Dark Color | See [background](#background). |
 | **Show weather** | On | Show the weather icon. |
-| **Show temperature** | On | Show the temperature and air pressure. |
-| **Show home temperature** | Off | Show the inside temperature next to the weather. |
-| **Inside temperature sensor** | Built-in sensor | Empty uses the NSPanel's built-in temperature sensor. |
+| **Inside temperature sensor** | Built-in sensor | The sensor the inside temperature cycle card reads; empty uses the NSPanel's own. |
 | **Weather icon color** | Color | **Color** colours the icon by condition, **Monochrome** uses the text colour. |
 | **Items** | — | Up to 6 entities shown as buttons at the bottom. |
-| **Info items** | — | Up to 2 entities, each drawn as its icon and value under the weather block; its **Icon** and **Value** fields decide what is shown. |
+| **Top line** | — | Up to 2 entries on the line above the date, each drawn as its icon, its name and its value. |
+| **Date line** | — | Up to 2 entries drawn after the date, each as its icon, its name and its value. |
 | **Show notifications** | On | Show the notification bell. |
+
+The two lines work as they do on the [Weather](#weather) panel: a narrow line drops the names before it
+cuts a value, an entry without a name draws its icon and value alone, and a line with nothing to show
+is hidden.
 
 ## Cycle cards
 

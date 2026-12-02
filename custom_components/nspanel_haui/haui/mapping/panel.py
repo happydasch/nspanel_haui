@@ -215,6 +215,7 @@ def _serialize_option(o: PageOption, language: str) -> dict:
         "domain": o.domain,
         "section": get_translation(o.section, language) if o.section else None,
         "max_items": o.max_items,
+        "slots": o.slots,
         "allow_template": o.allow_template,
         "required": o.required,
         "min": o.min,

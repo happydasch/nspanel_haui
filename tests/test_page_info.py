@@ -540,6 +540,17 @@ def test_the_six_buttons_show_the_panels_items():
     assert "vis bEntity3,0" in shown and "vis bEntity6,0" in shown
 
 
+def test_a_skipped_shortcut_keeps_its_button_empty():
+    """A skip entry holds its place in the row; the next item keeps its own."""
+    app, _page = _show(_ONE_TEXT, items=["light.hall", "skip", "switch.fan"])
+
+    shown = [cmd for cmd in _commands(app) if cmd.startswith("vis bEntity")]
+    assert "vis bEntity1,1" in shown
+    assert "vis bEntity2,0" in shown
+    assert "vis bEntity3,1" in shown
+    assert 'bEntity3.txt="' in " ".join(_commands(app))
+
+
 def test_a_shortcut_press_executes_its_item():
     app, page = _show(_ONE_TEXT, items=["light.hall"])
     executed = []

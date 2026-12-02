@@ -12,8 +12,8 @@ file got (``/api/nspanel_haui/image/…``). A picture is drawn into the info pag
 text area as a program of ``fill`` rectangles - the display has no image buffer (see
 ``haui/page/camera.py``) - and nothing is written there meanwhile: the page's text
 widget goes, so the area holds the picture and nothing else. Nothing names the
-picture, not even on a card: a card is the same render replayed and fetches nothing,
-so its picture page shows the area empty.
+picture, not even on a card: the hub plans the picture before a render starts, so a
+card and a thumbnail show it too (``web/preview/panel_cards.py``).
 
 A text may name an icon - ``mdi:lightbulb``, ``hass:home`` - and the display draws that
 icon's glyph where the name was; every display font carries the MDI set, so the glyph

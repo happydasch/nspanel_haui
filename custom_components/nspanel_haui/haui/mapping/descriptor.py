@@ -120,6 +120,13 @@ class PageOption:
     section: str | None = None
     max_items: int | None = None
     """Maximum number of items allowed in an item_list. ``None`` means unlimited (default)."""
+    slots: int | None = None
+    """How many entries one page of an ``item_list`` shows.
+
+    The editor opens the list with that many places, the unused ones as ``skip``
+    entries, so a place is filled in rather than added. ``None`` falls back to
+    ``max_items``; a list with neither pads nothing.
+    """
     allow_template: bool = False
     """For a ``select``: also offer a Home Assistant template instead of a fixed choice."""
     required: bool = False

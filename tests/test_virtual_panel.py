@@ -29,6 +29,7 @@ from custom_components.nspanel_haui.haui.page.alarm import AlarmPage
 from custom_components.nspanel_haui.haui.page.camera import FULL_RECT, CameraPage, picture_rect
 from custom_components.nspanel_haui.haui.page.clock import ClockPage
 from custom_components.nspanel_haui.haui.page.grid import GridPage
+from custom_components.nspanel_haui.haui.page.info import picture_rect as info_picture_rect
 from custom_components.nspanel_haui.haui.page.light import LightPage
 from custom_components.nspanel_haui.haui.page.media import ICON_RECT
 from custom_components.nspanel_haui.haui.page.notify import picture_rect as notify_picture_rect
@@ -808,7 +809,6 @@ def test_the_browser_learns_which_widgets_show_which_entity(env):
         "type": "weather",
         "key": "weather_0",
         "item": {"item": "weather.home"},
-        "info_items": [{"item": "light.lamp"}],
     }
     cfg = nspanel_haui._build_config_dict(
         {"name": "Hub", "devices": [{"name": "kitchen"}]},
@@ -830,11 +830,7 @@ def test_the_browser_learns_which_widgets_show_which_entity(env):
     clock_map = {"#page": "weather.home", "bEntity1": "light.lamp"}
     _wait(lambda: {"type": "entities", "map": clock_map} in messages)
     sess.send_event(ESPEvent.GESTURE, "swipe_left")
-    weather_map = {
-        "#page": "weather.home",
-        "d1Icon": "light.lamp",
-        "d1Val": "light.lamp",
-    }
+    weather_map = {"#page": "weather.home"}
     _wait(lambda: {"type": "entities", "map": weather_map} in messages)
     _run(env, sess.async_stop())
 
@@ -1534,6 +1530,108 @@ def test_a_card_render_never_writes_the_devices_cover_cache(env):
         _run(env, host.async_stop())
 
 
+def _stub_info_picture(monkeypatch, *, fail: bool = False) -> list[str]:
+    """Serve one flat picture to the hub's downloader; record what it fetched."""
+    from custom_components.nspanel_haui.hub import media_cover
+
+    image = BytesIO()
+    Image.new("RGB", (64, 48), (255, 0, 0)).save(image, format="PNG")
+    fetched: list[str] = []
+
+    class _Response:
+        url = "http://ha.local:8123/local/hallway.png"
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def iter_content(self, chunk: int):
+            yield image.getvalue()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> bool:
+            return False
+
+    class _Requests:
+        @staticmethod
+        def get(url, timeout=None, stream=False):
+            fetched.append(url)
+            if fail:
+                raise media_cover.requests.RequestException("the picture is not there")
+            return _Response()
+
+    monkeypatch.setattr(media_cover, "requests", _Requests)
+    monkeypatch.setattr(media_cover, "base_url", lambda hass: "http://ha.local:8123")
+    return fetched
+
+
+def test_a_card_of_an_info_page_paints_its_picture(env, monkeypatch):
+    """An info page fetches its own picture, which a render may not do.
+
+    The hub downloads and plans it before the card renders, so the card shows the
+    picture the panel would instead of an empty area - and the fills come after the
+    hide that clears the text area, because hiding a widget repaints its rectangle
+    and the simulator clips the fills under it.
+    """
+    fetched = _stub_info_picture(monkeypatch)
+    rect = info_picture_rect(False)
+    panel = {
+        "type": "info",
+        "key": "info_0",
+        "pages": [{"type": "image", "image": "/local/hallway.png"}],
+    }
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        render = _run(env, host.async_render(panel))
+
+        assert fetched == ["http://ha.local:8123/local/hallway.png"], "a path is resolved"
+        runs = [cmd for cmd in render["commands"] if cmd.startswith("fill ")]
+        assert f"fill {rect.x},{rect.y},{rect.w},{rect.h}," in " ".join(runs), (
+            "the picture is planned for the page's own area"
+        )
+        hide = render["commands"].index("vis tText,0")
+        assert render["commands"].index(runs[0]) > hide, "the area goes before its first fill"
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_a_card_of_an_info_text_page_fetches_nothing(env, monkeypatch):
+    """A text page has no picture to plan, so the card downloads nothing."""
+    fetched = _stub_info_picture(monkeypatch)
+    panel = {"type": "info", "key": "info_0", "pages": [{"type": "text", "text": "Hello"}]}
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        render = _run(env, host.async_render(panel))
+
+        assert fetched == []
+        assert not [cmd for cmd in render["commands"] if cmd.startswith("fill ")]
+        assert 'tText.txt="Hello"' in render["commands"]
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_a_card_of_a_picture_that_does_not_arrive_keeps_its_area_empty(env, monkeypatch):
+    """A picture the hub cannot fetch is a warning, not a failed render."""
+    _stub_info_picture(monkeypatch, fail=True)
+    panel = {
+        "type": "info",
+        "key": "info_0",
+        "pages": [{"type": "image", "image": "/local/hallway.png"}],
+    }
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        render = _run(env, host.async_render(panel))
+
+        assert not [cmd for cmd in render["commands"] if cmd.startswith("fill ")]
+        assert "vis tText,0" in render["commands"], "the area stays empty, with no name in it"
+    finally:
+        _run(env, host.async_stop())
+
+
 def _card_host(env, source=None, *, portrait: bool = False):
     """The host as its camera prefetch reads it: one app, maybe a followed device."""
     host = object.__new__(VirtualPanelHost)
@@ -1954,7 +2052,7 @@ def test_every_add_panel_preview_renders_with_sample_data(session, env):
     expected_text = {
         "alarm": "Disarmed",
         "climate": "Living Room",
-        "clock": "18°C",
+        "clock": "21.5",  # the sample sensor the preview puts on its top line
         "cover": "Blind",
         "grid": "Lamp",
         "light": "Lamp",

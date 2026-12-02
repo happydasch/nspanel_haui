@@ -21,6 +21,9 @@ _NAME_BOXES = {
 
 
 class GridPage(PagedItemsMixin, HAUIPage):
+    #: Tiles one page shows; the editor offers that many item places.
+    NUM_GRIDS = 6
+
     DESCRIPTOR = PageDescriptor(
         type_key="grid",
         page_name="grid",
@@ -70,6 +73,7 @@ class GridPage(PagedItemsMixin, HAUIPage):
             PageOption(
                 key="items",
                 kind="item_list",
+                slots=NUM_GRIDS,
                 description=_("Items to display as tiles on the grid page."),
                 section=_("Tiles"),
             ),
@@ -115,9 +119,6 @@ class GridPage(PagedItemsMixin, HAUIPage):
         g6_ovl=Component(36, "g6Overlay"),
         g6_power=Component(37, "g6Power"),
     )
-
-    # definitions
-    NUM_GRIDS = 6
 
     # panel
 

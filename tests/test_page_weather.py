@@ -20,6 +20,8 @@ _ENTITY_ID = "weather.home"
 class _Device:
     """The device's formats: the locale's date, and a 24-hour clock."""
 
+    is_portrait = False
+
     def get(self, key, default=None):
         return {}.get(key, default)
 
@@ -34,6 +36,9 @@ class _Device:
 
     def format_time(self, value=None, *, without_ampm=False):
         return format_time(value or datetime.now(), "%H:%M")
+
+    def time_shows_ampm(self):
+        return False
 
 
 class _State:
@@ -117,7 +122,7 @@ def _weather_page(app, attrs):
     page.get_color = lambda key: 0
     page.get_locale = lambda: "en_US"
     page._weather_item = _WeatherItem(attrs)
-    for name in ["t_main_icon", "t_main_text", "t_sub_text"]:
+    for name in ["t_icon", "t_top", "t_time", "t_date"]:
         component = getattr(WeatherPage.COMPONENTS, name)
         page.set_function_component(component, component.name)
     return page
@@ -243,49 +248,6 @@ def test_forecast_failure_reuses_last_result_or_clears_empty_slots(failure, has_
         assert page._previous_forecast is None
 
 
-def test_home_temp_unavailable_shows_outside_temp_only():
-    page = _weather_page(_App(inside_temp="unavailable"), {"temperature": 12})
-    page._show_home_temp = True
-
-    page.update_main_weather()
-
-    assert f'tMainText.txt="{parse_icon("mdi:thermometer")}12°C"' in page.cmds
-
-
-def test_home_temp_missing_entity_shows_outside_temp_only():
-    page = _weather_page(_App(inside_temp="21.4", temp_entity_id=None), {"temperature": 12})
-    page._show_home_temp = True
-
-    page.update_main_weather()
-
-    assert f'tMainText.txt="{parse_icon("mdi:thermometer")}12°C"' in page.cmds
-
-
-def test_home_temp_shown_when_available():
-    page = _weather_page(_App(inside_temp="21.4"), {"temperature": 12})
-    page._show_home_temp = True
-
-    page.update_main_weather()
-
-    home = f"{parse_icon('mdi:home-thermometer')}21°C  "
-    assert f'tMainText.txt="{home}{parse_icon("mdi:thermometer")}12°C"' in page.cmds
-
-
-def test_home_temp_reads_registry_resolved_entity_id():
-    """The sensor is resolved via the entity registry when the device name
-    differs from the ESPHome node name (renames, area-prefixed entity ids)."""
-    page = _weather_page(
-        _App(inside_temp="21.4", temp_entity_id="sensor.nspanel_bedroom_temperature"),
-        {"temperature": 12},
-    )
-    page._show_home_temp = True
-
-    page.update_main_weather()
-
-    home = f"{parse_icon('mdi:home-thermometer')}21°C  "
-    assert f'tMainText.txt="{home}{parse_icon("mdi:thermometer")}12°C"' in page.cmds
-
-
 class _Panel:
     def __init__(self, config):
         self.config = config
@@ -294,62 +256,91 @@ class _Panel:
         return self.config.get(key, default)
 
 
-class _OverrideApp(_App):
-    def __init__(self):
-        super().__init__(inside_temp="22.7")
-        self.requested = []
+class _InfoItem:
+    """An info item as the extra line sees it: the icon, name and value it draws."""
 
-    def find_entity_id(self, domain, name):
-        raise AssertionError("override must skip the registry lookup")
+    def __init__(self, icon, name, value, skip=False):
+        self._icon, self._name, self._value, self._skip = icon, name, value, skip
 
-    def get_item(self, entity_id):
-        self.requested.append(entity_id)
-        return _State(self.inside_temp)
+    def get_icon(self):
+        return self._icon
 
+    def get_name(self):
+        return self._name
 
-def test_outside_temp_of_zero_degrees_is_shown():
-    """0 °C is a temperature, not a missing value."""
-    page = _weather_page(_App(), {"temperature": 0.0, "pressure": 1012, "pressure_unit": "hPa"})
+    def get_value(self):
+        return self._value
 
-    page.update_main_weather()
-
-    assert f'tMainText.txt="{parse_icon("mdi:thermometer")}0°C"' in page.cmds
-    assert 'tSubText.txt="1012hPa"' in page.cmds
+    def is_skip(self):
+        return self._skip
 
 
-def test_whole_pressure_prints_without_a_trailing_zero():
-    """HA reports pressure as a float; 1012.0 prints like 1012, as the preview shows it."""
-    page = _weather_page(_App(), {"temperature": 5, "pressure": 1012.0, "pressure_unit": "hPa"})
+def test_the_top_line_names_each_reading():
+    """The line says what a reading belongs to: its icon, the entry's name and its value."""
+    icon = parse_icon("mdi:thermometer")
+    page = _weather_page(_App(), {})
+    page._info_items = [_InfoItem(icon, "Kitchen", "21°C")]
 
     page.update_main_weather()
 
-    assert 'tSubText.txt="1012hPa"' in page.cmds
+    assert f'tTop.txt="{icon}Kitchen 21°C"' in page.cmds
+    assert "vis tTop,1" in page.cmds
 
 
-def test_home_temp_shown_when_outside_temp_missing():
-    """A missing outside temperature must not hide the inside temperature."""
-    page = _weather_page(_App(inside_temp="21.4"), {"temperature": ""})
-    page._show_home_temp = True
-
-    page.update_main_weather()
-
-    home = f"{parse_icon('mdi:home-thermometer')}21°C  "
-    assert f'tMainText.txt="{home}"' in page.cmds
-    assert parse_icon("mdi:thermometer") not in "".join(page.cmds)
-
-
-def test_configured_inside_temp_sensor_used():
-    """A panel-level inside_temp_item overrides the internal sensor."""
-    app = _OverrideApp()
-    page = _weather_page(app, {"temperature": 12})
-    page._show_home_temp = True
-    page.panel = _Panel({"inside_temp_item": {"item": "sensor.office_temperature"}})
+def test_the_top_line_drops_the_names_before_it_cuts_anything():
+    """The landscape line holds 155 px: the names go before a reading is cut away."""
+    page = _weather_page(_App(), {})
+    page._info_items = [
+        _InfoItem("\ue2af", "Living room", "21°C"),
+        _InfoItem("\ue2b0", "Bath", "45%"),
+    ]
 
     page.update_main_weather()
 
-    assert app.requested == ["sensor.office_temperature"]
-    home = f"{parse_icon('mdi:home-thermometer')}23°C  "
-    assert f'tMainText.txt="{home}{parse_icon("mdi:thermometer")}12°C"' in page.cmds
+    assert 'tTop.txt="\ue2af21°C  \ue2b045%"' in page.cmds
+
+
+def test_the_top_line_draws_without_a_weather_entity():
+    """The entries belong to the panel, not to the weather entity."""
+    page = _weather_page(_App(), {})
+    page._weather_item = None
+    page._info_items = [_InfoItem("icon", "Kitchen", "21°C")]
+
+    page.update_main_weather()
+
+    assert 'tTop.txt="iconKitchen 21°C"' in page.cmds
+    assert "vis tTop,1" in page.cmds
+
+
+def test_a_skipped_top_line_entry_reserves_its_place_and_draws_nothing():
+    page = _weather_page(_App(), {})
+    page._info_items = [_InfoItem("icon", "Kitchen", "21°C", skip=True)]
+
+    page.update_main_weather()
+
+    assert "vis tTop,0" in page.cmds
+
+
+def test_the_date_line_draws_the_panels_entries_after_the_date():
+    """The date line keeps the date and adds the entries the panel asked for."""
+    page = _weather_page(_App(), {})
+    page._init_cards()
+    page._date_items = [_InfoItem("icon", "Kitchen", "21°C")]
+
+    page._render_cycle_card()
+
+    line = next(command for command in page.cmds if command.startswith("tDate.txt="))
+    assert line.startswith(f'tDate.txt="{page.app.device.format_date()}')
+    assert "21°C" in line
+
+
+def test_the_date_line_is_the_date_alone_without_entries():
+    page = _weather_page(_App(), {})
+    page._init_cards()
+
+    page._render_cycle_card()
+
+    assert f'tDate.txt="{page.app.device.format_date()}"' in page.cmds
 
 
 def test_light_background_selects_light_weather_palette():
@@ -376,6 +367,25 @@ def test_light_background_selects_light_palette_for_main_weather_icon():
     assert page.app.theme.get_icon_color("weather", "sunny") == WEATHER_COLORS["sunny"]
 
 
+class _InfoItem:
+    """An info entry as the line reads it: its own icon, name and value, or a skip place."""
+
+    def __init__(self, icon="", name="", value="", skip=False):
+        self._icon, self._name, self._value, self._skip = icon, name, value, skip
+
+    def get_icon(self):
+        return self._icon
+
+    def get_name(self):
+        return self._name
+
+    def get_value(self):
+        return self._value
+
+    def is_skip(self):
+        return self._skip
+
+
 def test_dark_display_keeps_the_weather_page_current():
     """The dark display is awake; see test_dark_display_keeps_the_clock_current."""
     page = _weather_page(_App(), {})
@@ -384,7 +394,6 @@ def test_dark_display_keeps_the_weather_page_current():
     updated = []
     page._render_cycle_card = lambda: updated.append("time card")
     page.update_main_weather = lambda: updated.append("weather")
-    page.render_info_panels = lambda: None
     page.render_forecast = lambda: None
 
     page.callback_update_time({})

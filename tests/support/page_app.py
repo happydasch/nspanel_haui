@@ -176,6 +176,8 @@ class PageApp:
         self.services: list[tuple[str, dict[str, Any]]] = []
         # the config entry ids each integration is set up with
         self.config_entries: dict[str, list[str]] = {}
+        # the rooms mapped to a vacuum, by entity id
+        self.clean_areas: dict[str, list[tuple[str, str]]] = {}
         # every message a page logged, in order
         self.logs: list[str] = []
 
@@ -192,6 +194,10 @@ class PageApp:
     def find_entity_id(self, domain: str, original_name: str) -> str | None:
         """The hub resolves an ESPHome entity by its authored name; the fake has none."""
         return None
+
+    def get_clean_areas(self, entity_id: str) -> list[tuple[str, str]]:
+        """The rooms Home Assistant maps to a vacuum for ``vacuum.clean_area``."""
+        return list(self.clean_areas.get(entity_id, []))
 
     @property
     def cmds(self) -> list[str]:

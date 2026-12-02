@@ -93,8 +93,9 @@ These settings change the panel that is shown, never the brightness.
 - **Home panel** is the panel shown when navigating home. Empty or missing uses the first navigation
   panel.
 - **Idle panels** is an ordered list. After **Page timeout** seconds without interaction the panel
-  shows the next one, and each automatic switch advances through the list and cycles. An empty list
-  means nothing opens automatically.
+  shows the next one, and each automatic switch advances through the list and cycles. With more than
+  one panel the panel keeps cycling while the idle page stays: every further **Page timeout** seconds
+  of nobody touching it shows the next one. An empty list means nothing opens automatically.
 - **Auto page** turns automatic page switching on or off, and **Page timeout** is the number of
   seconds before the next idle panel opens (`0` disables it, maximum 3600).
 - The idle page only changes the panel; the display can be on, dimmed or off while it is shown.

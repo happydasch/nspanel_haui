@@ -54,6 +54,10 @@ def _install_ha_stubs() -> None:
     storage.Store = type("Store", (), {})
     helpers.storage = storage
     helpers.entity_registry = entity_registry
+    # hub/adapter.py resolves a vacuum's rooms from the area registry.
+    area_registry = MagicMock()
+    area_registry.async_get = MagicMock(return_value=MagicMock(async_get_area=lambda _id: None))
+    helpers.area_registry = area_registry
     # hub/esphome_helpers.py looks devices up in the device registry.
     device_registry = MagicMock()
     device_registry.async_entries_for_config_entry = MagicMock(return_value=[])
@@ -75,6 +79,7 @@ def _install_ha_stubs() -> None:
         "homeassistant.helpers.config_validation": config_validation,
         "homeassistant.helpers.issue_registry": issue_registry,
         "homeassistant.helpers.entity_registry": entity_registry,
+        "homeassistant.helpers.area_registry": area_registry,
         "homeassistant.helpers.device_registry": device_registry,
         "homeassistant.helpers.storage": storage,
         "homeassistant.data_entry_flow": data_entry_flow,

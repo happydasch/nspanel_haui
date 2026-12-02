@@ -143,6 +143,9 @@ class _Item:
     def is_internal(self):
         return False
 
+    def is_skip(self):
+        return False
+
     def get_item_attr(self, attr, default=None):
         return self.attrs.get(attr, default)
 
@@ -249,6 +252,17 @@ def test_card_boxes_match_the_hmi_layouts(cls):
             attrs = widgets[name]
             assert card_box.box == (attrs["w"], attrs["h"], attrs["borderw"], attrs["txt_maxl"])
             assert card_box.font == attrs["font"], name
+
+
+@pytest.mark.parametrize("cls", [ClockPage, WeatherPage])
+def test_reading_line_boxes_match_the_hmi_layouts(cls):
+    """The top line is fitted to the widget the HMIs compile."""
+    for orientation, box in cls.TOP_LINE.boxes.items():
+        layout = json.loads((LAYOUTS / f"layout_{orientation}.json").read_text(encoding="utf-8"))
+        page = layout["pages"][str(cls.DESCRIPTOR.page_id)]
+        attrs = next(c["attrs"] for c in page["components"] if c["name"] == "tTop")
+        assert box == (attrs["w"], attrs["h"], attrs["borderw"], attrs["txt_maxl"]), "tTop"
+        assert cls.TOP_LINE.fonts[orientation] == attrs["font"], "tTop"
 
 
 # cards on both pages
@@ -366,6 +380,7 @@ def test_wide_temperature_drops_the_unit_letter(monkeypatch):
 
 @pytest.mark.parametrize(("cls", "expected"), [(ClockPage, "21.5°C"), (WeatherPage, "21°C")])
 def test_entity_card_rounds_before_dropping_the_unit(monkeypatch, cls, expected):
+    """A value too wide is rounded, then loses its unit; the clock's card shows it whole."""
     page = _show(monkeypatch, cls, card_items=[{"item": "sensor.living"}], **_WEATHER)
 
     assert _show_card(page, "item") == (expected, "Living")

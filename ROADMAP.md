@@ -15,7 +15,7 @@ is in progress.
 
 | Horizon | Theme | What it means |
 |---|---|---|
-| **Now — v0.6.x** | Content and everyday use | Pictures landed with 0.6.0: `show_image`, a camera panel that keeps its snapshot current, a media sleeve, an Info panel. The cycle continues with the panels a home still misses — a graph, templated text, a cover's tilt beside its position, water heater and humidifier, an energy view — and the options that make a panel feel finished. Each is listed in the [feature wishlist](FEATURE_WISHLIST.md) with its done-means. |
+| **Now — v0.6.x** | Content and everyday use | Pictures landed with 0.6.0: `show_image`, a camera panel that keeps its snapshot current, a media sleeve, an Info panel. The cycle continues with the panels a home still misses — a graph, templated text, a cover's position and tilt on two sliders at once, water heater and humidifier, an energy view — and the options that make a panel feel finished. Each is listed in the [feature wishlist](FEATURE_WISHLIST.md) with its done-means. |
 | **v1.0 — stable** | Trust | Bugs closed, documentation complete, listed in the Marketplace catalog, the REST API documented and frozen. The cycles between 0.6 and it are set one at a time, each when the one before it closes. |
 
 ## Release gates

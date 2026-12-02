@@ -122,7 +122,6 @@ volume pair. The progress bar is the full-width strip right under the title bar.
 |--------|-------------|
 | **Item** | The vacuum to control. Required. |
 | **Battery Sensor** | A sensor with the battery level. Needed for the battery icon, because a vacuum entity carries no battery level of its own. |
-| **Secondary Items** | Up to 6 entities shown as buttons below the controls, for example sensors or switches. |
 
 | Control | Shown when |
 |---------|------------|
@@ -130,12 +129,20 @@ volume pair. The progress bar is the full-width strip right under the title bar.
 | **Home button** — sends the vacuum back to its dock; inactive while it is docked | The vacuum supports it |
 | **Fan button** — opens a list of fan speeds | The vacuum supports fan speeds |
 | **Locate button** — makes the vacuum play a sound | The vacuum supports it |
+| **Rooms** — opens the areas mapped to the vacuum and cleans the one you pick | The vacuum supports cleaning by area and at least one area is mapped to it |
+| **Spot** — sends the vacuum to clean a spot | The vacuum supports it |
 | **Status** — for example "Cleaning", "Docked" or "Returning" | Always |
 | **Battery icon** — the level in the header | A battery sensor is set |
 
-An unavailable vacuum shows **Unavailable**, while the battery icon and the secondary items keep
-working. The battery icon uses the sensor's own icon if it has one, otherwise an icon per 10 % step:
-an empty outline at the bottom of the scale, the full battery at 100 %.
+An unavailable vacuum shows **Unavailable**, while the battery icon keeps working. The battery icon
+uses the sensor's own icon if it has one, otherwise an icon per 10 % step: an empty outline at the
+bottom of the scale, the full battery at 100 %.
+
+**Rooms** lists the areas Home Assistant maps to the vacuum's own segments — the mapping in the
+vacuum's more-info dialog under **Configure area mapping**, which `vacuum.clean_area` reads. Picking
+one starts an area clean of that area; the list shows what is mapped today, so a vacuum that cleans
+by area but has nothing mapped shows no **Rooms** button and logs it. Both buttons sit under the
+four actions.
 
 ## Cover
 

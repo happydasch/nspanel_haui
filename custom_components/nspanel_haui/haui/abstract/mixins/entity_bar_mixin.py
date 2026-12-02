@@ -1,7 +1,7 @@
 """The display's row of shortcut buttons, shared by the pages that show items.
 
 The ``bEntity`` buttons along the bottom of the info and camera pages (and
-the clock and vacuum pages' own row) show one item each: the item's icon in the
+the clock page's own row) show one item each: the item's icon in the
 item's colour, and a release opens it — a toggle, a panel, a script — exactly as a
 grid tile or a list row does. The button itself is not a switch: it sits flat on
 the page in the page's own colour, and only a press lifts it.
@@ -98,10 +98,16 @@ class EntityBarMixin:
             self.listen_items(self._entity_bar_items, self.update_entity_bar)
 
     def update_entity_bar(self) -> None:
-        """Draw each slot's item; call from ``render_panel()``."""
+        """Draw each slot's item; call from ``render_panel()``.
+
+        A slot holding a ``skip`` item stays empty: the entry only reserves the
+        place, so the buttons after it do not move up.
+        """
         total = len(self._entity_bar_items)
         for slot, component in enumerate(self.entity_bar_components()):
             item = self._entity_bar_items[slot] if slot < total else None
+            if item is not None and item.is_skip():
+                item = None
             self.set_function_component(
                 component,
                 component.name,

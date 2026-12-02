@@ -121,6 +121,14 @@ class HAUIItem(HAUIConfigAccess):
         """
         return self._internal
 
+    def is_skip(self) -> bool:
+        """Whether the entry only reserves a place in a list.
+
+        A ``skip`` entry (or one saved without an item) draws nothing, and pages
+        leave its place empty instead of moving the entries after it up.
+        """
+        return self._internal and self._internal_type == InternalItemType.SKIP
+
     def get_internal_type(self) -> str:
         """Returns the internal entity type.
 

@@ -345,7 +345,13 @@ def test_live_attach_replays_current_weather_below_the_clock(
             "pressure_unit": "hPa",
         },
     )
-    panel = {"type": page_type, "key": "home", "item": {"item": "weather.home"}}
+    panel = {
+        "type": page_type,
+        "key": "home",
+        "item": {"item": "weather.home"},
+        # the entries the page draws beside the icon and after the date
+        "info_items": [{"item": "weather.home"}],
+    }
     config = _config([panel])
     config["device"]["home_panel"] = "home"
     config["device"]["display_model"] = display_model
@@ -356,19 +362,20 @@ def test_live_attach_replays_current_weather_below_the_clock(
     try:
         page_index = messages.index({"type": "page", "page": page_id})
         drawn = _commands(messages[page_index:])
-        assert any(command.startswith("tMainIcon.txt=") for command in drawn)
-        assert any(command.startswith("tMainText.txt=") and "15°C" in command for command in drawn)
-        assert any(
-            command.startswith("tSubText.txt=") and "1003hPa" in command for command in drawn
-        )
+        # Both pages draw the same three widgets: the condition icon, the top line with
+        # its entries and the date line.
+        icon, top, date = ("tIcon", "tTop", "tDate")
+        assert any(command.startswith(f"{icon}.txt=") for command in drawn)
+        assert any(command.startswith(f"{top}.txt=") and "14.6°C" in command for command in drawn)
+        assert any(command.startswith(f"{date}.txt=") for command in drawn)
         _replay_live_attach(
             messages,
             page_id,
             tmp_path,
             [
-                {"component": "tMainIcon", "visible": True},
-                {"component": "tMainText", "visible": True, "textIncludes": "15°C"},
-                {"component": "tSubText", "visible": True, "textIncludes": "1003hPa"},
+                {"component": icon, "visible": True},
+                {"component": top, "visible": True, "textIncludes": "14.6°C"},
+                {"component": date, "visible": True},
             ],
         )
     finally:

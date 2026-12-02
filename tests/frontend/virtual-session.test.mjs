@@ -243,15 +243,15 @@ test('a live weather page replays its weather content after the clock page loads
   push({
     type: 'commands',
     commands: [
-      'tMainIcon.txt="\\ue596"',
-      'tMainIcon.pco=38047',
-      'vis tMainIcon,1',
-      'tMainText.txt="\\ue50e15°C"',
-      'tMainText.pco=65535',
-      'vis tMainText,1',
-      'tSubText.txt="1003hPa"',
-      'tSubText.pco=65535',
-      'vis tSubText,1',
+      'tIcon.txt="\\ue596"',
+      'tIcon.pco=38047',
+      'vis tIcon,1',
+      'tTop.txt="\\ue50e15°C"',
+      'tTop.pco=65535',
+      'vis tTop,1',
+      'tDate.txt="12/02/2026  \\ue50e1003hPa"',
+      'tDate.pco=65535',
+      'vis tDate,1',
       'tTime.txt="07:35"',
       'vis tTime,1',
     ],
@@ -260,9 +260,9 @@ test('a live weather page replays its weather content after the clock page loads
   await flush();
 
   for (const [name, text] of [
-    ['tMainIcon', '\\ue596'],
-    ['tMainText', '\\ue50e15°C'],
-    ['tSubText', '1003hPa'],
+    ['tIcon', '\\ue596'],
+    ['tTop', '\\ue50e15°C'],
+    ['tDate', '12/02/2026  \\ue50e1003hPa'],
   ]) {
     const component = session.display.component(name);
     assert.equal(component.attrs.txt, text);

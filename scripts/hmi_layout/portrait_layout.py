@@ -137,11 +137,10 @@ def _clock() -> dict[str, Rect]:
     layout = _header(title=False, buttons=False)
     layout.update(
         {
-            "tMainIcon": (224, 0, 96, 96),
-            "tMainText": (10, 4, 210, 48),
-            "tSubText": (10, 44, 210, 32),
-            "tTime": (0, 120, WIDTH, 140),
-            "tDate": (0, 262, WIDTH, 32),
+            "tIcon": (224, 0, 96, 96),
+            "tTop": (10, 28, 210, 48),
+            "tDate": (0, 154, WIDTH, 32),
+            "tTime": (0, 176, WIDTH, 118),
         }
     )
     _entity_rows(layout, (367, 420))
@@ -355,9 +354,9 @@ def _settings() -> dict[str, Rect]:
             "tBrghtIco": (12, 125, 44, 50),
             "hBrght": (64, 135, 184, 30),
             "tBrghtPct": (252, 125, 56, 50),
-            "tBrghtDimIco": (12, 300, 44, 50),
-            "hBrghtDim": (64, 310, 184, 30),
-            "tBrghtDimPct": (252, 300, 56, 50),
+            "tBrghtDimIco": (12, 191, 44, 50),
+            "hBrghtDim": (64, 201, 184, 30),
+            "tBrghtDimPct": (252, 191, 56, 50),
         }
     )
     return layout
@@ -392,33 +391,29 @@ def _timer() -> dict[str, Rect]:
 
 
 def _vacuum() -> dict[str, Rect]:
-    # The status line under the header, the four actions down the left, the three
-    # "add" tiles beside them and the entity shortcuts at the foot. The HMI hides the
-    # add tiles in its Preinitialize event and no page ever shows them, so they only
-    # have to stay inside the content area.
+    # The status line above the controls, the four actions in a row and the two extra
+    # buttons (rooms, spot) under those. The HMI hides the extra buttons in its
+    # Preinitialize event; only a vacuum that offers what they do shows them.
     layout = _header()
     for i, name in enumerate(("bFan", "bAction", "bHome", "bLocate")):
-        layout[name] = (70, 101 + 63 * i, 60, 60)
-    for i in range(3):
-        layout[f"bAdd{i + 1}"] = (174, 102 + 99 * i, 135, 50)
-    layout["tStatus"] = (12, 60, 296, 32)
-    _entity_rows(layout, (367, 420))
+        layout[name] = (11 + 79 * i, 236, 60, 60)
+    # The second tile sits one pixel higher in the HMI.
+    layout["bAdd1"] = (11, 310, 145, 50)
+    layout["bAdd2"] = (164, 309, 145, 50)
+    layout["tStatus"] = (12, 190, 296, 32)
     return layout
 
 
 def _weather() -> dict[str, Rect]:
+    # The condition icon on the left, the top line beside it, then the date and time
+    # across the middle above the forecast row.
     layout = _header(title=False, buttons=False)
     layout.update(
         {
-            "tMainText": (10, 4, 300, 32),
-            "tSubText": (10, 36, 300, 24),
-            "tTime": (0, 64, WIDTH, 118),
-            "tDate": (0, 182, WIDTH, 32),
-            "tMainIcon": (40, 243, 72, 72),
-            "d1Icon": (120, 255, 24, 24),
-            "d1Val": (150, 254, 100, 24),
-            "d2Icon": (120, 279, 24, 24),
-            "d2Val": (150, 279, 100, 24),
+            "tIcon": (0, 0, 96, 96),
+            "tTop": (100, 28, 210, 48),
+            "tDate": (0, 154, WIDTH, 32),
+            "tTime": (0, 176, WIDTH, 118),
         }
     )
     for i in range(5):
@@ -488,8 +483,11 @@ PORTRAIT_ATTRS: dict[str, dict[str, dict[str, int]]] = {
         "tMInterpret": {"xcen": 1, "font": 0},
     },
     # The portrait weather time/date are full-width, so the landscape ``xcen=2``
-    # (right-aligned) attribute would push them against the screen edge.
-    "weather": {"tTime": {"xcen": 1}, "tDate": {"xcen": 1}},
+    # (right-aligned) attribute would push them against the screen edge.  The top line
+    # beside the icon is right-aligned instead: it grows towards the icon as it fills,
+    # so the temperature and the entries meet the date block's right edge.  Its font 2
+    # (``WeatherPage.TOP_LINE``) must survive regeneration, as the clock time's does.
+    "weather": {"tTime": {"xcen": 1}, "tDate": {"xcen": 1}, "tTop": {"xcen": 2, "font": 2}},
     # The portrait clock time uses font 6 (larger), which must survive HMI
     # regeneration.
     "clock": {"tTime": {"font": 6}},

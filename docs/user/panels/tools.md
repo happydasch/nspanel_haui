@@ -95,7 +95,9 @@ that do not belong to an entity: the house rules, the Wi-Fi password, a floor pl
 | **Shortcuts** | | Up to six entities shown as buttons under the text area; tap one to switch it, or to open its panel. |
 
 A new panel starts on two demo pages — a text, and the page that explains the next-page button — which
-you replace with your own. The arrows put the pages in order and the bin removes one.
+you replace with your own. An Info panel takes as many pages as you need: **+ Add text page** and
+**+ Add picture page** add one each, the count beside **Pages** follows them, and the **Content**
+heading counts them too. The arrows put the pages in order and the bin removes one.
 
 A **text** page holds as many lines as you like, and they stay together. It also draws **icons**: write
 a name the way Home Assistant writes it, and the panel shows the icon in its place.
@@ -135,6 +137,7 @@ is shown.
   picture sharpens instead of blinking back to a flat colour.
 - **Nothing is written over a picture.** The page's text area goes while the picture is drawn — no
   name, no address — and stays empty if the picture cannot be loaded, which is logged as a warning. A
-  card or thumbnail is that same render replayed and fetches nothing, so its picture page is empty too.
+  card or thumbnail shows the same picture: the hub plans it before that render starts, so its
+  picture page is not empty.
 - **A picture needs a current firmware**, whose own draw action paints it. An older panel shows an
   empty page and says so once in the log.

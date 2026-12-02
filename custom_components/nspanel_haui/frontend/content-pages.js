@@ -5,11 +5,13 @@
  * inner right button turns them (`haui/page/info.py`). The stored value is a list of
  * entries - `{type: "text", text, size}` and `{type: "image", image}` - which Python's
  * `parse_pages` reads, so this module's `contentPages` must keep answering what that
- * one does.
+ * one does. A panel takes as many pages as its writer needs, so the field counts them
+ * beside its name and puts its two add buttons over the list rather than under it.
  */
 import { html, nothing } from './lit-import.js';
 import { t } from './localize.js';
 import { addButton, iconButton } from './ui/button.js';
+import { countBadge } from './ui/badge.js';
 import { renderSelect } from './form-field-controls.js';
 
 const TEXT = 'text';
@@ -201,14 +203,25 @@ export function renderContentPagesField(host, opt, currentValue) {
 
   return html`
     <div class="haui-field" id=${id}>
-      <label title=${opt.description || ''}>${opt.label || ''}</label>
+      <label title=${opt.description || ''}>${opt.label || ''}${countBadge(
+        entries.length,
+        { title: t('{count} pages').replace('{count}', String(entries.length)) },
+      )}</label>
       ${opt.description
         ? html`<div class="haui-field-hint is-persistent">${opt.description}</div>`
         : nothing}
+      ${addButton({
+        label: t('Add text page'),
+        onClick: () => mutate((list) => list.push({ type: TEXT, text: '' })),
+      })}
+      ${addButton({
+        label: t('Add picture page'),
+        onClick: () => mutate((list) => list.push({ type: IMAGE, image: '' })),
+      })}
       <div class="haui-item-list">
         ${entries.length === 0
           ? html`<div class="haui-field-hint">
-              ${t('No pages yet. Add a text or a picture below.')}
+              ${t('No pages yet. Add a text or a picture above.')}
             </div>`
           : nothing}
         ${entries.map((entry, index) => {
@@ -244,14 +257,6 @@ export function renderContentPagesField(host, opt, currentValue) {
             ${t('mdi:lightbulb in a text shows that icon.')}
           </div>`
         : nothing}
-      ${addButton({
-        label: t('Add text page'),
-        onClick: () => mutate((list) => list.push({ type: TEXT, text: '' })),
-      })}
-      ${addButton({
-        label: t('Add picture page'),
-        onClick: () => mutate((list) => list.push({ type: IMAGE, image: '' })),
-      })}
     </div>
   `;
 }

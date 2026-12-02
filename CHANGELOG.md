@@ -13,6 +13,14 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Added
 
+- Panel: a **Vacuum** panel that cleans by area or can spot-clean carries **Rooms** and **Spot**
+  buttons under its four actions — **Rooms** lists the areas Home Assistant maps to the vacuum's
+  segments (the mapping `vacuum.clean_area` reads) and cleans the one you pick, so a room is one tap
+  away instead of a script ([Vacuum](docs/user/panels/entities.md#vacuum))
+- Editor: the quick start's **Home overview** and **Entry & alarm** setups offer a **camera page**
+  where Home Assistant has a camera, and **Home overview** an **info page** of your own text or
+  picture, so the two panel types the setups left out are one switch away
+  ([Quick Start](docs/user/get-started.md#3-add-your-first-panel))
 - Panel: a **Media** panel's **− / +** pair moves the volume by the panel's own **Volume step**
   (1–50 %, 10 % unless set) instead of whatever step the player's `volume_up`/`volume_down` service
   happens to use — a player's own step is not in its state, so a 1 % player and a 10 % player used to
@@ -60,14 +68,25 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   so a cover reads open to closed and a lamp's colour temperature warm to cool down the row; a shorter
   row keeps its place on the column, three buttons taking its top, middle and bottom and one its middle
   ([Entity panels](docs/user/panels/entities.md#light))
-- Display: TFT **1.2.0** carries the **Fan** page and the five **value buttons** beside the slider on
-  the **Light**, **Cover** and **Fan** pages in both layouts, draws every slider's cursor as a
-  1-pixel line across its track instead of a knob or a flat bar, and lays the light page out around
-  its colour wheel with the reading under the slider
-  ([Entity panels](docs/user/panels/entities.md#light))
+- Display: TFT **1.2.1** carries the **Fan** page, the five **value buttons** beside the slider on
+  the **Light**, **Cover** and **Fan** pages, and a slimmer **Clock** and **Weather** layout in both
+  orientations whose one top line holds the panel's own entries — right-aligned beside the icon in
+  portrait, where it grows towards the icon as it fills; it draws every slider's cursor as a
+  1-pixel line across its track instead of a knob or a flat bar, and lays the light page out around its
+  colour wheel with the reading under the slider
+  ([Entity panels](docs/user/panels/entities.md#light),
+  [Background panels](docs/user/panels/backgrounds.md#weather))
 
 ### Changed
 
+- Panel: the **Weather** and **Clock** panels carry their readings on **two configurable lines** — a
+  **Top line** beside the weather icon and a **Date line** after the date, up to 2 entries each, drawn
+  as the entry's icon, its name and its value, so a reading says what it belongs to; the temperature
+  and the air pressure are no longer added on their own, so the weather entity itself is an entry on a
+  line and a value an entity does not state directly (the pressure, say) is one **Value** template
+  away, and a line too narrow drops the names before it cuts a reading
+  ([Background panels](docs/user/panels/backgrounds.md#weather),
+  [Clock](docs/user/panels/backgrounds.md#clock))
 - Formats: **one time format and one date format** replace the old `time_format`, `date_format` and
   `date_format_locale` triple — every clock and timestamp draws the time pattern, every date the
   display shows draws the date pattern (see [Device](docs/user/editor/device.md#language-and-formats)),
@@ -78,6 +97,17 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   numeric date the language writes — `%d.%m.%Y` (`12.11.2026`), and `%m/%d/%Y` (`11/12/2026`) for
   English, which reads its own order instead of the German one — with the month-name and weekday forms
   one preset away
+- Idle page: with more than one idle panel the panel **keeps cycling while the idle page stays** —
+  every **Page timeout** seconds after the last switch it shows the next one, instead of sitting on
+  the first until someone touches it, and a page that holds automatic switching (an enlarged QR code
+  or camera picture) is left where it is ([Device](docs/user/editor/device.md#home-idle))
+- Editor: an item list that fills fixed places (grid tiles, rows, shortcut buttons, clock buttons, a
+  QR page's text places, the clock and weather pages' two reading lines) **opens with a place for every
+  slot**, the unused ones as `skip` entries, so a place is filled in rather than added
+  ([Items](docs/user/editor/items.md))
+- Panel: an item configured as `skip` **draws nothing and keeps its place** — the clock, shortcut,
+  QR and weather places no longer show an empty button, and the items after a skip stay where they are
+  ([Items](docs/user/editor/items.md#internal-items))
 - Editor: the Panels view's **panel details card is one surface** — its heading paints on the card
   ground like the Device screen's cards, and the panel's actions (Edit, Duplicate, Delete) close it
   in the card's footer instead of trailing its facts ([Editor architecture](docs/develop/frontend.md#device-screen-regions))
@@ -102,6 +132,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   two-pixel blocks where it used to coarsen to three; the progressive startup layers add up to about
   1.7 s of that, and a moving scene keeps its separate update budget
   ([Entity panels](docs/user/panels/entities.md#camera), [A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Panel: a **Vacuum** panel's page is its status, the four actions and the **Rooms**/**Spot** buttons —
+  the six shortcut buttons under them are gone, so the page has no **Secondary Items** option and a
+  saved panel's entries there are ignored ([Vacuum](docs/user/panels/entities.md#vacuum))
 
 - Firmware: a **TFT install uses the stock Nextion uploader** — the vendored component now carries only
   the first-chunk retry fix, and a transfer that fails at the fast link rate is power-cycled and retried
@@ -112,9 +145,13 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Fixed
 
+- Editor: an **Info** panel's *Pages* field reports how many pages it holds — beside the field and in
+  its **Content** heading, which counted only item lists and said `0` next to a panel of three pages
+  ([Info](docs/user/panels/tools.md#info))
 - Editor: a **Latest events** row's level badge sits on its message's first line again instead of
   4 px below it, where the warning and error discs read as dropped against the text, and the rail
   stops at the last badge's centre
+- Preview: an **Info** panel's picture page shows its picture on its card and thumbnail too — the hub plans the picture before a card renders (as it does a camera card's snapshot) and replays it after the hide that clears the text area, where a card had nothing to draw and showed the area empty while the **Simulated** preview showed the picture ([Info](docs/user/panels/tools.md#info)).
 - Editor: the Diagnostics card's **Camera stream** group is there in **Simulated** mode too — its
   numbers came from the panel's own status, which knows nothing about the stream the virtual app
   draws on the preview, so previewing a camera panel showed the picture with no rate, fills or drops;
@@ -157,6 +194,15 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   only painted the blocks they had planned as changed and the rest of the picture stayed black holes; the
   widget now goes before the first fill, the way a notification's picture does
   ([Panel Info](docs/user/panels/tools.md#info))
+
+### Breaking changes
+
+- Panel: the **Weather** and **Clock** panels no longer carry **Show temperature** or **Show home
+  temperature** — TFT 1.2.1 draws one top line instead of a temperature line and a line under the
+  time, and both reading lines are filled by the panel's own entries, so a panel that showed a
+  temperature adds the weather entity (or the room's sensor) to its **Top line**; the stored options
+  are ignored, and the air pressure is drawn only where an entry's **Value** asks for it
+  ([Upgrading](docs/user/update.md#breaking-changes))
 
 ## [0.6.1] — 2026-11-30
 

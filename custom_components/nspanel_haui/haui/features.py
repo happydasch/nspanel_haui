@@ -20,7 +20,9 @@ class VacuumFeatures:
     FAN_SPEED = 32
     BATTERY = 64
     LOCATE = 512
+    CLEAN_SPOT = 1024
     START = 8192
+    CLEAN_AREA = 16384
 
 
 class ClimateFeatures:

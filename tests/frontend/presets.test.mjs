@@ -22,6 +22,7 @@ const PANEL_TYPES = [
       { key: 'item', kind: 'item', domain: 'weather' },
       { key: 'inside_temp_item', kind: 'item', domain: 'sensor' },
       { key: 'info_items', kind: 'item_list', max_items: 2 },
+      { key: 'date_items', kind: 'item_list', max_items: 2 },
     ],
   },
   {
@@ -30,6 +31,8 @@ const PANEL_TYPES = [
       { key: 'item', kind: 'item', domain: 'weather' },
       { key: 'inside_temp_item', kind: 'item', domain: 'sensor' },
       { key: 'items', kind: 'item_list', max_items: 6 },
+      { key: 'info_items', kind: 'item_list', max_items: 2 },
+      { key: 'date_items', kind: 'item_list', max_items: 2 },
     ],
   },
   { type_key: 'clocktwo', options: [] },
@@ -370,10 +373,10 @@ test('the whole-home setup adds a vacuum page for the robot it has', () => {
 test('the idle panel shows the area weather and readings it has, without complaints', () => {
   const clock = resolve('room').pages.find((page) => page.role === 'idle').panel;
   assert.equal(clock.item.item, 'weather.home');
-  // The area's own temperature is the inside reading; the rest are cards.
-  assert.equal(clock.inside_temp_item.item, 'sensor.kitchen_temperature');
+  // The area's own temperature is the top line entry; the rest are cards.
+  assert.equal(clock.info_items[0].item, 'sensor.kitchen_temperature');
   assert.deepEqual(clock.items.map((item) => item.item), ['sensor.kitchen_humidity']);
-  // Every card slot is optional, so a room without readings has no warning.
+  // Every line entry and card slot is optional, so a room without readings has no warning.
   const bare = resolve('room', {
     hass: { ...installation(), states: {} },
   });

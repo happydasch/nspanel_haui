@@ -23,6 +23,8 @@ const PANEL_TYPES = [
       { key: 'item', kind: 'item', domain: 'weather' },
       { key: 'inside_temp_item', kind: 'item', domain: 'sensor' },
       { key: 'items', kind: 'item_list', max_items: 6 },
+      { key: 'info_items', kind: 'item_list', max_items: 2 },
+      { key: 'date_items', kind: 'item_list', max_items: 2 },
     ],
   },
   { type_key: 'clocktwo', label: 'Clock Two', options: [] },
@@ -33,6 +35,7 @@ const PANEL_TYPES = [
       { key: 'item', kind: 'item', domain: 'weather' },
       { key: 'inside_temp_item', kind: 'item', domain: 'sensor' },
       { key: 'info_items', kind: 'item_list', max_items: 2 },
+      { key: 'date_items', kind: 'item_list', max_items: 2 },
     ],
   },
   { type_key: 'climate', label: 'Climate', options: [{ key: 'item', kind: 'item', domain: 'climate', required: true }] },
@@ -46,6 +49,15 @@ const PANEL_TYPES = [
       { key: 'password', kind: 'str' },
     ],
   },
+  {
+    type_key: 'camera',
+    label: 'Camera',
+    options: [
+      { key: 'item', kind: 'item', domain: 'camera', required: true },
+      { key: 'quality', kind: 'select' },
+    ],
+  },
+  { type_key: 'info', label: 'Info', options: [{ key: 'pages', kind: 'list_content' }] },
 ];
 
 /** The registry records and states the presets resolve against. */
@@ -230,6 +242,65 @@ test('a second idle panel is listed with the idle panels, not with the swiped pa
   assert.equal(weather.node, 'idle');
   assert.equal(weather.panel.show_in_navigation, false);
   assert.equal(host._quickStartResolution.config.idle_panel_extra, weather.key);
+});
+
+test('a camera page is offered only where Home Assistant has a camera', () => {
+  const host = hostFor(saver());
+  host._openQuickStart('kitchen');
+  host._applyQuickStartChoices({ preset: 'security' });
+  const offered = (resolution) => Object.fromEntries(
+    resolution.toggles.map((toggle) => [toggle.key, toggle]),
+  );
+  // No camera in the installation: no switch, and no page either.
+  assert.equal(offered(host._quickStartResolution).camera.available, false);
+  assert.ok(!host._quickStartResolution.pages.some((page) => page.id === 'camera'));
+
+  // A camera of the installation: the switch is on by itself, and the page it
+  // adds names that camera.
+  const entries = { ...host.hass.entities, 'camera.drive': { entity_id: 'camera.drive' } };
+  host.hass = {
+    ...host.hass,
+    entities: entries,
+    states: { ...host.hass.states, 'camera.drive': { state: 'idle' } },
+  };
+  host._applyQuickStartChoices({ preset: 'security' });
+
+  const resolution = host._quickStartResolution;
+  assert.equal(offered(resolution).camera.available, true);
+  const camera = resolution.pages.find((page) => page.id === 'camera');
+  assert.equal(camera.panel.type, 'camera');
+  assert.equal(camera.panel.item.item, 'camera.drive');
+  assert.equal(camera.node, 'navigation');
+});
+
+test('the home overview offers an info page, empty until the editor fills it in', async () => {
+  const host = hostFor(saver());
+  host._openQuickStart('kitchen');
+  const toggles = () => Object.fromEntries(
+    host._quickStartResolution.toggles.map((toggle) => [toggle.key, toggle]),
+  );
+  host._applyQuickStartChoices({ preset: 'home' });
+  // A page of the user's own is never on by itself, and needs no entity.
+  assert.equal(toggles().info.available, true);
+  assert.equal(toggles().info.on, false);
+  assert.ok(!host._quickStartResolution.pages.some((page) => page.id === 'info'));
+
+  host._applyQuickStartChoices({ toggles: { info: true } });
+
+  const info = host._quickStartResolution.pages.find((page) => page.id === 'info');
+  assert.equal(info.panel.type, 'info');
+  assert.equal(info.panel.pages.length, 1);
+  assert.ok(info.panel.pages[0].text);
+  assert.equal(info.node, 'navigation');
+  // The page is rendered for the gallery like every other one it creates.
+  assert.ok(info.preview);
+
+  // The page it creates keeps that one text page, so it opens with something to
+  // read instead of an empty screen.
+  await host._createFromPreset();
+  const saved = host.store.getState().devices.byName.kitchen;
+  const panel = saved.panels.find((entry) => entry.type === 'info');
+  assert.deepEqual(panel.pages, info.panel.pages);
 });
 
 /** The room preset resolved against the bedroom, as the dialog would show it. */

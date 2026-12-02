@@ -118,12 +118,15 @@ class Card(NamedTuple):
 class CycleCardsMixin:
     """Rotate ``tTime``/``tDate`` through the panel's cycle cards.
 
-    Hosts declare the three widgets and ``CARD_BOXES`` (a test checks them
-    against the HMI layouts).
+    Hosts declare the time and date widgets, the reading lines they fit into and
+    ``CARD_BOXES`` (a test checks them against the HMI layouts).
     """
 
     CARD_BOXES: ClassVar[dict[str, dict[str, CardBox]]]
     TEMP_PRECISION: ClassVar[int]
+    # The status icon the card refreshes once its text is drawn: ``tIcon`` on both the
+    # clock and the weather page.
+    ICON_COMPONENT: ClassVar[str] = "t_icon"
 
     if TYPE_CHECKING:
         app: NSPanelHAUI
@@ -186,7 +189,12 @@ class CycleCardsMixin:
             cards.append(Card("outside_temperature"))
         if _option(panel, "show_time_inside_temp"):
             cards.append(Card("inside_temperature"))
-        cards += [Card("item", item) for item in self._build_items_from_panel(panel, "card_items")]
+        cards += [
+            Card("item", item)
+            for item in self._build_items_from_panel(panel, "card_items")
+            if not item.is_skip()
+        ]
+
         self._cycle_cards = cards or [Card("time")]
         self._current_card_index = 0
         self._card_timer = 0
@@ -195,9 +203,9 @@ class CycleCardsMixin:
             self._tick_handle = self.app.run_every(self._tick, 0, 1.0)
         for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date):
             self.set_function_component(component, component.name, visible=True)
-        # live updates: the inside sensor feeds the header and its card, entity
-        # cards follow their entities
-        if self.option(panel, "show_home_temp") or _option(panel, "show_time_inside_temp"):
+        # live updates: the inside sensor feeds the cycle card, entity cards follow
+        # their entities
+        if _option(panel, "show_time_inside_temp"):
             inside_temp_id = self.get_inside_temp_entity_id(panel)
             if inside_temp_id is not None:
                 self.add_item_listener(inside_temp_id, self.callback_inside_temp)
@@ -240,10 +248,16 @@ class CycleCardsMixin:
             self.send_cmd(f"{t_time.name}.font={font}")
             self._time_font = font
         self.update_function_component(t_time.name, text=main_text)
-        self.update_function_component(
-            t_date.name, text=fit_line([sub_text], date_box.font, date_box.box)
-        )
-        self.send_cmd(f"ref {self.COMPONENTS.t_main_icon.name}")
+        self.update_function_component(t_date.name, text=self._sub_line(sub_text, date_box))
+        self.send_cmd(f"ref {getattr(self.COMPONENTS, self.ICON_COMPONENT).name}")
+
+    def _sub_line(self, text: str, card_box: CardBox) -> str:
+        """The line under the card's big text.
+
+        A page that shows entries beside the card's own text (the clock and weather pages
+        put their date entries there) overrides this.
+        """
+        return fit_line([text], card_box.font, card_box.box)
 
     @staticmethod
     def _fit_card(texts: list[str], card_box: CardBox) -> tuple[str, int]:

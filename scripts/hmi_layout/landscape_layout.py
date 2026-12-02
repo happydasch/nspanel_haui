@@ -130,16 +130,14 @@ def _alarm() -> dict[str, Rect]:
 
 
 def _weather() -> dict[str, Rect]:
+    # The condition icon on the left, the top line beside it, the date and time along the
+    # right edge. The time block ends at the page's right edge, so the card's date line
+    # sits above it.
     layout: dict[str, Rect] = {
-        "tMainText": (MARGIN, 8, 136, 32),
-        "tSubText": (MARGIN, 40, 136, 24),
-        "tDate": (150, 8, RIGHT - 150, 32),
-        "tTime": (176, 37, RIGHT - 176, 118),
-        "tMainIcon": (MARGIN, 80, 72, 72),
-        "d1Icon": (90, 93, 24, 24),
-        "d2Icon": (90, 117, 24, 24),
-        "d1Val": (118, 92, 56, 24),
-        "d2Val": (118, 117, 56, 24),
+        "tTop": (MARGIN, 8, 155, 32),
+        "tDate": (RIGHT - 262, 8, 262, 32),
+        "tTime": (RIGHT - 262, 37, 262, 128),
+        "tIcon": (MARGIN, 56, 96, 96),
     }
     for i in range(5):
         x = MARGIN + 86 * i  # 82 px columns, 4 px apart, ending at 438
@@ -252,27 +250,24 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "bStop": (235, 250, 60, 60),
     },
     "vacuum": {
-        # The status line under the header, the four actions in a row beneath it, the
-        # three "add" tiles under those and the entity shortcuts at the foot. The HMI
-        # hides the add tiles in its Preinitialize event and no page ever shows them,
-        # so they only have to stay inside the content area.
-        "tStatus": (MARGIN, 65, CONTENT_W, 40),
-        "bFan": (MARGIN, 120, 60, 60),
-        "bAction": (134, 120, 60, 60),
-        "bHome": (256, 120, 60, 60),
-        "bLocate": (378, 120, 60, 60),
-        "bAdd1": (11, 195, 140, 50),
-        "bAdd2": (155, 195, 140, 50),
-        "bAdd3": (299, 195, 140, 50),
-        **_six_buttons("bEntity", 260),
+        # The status line under the header, the four actions in a row beneath it and the
+        # extra buttons (rooms, spot) at the foot. The HMI hides the extra buttons in its
+        # Preinitialize event; only a vacuum that offers what they do shows them.
+        "tStatus": (MARGIN, 90, CONTENT_W, 40),
+        "bFan": (MARGIN, 145, 60, 60),
+        "bAction": (134, 145, 60, 60),
+        "bHome": (256, 145, 60, 60),
+        "bLocate": (378, 145, 60, 60),
+        "bAdd1": (11, 220, 210, 50),
+        "bAdd2": (230, 220, 210, 50),
     },
     "clock": _six_buttons("bEntity", 260),
     "weather": _weather(),
     "qr": {"qrCode": (MARGIN, 85, 180, 180)},
     "notify": {
-        "tTextFull": (MARGIN, 65, CONTENT_W, 180),
-        "tIcon": (MARGIN, 65, 134, 180),
-        "tText": (154, 65, RIGHT - 154, 180),
+        "tTextFull": (MARGIN, 60, CONTENT_W, 185),
+        "tIcon": (MARGIN, 60, 134, 185),
+        "tText": (154, 60, RIGHT - 154, 185),
         "bBtnLeft": (MARGIN, 255, 209, 55),
         "bBtnRight": (229, 255, 209, 55),
     },

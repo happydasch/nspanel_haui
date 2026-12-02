@@ -433,9 +433,12 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
     def _build_items_from_panel(self, panel: HAUIPanel, *keys: str) -> list[HAUIItem]:
         """Build HAUIItem list from a panel's item config keys.
 
-        Reads each config key in order. For each key, a list adds each entry
+        Reads each key in order. For each key, a list adds each entry
         as a separate item; a dict or entity-ID string adds one item. Strings
         are normalized to the ``{"item": ...}`` config expected by HAUIItem.
+        A ``skip`` entry is built too: it keeps its place in the list so the
+        entries after it stay where they are, and the page leaves that place
+        empty (``HAUIItem.is_skip()``).
 
         Args:
             panel: The panel whose item config to read.

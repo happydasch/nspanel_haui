@@ -40,6 +40,9 @@ def _fit_with_suffix(text: str, font: int, box: TextBox, suffix: str) -> str:
 
 
 class RowPage(PagedItemsMixin, HAUIPage):
+    #: Rows one page shows; the editor offers that many item places.
+    NUM_ROWS = 5
+
     DESCRIPTOR = PageDescriptor(
         type_key="row",
         page_name="row",
@@ -51,6 +54,7 @@ class RowPage(PagedItemsMixin, HAUIPage):
             PageOption(
                 key="items",
                 kind="item_list",
+                slots=NUM_ROWS,
                 description=_("Items displayed as a row with cover/action controls."),
                 section=_("Rows"),
             ),

@@ -19,12 +19,15 @@ from ...haui.page.camera import (
     picture_rect,
     quality_profile,
 )
+from ...haui.page.info import InfoPage, parse_pages
+from ...haui.page.info import picture_rect as info_picture_rect
 from ...haui.page.notify import NotifyPage, body_widget
 from ...haui.page.notify import picture_rect as notify_picture_rect
 from ...haui.picture.image_program import Rect
 from ...haui.picture.image_stream import ImageStreamError, PictureQuality
 from ...haui.utils.icon import parse_icon
 from ...haui.utils.page import get_page_class_for_panel
+from ...hub import media_cover
 from ...hub.camera_stream import plan_still_frame, snapshot_size
 from .panel_render import _PanelRender
 from .preview_kwargs import panel_entity, preview_kwargs, real_camera
@@ -33,9 +36,10 @@ from .virtual_app import VirtualNSPanelHAUI
 
 _LOGGER = logging.getLogger(__name__)
 
-# Seconds a card render waits for a camera snapshot. A render is interactive and a
-# card keeps the page's area empty meanwhile, so it gives up sooner than a stream,
-# which has a panel to keep up to date and retries for as long as a page is shown.
+# Seconds a card render waits for a picture it plans before drawing it - a camera
+# snapshot or an info page's address. A render is interactive and a card keeps the
+# page's area empty meanwhile, so it gives up sooner than a stream, which has a panel
+# to keep up to date and retries for as long as a page is shown.
 CARD_SNAPSHOT_TIMEOUT = 5
 
 
@@ -208,6 +212,58 @@ async def _async_snapshot_frame(
         return []
 
 
+async def _async_info_picture(
+    app: VirtualNSPanelHAUI, panel_config: dict[str, Any]
+) -> dict[tuple[str, Rect], list[str]]:
+    """The picture an Info panel's page shows, planned before its card renders.
+
+    An info page fetches its own picture (``InfoPage``), which a render may not
+    do - it has neither the network nor the app's worker - so a card of a
+    picture page had nothing to draw and showed the area empty. The picture is
+    downloaded and planned here, off the event loop and bounded the way a
+    camera card's snapshot is, and the render replays the program it comes back
+    with (``_RenderApp.request_picture``).
+
+    The first page is the one a render shows: the panel it builds carries no
+    saved state, so ``InfoPage._saved_page`` finds no ``current_page`` either.
+
+    Returns:
+        The program keyed by the picture's address and the rectangle it was
+        planned for, so a render of another page paints nothing with it.
+    """
+    if get_page_class_for_panel(str(panel_config.get("type", ""))) is not InfoPage:
+        return {}
+    pages = parse_pages(panel_config.get("pages"))
+    page = pages[0] if pages else None
+    if page is None or not page.is_picture:
+        return {}
+    rect = info_picture_rect(app.device.is_portrait)
+    try:
+        runs = await asyncio.wait_for(
+            _plan_picture(app.hass, page.picture, rect), CARD_SNAPSHOT_TIMEOUT
+        )
+    except Exception as exc:  # noqa: BLE001 - a card renders without this picture
+        reason = str(exc) or type(exc).__name__
+        _LOGGER.warning("Card preview picture %s was not planned: %s", page.picture, reason)
+        return {}
+    return {(page.picture, rect): runs} if runs else {}
+
+
+async def _plan_picture(hass: Any, url: str, rect: Rect) -> list[str]:
+    """Download a picture and plan the program that paints it, off the event loop.
+
+    The address is resolved the way the panel resolves it (``request_cover``), so
+    an info page's ``/local/…`` path and Home Assistant's own uploaded pictures
+    are fetched from the instance rather than from nowhere.
+    """
+
+    def plan() -> list[str]:
+        target = media_cover.absolute_url(url, media_cover.base_url(hass))
+        return media_cover.cover_runs(target, rect)
+
+    return await hass.async_add_executor_job(plan)
+
+
 async def async_render(
     app: VirtualNSPanelHAUI,
     panel_source: Any | None,
@@ -235,9 +291,15 @@ async def async_render(
     render_config = {**panel_config, **kwargs}
     service_responses = await _async_render_service_responses(app, render_config)
     camera_frame = await _async_camera_frame(app, panel_source, render_config)
+    pictures = await _async_info_picture(app, render_config)
     render = await app.async_run_on_worker(
         lambda: _PanelRender(
-            app, panel_config, kwargs, service_responses, camera_frame=camera_frame
+            app,
+            panel_config,
+            kwargs,
+            service_responses,
+            camera_frame=camera_frame,
+            pictures=pictures,
         )
     )
     loop = asyncio.get_running_loop()

@@ -17,6 +17,9 @@ export const formCommonStyles = css`
     font-size: var(--haui-text-label);
     margin-bottom: 4px;
   }
+  /* A field that reports a count beside its name (an info panel's pages) keeps the badge off the
+     text; a badge's own padding is too tight against a label. */
+  .haui-field > label > .haui-badge-count { margin-inline-start: var(--ha-space-2, 8px); }
   /* Two fields side by side, one above the other in a narrow column. */
   .haui-field-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 12px; }
   /* Paired fields keep a one-line label height without leaving a large gap above inputs. */

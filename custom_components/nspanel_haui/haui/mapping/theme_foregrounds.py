@@ -156,13 +156,6 @@ THEME_FOREGROUNDS: dict[str, tuple[tuple[str, str], ...]] = {
         ("tStatus", "component_text"),
         ("bAdd1", "component_active"),
         ("bAdd2", "component_active"),
-        ("bAdd3", "component_active"),
-        ("bEntity1", "component_text"),
-        ("bEntity2", "component_text"),
-        ("bEntity3", "component_text"),
-        ("bEntity4", "component_text"),
-        ("bEntity5", "component_text"),
-        ("bEntity6", "component_text"),
     ),
     "climate": (
         ("tTemp", "component_text"),

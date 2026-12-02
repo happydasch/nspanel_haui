@@ -131,6 +131,14 @@ web_server:
 |---------|------------|
 | `nspanel_haui.start_camera_stream` takes `quality` — `high`, `mid` or `low` — instead of `fps`, `cell`, `band` and `max_runs` (`SERVICE_START_CAMERA_STREAM_SCHEMA` lists only the one), so Home Assistant refuses a call that still passes an old field as unknown. A stream never gets sharper than its quality names, and the change threshold and noise smoothing are no longer knobs. | Set `quality` in the automation or script: 2-pixel blocks are `high` (about one frame a second), 3 are `mid` (the default, about two) and 6 are `low` (about four) ([A camera stream takes a quality](../user/update.md#breaking-changes)). |
 
+### 0.6.2
+
+| Changed | What to do |
+|---------|------------|
+| A **Vacuum** panel has no `secondary_items`: the two buttons under its four actions are **Rooms** and **Spot**, and nothing reads the stored key any more (`haui/page/vacuum.py`), so the entities configured there are not drawn. | Nothing to delete. Put the sensors or switches you still want on a row or a grid panel, and use **Rooms** for an area clean and **Spot** for the spot in front of the vacuum ([Vacuum panel](../user/panels/entities.md#vacuum)). |
+| `date_format_locale` is retired: `time_format` and `date_format` are the two patterns, and every clock draws the time one while every date the display shows draws the date one. `migrate_legacy_formats()` folds a stored layout into `date_format` — a weekday layout into `%a`/`%A`, a length into the language's own date — and leaves a stored `date_format` alone, on a device load and in `hub_options()` (`haui/device_config.py`). | Nothing; a panel's dates look as they did. Check **Language and formats** in the device settings if a date is not the order you expect ([Device settings](../user/editor/device.md#language-and-formats)). |
+| The display ships as TFT **1.2.1**: the Fan page, the value buttons beside the sliders and the Clock and Weather pages' slimmer layout with one top line are widgets both models must carry, so a panel on an older display has no page to show them. | Install the display update with this release — the hub does it after the panel reconnects, or use the **Display (TFT)** row in the **Updates** sidebar ([Updating](../user/update.md)). |
+
 ## Older firmware
 
 Panels below 0.4.4 need one manual flash before the hub can update them:

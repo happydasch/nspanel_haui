@@ -723,6 +723,48 @@ class HAAdapter:
 
         return _run_on_loop(self._loop, _resolve())
 
+    def get_clean_areas(self, entity_id: str) -> list[tuple[str, str]]:
+        """The rooms a vacuum accepts for an area clean, by name.
+
+        Home Assistant maps areas to a vacuum's own segments in the entity's
+        options under the vacuum domain and reads that mapping back when
+        ``vacuum.clean_area`` runs, so these are exactly the areas that service
+        takes for this entity. Registry access stays on HA's event loop;
+        haui/ calls this synchronously from the app worker thread.
+
+        Args:
+            entity_id: The vacuum entity.
+
+        Returns:
+            ``(area_id, name)`` pairs sorted by name; empty when the entity is
+            unknown or no area is mapped to it.
+        """
+
+        async def _resolve() -> list[tuple[str, str]]:
+            from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
+            from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+            registry = er.async_get(self.hass)
+            if registry is None:
+                return []
+            entry = registry.async_get(entity_id)
+            if entry is None:
+                return []
+            # Home Assistant stores the area mapping under the vacuum domain.
+            vacuum_options: Any = entry.options.get("vacuum") or {}
+            mapping: Any = vacuum_options.get("area_mapping") or {}
+            areas = ar.async_get(self.hass)
+            if areas is None:
+                return []
+            rooms: list[tuple[str, str]] = []
+            for area_id in mapping:
+                area = areas.async_get_area(area_id)
+                if area is not None:
+                    rooms.append((area_id, area.name))
+            return sorted(rooms, key=lambda room: room[1].casefold())
+
+        return _run_on_loop(self._loop, _resolve())
+
     def get_temperature_unit(self) -> str:
         """Return HA's temperature unit ("°C" or "°F").
 

@@ -85,6 +85,9 @@ class HAUINavigationController(HAUIBase):
         # An overlay opened from the idle page suspends its session until the
         # overlay stack returns to that page.
         self._idle_panel_suspended = False
+        # When the idle panel now shown took over; the carousel turns again a
+        # page timeout later, while the idle session stays.
+        self._idle_rotate_ts: float = 0.0
         self._page_timeout: str | None = None  # Timer for switching pages
         # request time of the pending page change; a touch after it means
         # goto_page was lost.
@@ -629,19 +632,47 @@ class HAUINavigationController(HAUIBase):
         self.app.device.reset_interaction_timer()
 
     def _maybe_open_idle(self, age: float) -> None:
-        """Open the idle page when every condition holds, else do nothing."""
+        """Open the idle page when every condition holds, else do nothing.
+
+        While the idle page stays shown, the carousel turns: the next idle panel
+        opens every ``timeout_page`` seconds, so a device left alone cycles
+        through its idle panels instead of sitting on the first one.
+        """
         if self._navigating:
             return
         if self._page_timeout is not None:
             return
-        if self._idle_panel_active or self._idle_panel_suspended:
+        if self._idle_panel_suspended:
             return
         timeout_page = self._idle_timeout()
-        if timeout_page is None or age < timeout_page:
+        if timeout_page is None:
+            return
+        if self._idle_panel_active:
+            self._rotate_idle_panel(timeout_page)
+            return
+        if age < timeout_page:
             return
         if self.page is not None and self.page.suspends_auto_page():
             return
         self.log("Idle page due, opening the idle panel", level="INFO")
+        self.open_idle_panel(autostart=True)
+
+    def _rotate_idle_panel(self, timeout_page: float) -> None:
+        """Show the next idle panel once its turn is over.
+
+        The idle session stays as it is: the snapshot is the state the carousel
+        covered, so every entry returns to the panel the user left. A single idle
+        panel has nothing to turn to and keeps its rendered page, and so does a
+        page that holds automatic switching off (an enlarged QR code or camera
+        picture stays for as long as it is shown).
+        """
+        if len(self._idle_panels) < 2:
+            return
+        if self.page is not None and self.page.suspends_auto_page():
+            return
+        if time.monotonic() - self._idle_rotate_ts < timeout_page:
+            return
+        self.log("Idle page carousel: showing the next idle panel", level="DEBUG")
         self.open_idle_panel(autostart=True)
 
     def _idle_timeout(self) -> float | None:
@@ -850,16 +881,20 @@ class HAUINavigationController(HAUIBase):
             self._idle_panel = None
             self.log("No idle panel configured; staying on the current panel")
             return
-        if not self._idle_panel_active:
+        opening = not self._idle_panel_active
+        if opening:
             self.create_snapshot()
         # Carousel: each entry advances to the next panel in the list.
         panel = self._idle_panels[self._idle_panel_idx % len(self._idle_panels)]
         self._idle_panel_idx += 1
         self._idle_panel = panel
         self._idle_panel_active = True
+        self._idle_rotate_ts = time.monotonic()
         # The device owns the wake guard: a dark display needs a wake touch; a
-        # visible one needs one touch.
-        self.app.device.on_idle_page_opened()
+        # visible one needs one touch. Only a fresh entry arms it - the carousel
+        # turning on its own is no open.
+        if opening:
+            self.app.device.on_idle_page_opened()
         self.open_panel(panel.id, autostart=autostart)
 
     def mark_awake(self) -> None:

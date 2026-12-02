@@ -1,5 +1,7 @@
 import './support/browser.mjs';
 
+import { render } from './support/render.mjs';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -307,6 +309,30 @@ test('an item list over its maximum names the limit', () => {
 
   assert.match(collect(dlg.render()).join(' '), /Use at most 1 items/);
 });
+test("a section counts an info panel's pages, not only its item lists", () => {
+  const data = {
+    type: 'info',
+    key: 'info_0',
+    pages: [{ type: 'text', text: 'Doors are locked.' }, { type: 'image', image: '/local/a.jpg' }],
+  };
+  const dlg = editorWith(data, {
+    _editingPanelType: 'info',
+    // the previews fetch a render from the hub; only the form is under test
+    _renderPreview: () => '',
+    _renderPinnedPreview: () => '',
+    panelTypes: [{
+      type_key: 'info', label: 'Info',
+      options: [{ key: 'pages', kind: 'list_content', label: 'Pages', section: 'Content' }],
+    }],
+  });
+
+  const root = render(dlg.render());
+  const summary = [...root.querySelectorAll('details > summary')]
+    .find((node) => node.textContent.includes('Content'));
+
+  assert.equal(summary.querySelector('.haui-badge-count').textContent.trim(), '2');
+});
+
 
 test('the hub\'s refusal stops blocking the save once the form changes', () => {
   const data = { type: 'grid', key: 'grid_0', items: [{ item: 'light.a' }] };

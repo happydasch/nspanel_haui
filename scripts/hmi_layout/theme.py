@@ -64,9 +64,7 @@ THEME_ATTRS: Attrs = {
     "qr": _on_page(
         "qr", *[f"q{n}{part}" for n in (1, 2) for part in ("Icon", "Title", "Text", "TextAdd")]
     ),
-    "vacuum": _on_page(
-        "vacuum", "bFan", "bAction", "bHome", "bLocate", "tStatus", *_numbered("bEntity{n}", 6)
-    ),
+    "vacuum": _on_page("vacuum", "bFan", "bAction", "bHome", "bLocate", "tStatus"),
     "climate": _on_page(
         "climate",
         "tTemp",
@@ -107,8 +105,8 @@ THEME_ATTRS: Attrs = {
             for part in ("Icon", "Name", "BtnUp", "BtnStop", "BtnDown", "SliderTxt", "BtnText")
         ],
     ),
-    "clock": {"tMainText": _HEADER_TEXT, "tSubText": _HEADER_TEXT},
-    "weather": {"tMainText": _HEADER_TEXT, "tSubText": _HEADER_TEXT},
+    "clock": {"tTop": _HEADER_TEXT},
+    "weather": {"tTop": _HEADER_TEXT},
 }
 
 

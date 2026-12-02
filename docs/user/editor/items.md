@@ -16,6 +16,13 @@ colours. An invalid field is marked and **Save** stays disabled.
 - **Entity items** show a Home Assistant entity, e.g. `light.kitchen`.
 - **Internal items** have no entity: they show text, open a panel or call an action.
 
+A panel whose items sit in fixed places — the grid's tiles, a row panel's rows, the clock's bottom
+buttons, the shortcut row, the QR page's text places, the clock and weather pages' **Top line** and
+**Date line** — lists every place at once. The places a panel does not use yet are **Skip** entries, so
+a place is filled in rather than added, and a place emptied with the bin stays empty instead of closing
+up. A grid or row panel keeps its **Add Item** button: an item added past the last place starts the
+next page.
+
 ## Fields
 
 Empty fields use the entity's own values.
@@ -79,7 +86,7 @@ Choose the type in the item's type selector, then enter its value.
 
 | Type | What it does | Value |
 |------|--------------|-------|
-| `skip` | Leaves the place empty | |
+| `skip` | Leaves the place empty, and the items after it keep their places | |
 | `text` | Shows text | The text |
 | `navigate` | Opens another panel | The panel key |
 | `action` | Calls a Home Assistant action | The action, e.g. `light.toggle` |

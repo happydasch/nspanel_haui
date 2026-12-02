@@ -165,7 +165,7 @@ The settings, editor and catalog sidebars render no header of their own: the sid
 | Panel preview popover | An enlarged thumb with the panel's name and key, opened on hover, focus or tap |
 | Toast (`toast.js`) | One transient success, error or info message, `role="status"`, no focus steal |
 | Confirmation dialog (`dialogs/confirm.js`) | Destructive confirmation on `HauiDialog`, opened by the action it guards |
-| Quick start (`dialogs/quick-start.js`) | The preset chooser of a device without panels (`quick-start-flow.js`, presets in `presets.js`, entity slots resolved from the user's own areas by `preset-entities.js`); a slot the area has no entity for is left out of an item list, so it never blocks the setup |
+| Quick start (`dialogs/quick-start.js`) | The preset chooser of a device without panels (`quick-start-flow.js`, presets in `presets.js`, entity slots resolved from the user's own areas by `preset-entities.js`); a slot the area has no entity for is left out of an item list, so it never blocks the setup, and a slot marked `installation` (the weather outside, a camera) reads the whole installation instead of the chosen area |
 
 ### Focus and Escape
 

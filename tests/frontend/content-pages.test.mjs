@@ -17,6 +17,16 @@ const OPTION = {
   description: 'A page per entry: a text, or a picture from an address or a file.',
 };
 
+/** The option with the per-page sizes the descriptor carries, as the API serves them. */
+const SIZE_OPTION = {
+  ...OPTION,
+  choices: [
+    { value: 'auto', label: 'Auto' },
+    { value: '3', label: 'Large' },
+    { value: '1', label: 'Small' },
+  ],
+};
+
 /** A panel editor holding one panel's data, with the API client the field calls. */
 function host(data = {}) {
   return {
@@ -38,19 +48,6 @@ function button(root, label) {
   return [...root.querySelectorAll('button')].find((node) => node.textContent.trim() === `+ ${label}`);
 }
 
-test('a saved textarea reads as the one page it used to be', () => {
-  assert.deepEqual(contentPages('Doors are locked.\nBins go out on Tuesday.'), [
-    { type: 'text', text: 'Doors are locked.\nBins go out on Tuesday.' },
-  ]);
-});
-
-test('a saved line naming a picture is a page of its own', () => {
-  assert.deepEqual(contentPages('Doors are locked.\nimage: /local/hallway.jpg\n'), [
-    { type: 'text', text: 'Doors are locked.' },
-    { type: 'image', image: '/local/hallway.jpg' },
-  ]);
-});
-
 test('the stored entries are the pages, an empty one dropped, a text keeping its lines', () => {
   assert.deepEqual(
     contentPages([
@@ -65,6 +62,12 @@ test('the stored entries are the pages, an empty one dropped, a text keeping its
   );
 });
 
+test('a value that is no list of entries holds no pages', () => {
+  assert.deepEqual(contentPages(undefined), []);
+  assert.deepEqual(contentPages('Doors are locked.'), []);
+  assert.deepEqual(contentPages([{ item: 'light.hall' }, 'text: x']), []);
+});
+
 test('only an entry of one of the two kinds is a page', () => {
   assert.equal(isContentPage({ type: 'text', text: 'x' }), true);
   assert.equal(isContentPage({ type: 'image', image: 'x' }), true);
@@ -72,8 +75,15 @@ test('only an entry of one of the two kinds is a page', () => {
   assert.equal(isContentPage('image: /local/x.jpg'), false);
 });
 
+test('a page whose size is not one the option offers reads as the automatic one', () => {
+  const editor = host({ pages: [{ type: 'text', text: 'x', size: '9' }] });
+  const root = render(renderContentPagesField(editor, SIZE_OPTION, editor._editingPanel.data.pages));
+
+  assert.deepEqual(pickedSize(root, 0), ['auto']);
+});
+
 test('opening a saved panel shows its pages and stores the entries the editor edits', () => {
-  const editor = host({ pages: 'image: /local/hallway.jpg' });
+  const editor = host({ pages: [{ type: 'image', image: '/local/hallway.jpg' }] });
 
   render(renderContentPagesField(editor, OPTION, editor._editingPanel.data.pages));
 
@@ -189,6 +199,70 @@ test('typing a text stores it in its page', () => {
   ]);
 });
 
+/** The sizes a page's select shows as selected: happy-dom's `select.value` is stale. */
+function pickedSize(root, index) {
+  const select = root.querySelectorAll('select')[index];
+  return [...select.options].filter((o) => o.hasAttribute('selected')).map((o) => o.value);
+}
+
+test('a text page offers the sizes the option declares, automatic first', () => {
+  const editor = host({ pages: [{ type: 'text', text: 'Doors are locked.' }] });
+  const root = render(
+    renderContentPagesField(editor, SIZE_OPTION, editor._editingPanel.data.pages),
+  );
+
+  const select = root.querySelector('select');
+  assert.deepEqual(
+    [...select.options].map((option) => [option.value, option.textContent.trim()]),
+    [['auto', 'Auto'], ['3', 'Large'], ['1', 'Small']],
+  );
+  // A page that pinned nothing reads as the automatic size.
+  assert.deepEqual(pickedSize(root, 0), ['auto']);
+});
+
+test('picking a size stores it on its page, and Auto takes it away again', () => {
+  const editor = host({
+    pages: [
+      { type: 'text', text: 'Doors are locked.' },
+      { type: 'text', text: 'Bins go out.' },
+    ],
+  });
+  let root = render(renderContentPagesField(editor, SIZE_OPTION, editor._editingPanel.data.pages));
+
+  const select = root.querySelectorAll('select')[1];
+  select.value = '1';
+  select.dispatchEvent(new Event('change'));
+
+  assert.deepEqual(editor._editingPanel.data.pages, [
+    { type: 'text', text: 'Doors are locked.' },
+    { type: 'text', text: 'Bins go out.', size: '1' },
+  ]);
+
+  root = render(renderContentPagesField(editor, SIZE_OPTION, editor._editingPanel.data.pages));
+  assert.deepEqual(pickedSize(root, 1), ['1']);
+
+  const back = root.querySelectorAll('select')[1];
+  back.value = 'auto';
+  back.dispatchEvent(new Event('change'));
+
+  assert.deepEqual(editor._editingPanel.data.pages, [
+    { type: 'text', text: 'Doors are locked.' },
+    { type: 'text', text: 'Bins go out.' },
+  ]);
+});
+
+test('a page keeps its size while its text changes', () => {
+  const editor = host({ pages: [{ type: 'text', text: 'Bins go out.', size: '3' }] });
+  const root = render(renderContentPagesField(editor, SIZE_OPTION, editor._editingPanel.data.pages));
+
+  const area = root.querySelector('textarea');
+  area.value = 'Bins go out on Tuesday.';
+  area.dispatchEvent(new Event('input'));
+
+  assert.deepEqual(editor._editingPanel.data.pages, [
+    { type: 'text', text: 'Bins go out on Tuesday.', size: '3' },
+  ]);
+});
 test('a picked picture file is uploaded and its address kept in the page', async () => {
   const editor = host({ pages: [{ type: 'image', image: '' }] });
   const root = render(renderContentPagesField(editor, OPTION, editor._editingPanel.data.pages));

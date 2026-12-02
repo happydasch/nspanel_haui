@@ -94,6 +94,10 @@ class DummyApp:
     def now(self):
         return datetime.now()
 
+    def get_timezone(self):
+        """Home Assistant's time zone, which every drawn timestamp is moved to."""
+        return "UTC"
+
     def item_exists(self, entity_id):
         return False
 
@@ -1479,7 +1483,7 @@ def test_a_format_set_on_the_device_overrides_the_hub_default(key, value):
 
 
 def test_a_format_left_empty_everywhere_follows_the_language():
-    """Default is a 24-hour clock and the long date the language writes."""
+    """Default is a 24-hour clock and the numeric date the language writes."""
     from custom_components.nspanel_haui.haui.utils.locale_data import (
         DEFAULT_TIME_FORMAT,
         date_default,
@@ -1498,7 +1502,8 @@ def test_one_date_format_draws_every_date_the_display_shows():
     when = datetime(2026, 11, 12, 14, 30, tzinfo=UTC)
 
     assert device.format_date(when.date()) == "12.11.2026"
-    assert device.format_datetime(when) == "12.11.2026 14:30"
+    assert device.format_time(when) == "14:30"
+    assert device.format_state("2026-11-12T14:30:00+00:00") == "12.11.2026 14:30"
 
 
 def test_a_display_state_the_panel_never_reported_is_not_off():

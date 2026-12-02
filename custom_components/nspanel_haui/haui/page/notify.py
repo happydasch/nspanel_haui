@@ -12,7 +12,7 @@ from ..mapping.icons import ICO_NEXT_PAGE
 from ..picture.image_program import Rect
 from ..picture.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 from ..utils.icon import parse_icon
-from ..utils.text import TextBox, fit_text, parse_notification_text, picture_label
+from ..utils.text import TextBox, fit_text, fit_text_auto, parse_notification_text
 from ..version import firmware_supports_draw_runs
 from .camera import QUALITY_CHOICES, quality_profile
 
@@ -46,8 +46,6 @@ PICTURE_RECT: dict[str, dict[str, Rect]] = {
         "tTextFull": Rect(12, 60, 296, 335),
     },
 }
-# Fonts the automatic text size picks from, largest first: 48, 32 and 24 px.
-_AUTO_FONTS = (3, 2, 1)
 
 
 def body_widget(icon: str) -> str:
@@ -273,20 +271,6 @@ class NotifyPage(CommonNotifyPage):
 
     # text
 
-    def _body_text(self) -> str:
-        """What the body says: the message, or what the picture will be.
-
-        A picture is asked for in the same render that draws this, so the area is
-        never blank: a notification without a message says what it is waiting for.
-        """
-        if self._notification.strip():
-            return self._notification
-        if self._camera:
-            return self.translate("Waiting for the camera")
-        if self._image:
-            return picture_label(self._image)
-        return self._notification
-
     def _render_text(self) -> None:
         """Draw the message into the body widget, paged when it does not fit."""
         font_size, self._chunks = self._fit_text()
@@ -296,19 +280,17 @@ class NotifyPage(CommonNotifyPage):
     def _fit_text(self) -> tuple[int, list[str]]:
         """Font size and pages for the shown text widget.
 
-        ``auto`` picks the largest font that fits one page, else the smallest.
+        ``auto`` picks the largest of the three offered fonts (48, 32 and 24 px)
+        that fits one page, else the smallest, which pages the message.
         """
-        portrait = hasattr(self.app, "device") and getattr(self.app.device, "is_portrait", False)
-        box = _TEXT_BOXES["portrait" if portrait else "landscape"][self._text_box.name]
-        text = self._body_text()
+        box = _TEXT_BOXES["portrait" if self.app.device.is_portrait else "landscape"][
+            self._text_box.name
+        ]
+        text = self._notification
         if self._text_size != "auto":
             font = int(self._text_size)
             return font, fit_text(text, font, box)
-        for font in _AUTO_FONTS:
-            pages = fit_text(text, font, box)
-            if len(pages) <= 1:
-                break
-        return font, pages
+        return fit_text_auto(text, box)
 
     # picture
 
@@ -326,6 +308,8 @@ class NotifyPage(CommonNotifyPage):
 
         The message is drawn first and the picture handed over second: a widget
         write repaints its rectangle, so the first fill has to land after the text.
+        A popup that names no message leaves the area empty instead: neither the
+        picture's name nor a word about its camera is written over a picture.
         """
         if self._camera:
             self._start_stream(panel)
@@ -335,8 +319,10 @@ class NotifyPage(CommonNotifyPage):
                 # repaint below).
                 self._picture_shown = True
                 self._drop_text()
-            else:
+            elif self._notification.strip():
                 self._render_text()
+            else:
+                self._drop_text()
             # The stream is the only thing that paints here, so it paints the
             # rectangle whole again: a page that is set again draws its own widgets
             # where the picture was, and only a whole paint knows what to repair.
@@ -346,13 +332,10 @@ class NotifyPage(CommonNotifyPage):
             # A still picture stays as it is: a refresh repaints widgets, not the
             # page, and nothing here writes into its area.
             return
-        self._render_text()
-        self._request_image()
-        if self._picture_shown:
-            # A still picture stays as it is: a refresh repaints widgets, not the
-            # page, and nothing here writes into its area.
-            return
-        self._render_text()
+        if self._notification.strip():
+            self._render_text()
+        else:
+            self._drop_text()
         self._request_image()
 
     def _start_stream(self, panel: HAUIPanel) -> None:
@@ -391,13 +374,13 @@ class NotifyPage(CommonNotifyPage):
             return
         if error is not None:
             self.log(
-                f"notification popup: {self._image} was not drawn ({error}); its name stays",
+                f"notification popup: {self._image} was not drawn ({error}); the area stays empty",
                 level="WARNING",
             )
             return
         if not runs:
-            # nothing to draw - a render has no program for this picture: the message
-            # stays, and that is not a failure to warn about
+            # nothing to draw - a render has no program for this picture: the body
+            # says what it said, and that is not a failure to warn about
             return
         self._picture_shown = True
         self._picture_drawing = True
@@ -446,7 +429,7 @@ class NotifyPage(CommonNotifyPage):
         else:
             self.set_component_text(
                 self._text_box,
-                self._chunks[0] if self._chunks else self._body_text(),
+                self._chunks[0] if self._chunks else self._notification,
             )
         self.show_component(self._text_box)
         self._update_next_page_button()

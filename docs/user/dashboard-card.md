@@ -86,13 +86,6 @@ rename does not change.
 
     <img src="../assets/readme/card-device-dark.png" alt="Device card in the dark theme: the hub's render of a grid panel with its status row and its version and display facts" width="300" height="280">
 
-## Cards of the first release
-
-A card saved before the modes were named `fleet` and `device` keeps what it showed: `overview` is the
-fleet, `home` and `live` are one panel as `preview` (with `live` on for the latter), and `tile` is one
-panel as `info`. Its `devices` and `focus_mode` options are no longer used: the fleet is every panel of
-the hub.
-
 ## When it shows a message
 
 | Message | Why |

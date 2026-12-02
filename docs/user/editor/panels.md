@@ -28,7 +28,7 @@ panel and the idle panels. Search by title, key or type, and select a row to see
   it. Extended popups stay with the source device.
 - **Reorder** a row by its grip, also between Navigation and Hidden.
 
-A panel whose saved options no longer fit its type shows **Check settings**. The fixed panels
+A panel whose saved options do not fit its type shows **Check settings**. The fixed panels
 **System**, **Blank**, **Settings** and **About** cannot be changed and are not listed.
 
 === "Light"

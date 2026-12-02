@@ -104,7 +104,9 @@ class PageOption:
                         plus add/remove buttons; ``domain`` filters the picker
       - list_str     → multi-line text input, one item per line
       - list_content → list editor of text-or-picture entries, each one page of an
-                        info panel, with a file picker for a picture
+                        info panel, with a file picker for a picture and a size select
+                        per text page; ``choices`` are the sizes a text page may pin,
+                        the first one the default (``auto``)
       - item_list    → item list editor with modal config dialog
     """
 

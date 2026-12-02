@@ -5,7 +5,8 @@ buffer and the page API can only replay commands, so the frame itself is a progr
 of ``fill`` rectangles that the hub's stream draws into the page's picture area
 after the page is up (``hub/camera_stream.py``). The page therefore owns the
 picture area it hands over, the title, the quality the picture is drawn at, and
-the placeholder that says the picture is not there yet.
+the empty area it holds until the stream's first frame: nothing is written into
+that rectangle - not the camera's name, not a word about waiting for it.
 
 The area is the display's own ``camera`` page: its big view widget, the way the
 media page's cover art goes where its icon widget is. The page is a solid page
@@ -201,14 +202,14 @@ class CameraPage(EntityBarMixin, HAUIPage):
         self._apply_zoom_state()
         if not self._picture_shown:
             # This page has just been drawn, so the picture area shows whatever
-            # the page's own widgets put there. The picture is the stream's, and
-            # the stream paints the rectangle whole to put it back: replaying the
-            # frame the page remembers would be a second paint path - stale, and
-            # cut short by the pass already in flight.
+            # the page's own widgets put there - and the picture is fills, so those
+            # widgets go rather than say anything. The stream paints the rectangle
+            # whole to put the picture back: replaying the frame the page remembers
+            # would be a second paint path - stale, and cut short by the pass
+            # already in flight.
+            self.blank_picture_area()
             if self.app.camera_page_frame():
-                self.hide_placeholder()
-            else:
-                self.show_placeholder()
+                self.picture_shown()
             self.app.repaint_camera_page_frame()
 
     def suspends_auto_page(self) -> bool:
@@ -219,20 +220,16 @@ class CameraPage(EntityBarMixin, HAUIPage):
         """Keep the enlarged picture lit while someone is watching it."""
         return self._is_enlarged
 
-    def show_placeholder(self) -> None:
-        """Say that the picture is not there yet, over an empty area."""
-        self.show_component(self.COMPONENTS.picture_area)
-        # ``component_text`` is the role the theme code gives this widget, so the
-        # placeholder matches the body text of every other solid page.
-        self.set_component_text_color(
-            self.COMPONENTS.picture_area, self.get_color("component_text")
-        )
-        self.set_component_text(
-            self.COMPONENTS.picture_area,
-            self.translate("Waiting for the camera")
-            if self._entity_id
-            else self.translate("No camera selected"),
-        )
+    def blank_picture_area(self) -> None:
+        """Keep the picture area empty: nothing is written into it, ever.
+
+        A frame is a program of ``fill`` rectangles, so the page's own big widget
+        goes instead of saying what the area waits for or which camera it belongs
+        to: a widget write repaints its rectangle, and text of its own would be
+        painted back over the picture - or show through the bands of a pass that is
+        still drawing.
+        """
+        self.hide_component(self.COMPONENTS.picture_area)
 
     def callback_function_component(self, fnc_id: str, fnc_name: str) -> None:
         """Handle a press on the page's own six buttons, or on the zoom button."""
@@ -284,7 +281,7 @@ class CameraPage(EntityBarMixin, HAUIPage):
         with self.rec_cmd:
             self.send_cmd(clear_run(self.full_rect, self.get_color("background")))
             self._apply_zoom_state()
-            self.show_placeholder()
+            self.blank_picture_area()
         # A stream draws one rectangle: asking for the other one replaces it, and
         # the replacement paints its whole area, which is what the new layout shows.
         if self.panel is not None:
@@ -301,7 +298,7 @@ class CameraPage(EntityBarMixin, HAUIPage):
             entity_id=self._entity_id,
             rect=self.picture_rect,
             quality=self.quality(panel),
-            on_first_frame=self.hide_placeholder,
+            on_first_frame=self.picture_shown,
         )
 
     def quality(self, panel: HAUIPanel) -> PictureQuality:
@@ -338,8 +335,12 @@ class CameraPage(EntityBarMixin, HAUIPage):
         """
         return self._entity_id
 
-    def hide_placeholder(self) -> None:
-        """Take the placeholder away: the picture is on the display now."""
+    def picture_shown(self) -> None:
+        """The stream's first frame is on its way to the display now.
+
+        Called as the stream's ``on_first_frame``, before that frame is submitted,
+        so it writes nothing: a widget write repaints its rectangle, and the bands
+        of the pass that follows would leave a hole there. The area was emptied by
+        the render that started the stream.
+        """
         self._picture_shown = True
-        with self.rec_cmd:
-            self.hide_component(self.COMPONENTS.picture_area)

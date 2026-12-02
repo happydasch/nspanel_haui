@@ -34,19 +34,18 @@ a newer one.
 The firmware update can appear before you have updated the integration, because both ship with the
 same release. Update the integration first anyway.
 
-### The first boot after 0.5.7
+### The first boot after a firmware update
 
-Both shipped TFTs talk to the panel at 921600 bps; a panel still on the previous 0.4.5 TFT answers
-at 115200. Its first boot after the firmware update therefore scans the display rates: 8 s for the
-handshake, 4 s to power-cycle the display and 1.6 s per rate probed — about 15 s when the scan finds
-the display, about 35 s when it finds nothing. The TFT update then switches the display to 921600 and
-the next boot scans again. Leave the panel powered; both boots end on their own and later boots are
-immediate.
+Both shipped TFTs talk to the panel at 921600 bps, so a panel whose TFT still answers at 115200 is
+brought over by its first boot after the firmware update: it scans the display rates — 8 s for the
+handshake, 4 s to power-cycle the display and 1.6 s per rate probed, about 15 s when the scan finds
+the display and about 35 s when it finds nothing. The display update then switches the panel to
+921600 and the boot after it scans again. Leave the panel powered; both boots end on their own and
+later boots are immediate.
 
-0.6.0 ships TFT **1.1.7**, which adds the camera page, the media album sleeve, one shortcut row for
-the Info and Camera pages, the Info panel's own pages and the Cool Glow, Warm Glow and Dusk
-backgrounds. The hub ships no layouts for older displays, so install the display update with the
-firmware; no panel needs to be reconfigured. The release notes list the per-release detail.
+The hub ships no layouts for older displays, so install the display update with the firmware; no
+panel needs to be reconfigured. What a display build adds is in its
+[release notes](https://github.com/happydasch/nspanel_haui/releases).
 
 ## Supported versions
 

@@ -12,10 +12,10 @@ Three consequences shape the design:
 * The painted model is updated by the spans actually sent, never by the frame, so
   it stays the truth about the display.
 * A program may be empty; the caller then publishes nothing.
-* The model is valid only while the panel still shows the stream's picture. The
-  rectangle is painted whole again when the grid changes, when ``repaint`` says
-  another program touched the area (or a pass was dropped, or the display was
-  dark), and, if a caller asks for it, every ``refresh_every`` frames.
+* The model is valid only while the panel still shows the stream's picture.
+  ``repaint`` asks for a whole paint when another program touched the area (or a
+  pass was dropped, or the display was dark); resolution changes and coarsening
+  keep the model as the baseline.
 * A frame over the budget coarsens the cell, which is cheap for every frame after
   it - so the cell only comes back when the caller says the scene has calmed
   (``refine``), never on its own. The finer picture is painted as detail over the
@@ -73,7 +73,7 @@ MAX_FRAME_RUNS: Final = 2400
 #: High draws a still picture and may take the longest, Low is the one that has to
 #: keep up with motion - and the detail pass (``DeltaPlanner.refine``) is what
 #: finishes what the budget could not.
-HIGH_PAINT_RUNS: Final = int(FILLS_PER_SECOND * 6.0)
+HIGH_PAINT_RUNS: Final = int(FILLS_PER_SECOND * 10.0)
 MID_PAINT_RUNS: Final = int(FILLS_PER_SECOND * 4.0)
 LOW_PAINT_RUNS: Final = int(FILLS_PER_SECOND * 3.0)
 #: Runs a whole paint may cost when the caller names no quality (a still drawn by a
@@ -84,20 +84,15 @@ MAX_FIRST_FRAME_RUNS: Final = 12000
 #: a full page, and the loop drops a frame the panel cannot draw.
 MIN_FPS: Final = 0.1
 MAX_FPS: Final = 10.0
-#: Frames between whole repaints, 0 for none. A whole paint sends every cell of the
-#: rectangle again, which is a redraw a viewer can see (and a pass of slices); the
-#: dead band already repaints drift cell by cell.
-REFRESH_EVERY: Final = 0
 #: Why a program paints its rectangle whole (``DeltaPlanner.full_reason``).
 WHOLE_FIRST_FRAME: Final = "the first frame"
 WHOLE_REPAIR: Final = "the rectangle may no longer show the picture"
-WHOLE_REFRESH: Final = "the periodic refresh"
 WHOLE_EVERYWHERE: Final = "the whole picture changed"
 WHOLE_COARSER: Final = "a coarser cell"
 #: Startup layers as ``(cell, run budget)``, coarse to fine. Each layer is a whole
-#: paint of its own, so the ladder is spent before the picture is: it adds up to
-#: about a second and a half at the panel's rate, which is what a viewer sees while
-#: the picture is coming instead of an empty rectangle.
+#: paint of its own, so the ladder is spent before the picture: its 1,120-run budget
+#: takes about 1.7 s at the panel's rate, which is what a viewer sees while the
+#: picture is coming instead of an empty rectangle.
 _STARTUP_PASSES: Final = ((32, 120), (16, 300), (8, 700))
 
 
@@ -195,7 +190,6 @@ class DeltaPlanner:
         band: int = DEAD_BAND,
         max_runs: int = DEFAULT_FRAME_RUNS,
         first_runs: int = FIRST_FRAME_RUNS,
-        refresh_every: int = REFRESH_EVERY,
         cover: bool = False,
         progressive: bool = False,
     ) -> None:
@@ -208,7 +202,6 @@ class DeltaPlanner:
             band: Per-channel dead band before a cell is repainted, 0-255.
             max_runs: Runs one update may cost.
             first_runs: Runs a whole paint may cost.
-            refresh_every: Frames between whole repaints; 0 disables them.
             cover: Crop the frame to the rectangle instead of letterboxing it.
             progressive: Paint coarse layers before reaching the requested grid.
 
@@ -225,13 +218,10 @@ class DeltaPlanner:
             raise ImageStreamError(
                 f"{first_runs} runs a full paint is outside {max_runs}-{MAX_FIRST_FRAME_RUNS}"
             )
-        if refresh_every < 0:
-            raise ImageStreamError(f"refresh_every {refresh_every} is negative")
         self.rect = rect
         self.band = band
         self.max_runs = max_runs
         self.first_runs = first_runs
-        self.refresh_every = refresh_every
         self.cover = cover
         self._startup_pass = 0 if progressive else len(_STARTUP_PASSES)
         self._startup_cell: int | None = None
@@ -251,8 +241,6 @@ class DeltaPlanner:
         self._repaint = False
         #: Set by ``refine``: the finer cell the next frame adds detail at, if any.
         self._detail: int | None = None
-        #: Frames left before a whole repaint; 0 means "the next one is whole".
-        self._until_refresh = 0
 
     def clone(self) -> DeltaPlanner:
         """A copy to plan one frame on, leaving this planner untouched.
@@ -354,8 +342,6 @@ class DeltaPlanner:
             reason = WHOLE_FIRST_FRAME
         elif self._repaint:
             reason = WHOLE_REPAIR
-        elif self.refresh_every > 0 and self._until_refresh <= 0:
-            reason = WHOLE_REFRESH
         else:
             reason = None
         whole = reason is not None
@@ -391,7 +377,6 @@ class DeltaPlanner:
                 # so a coarser one has to paint the area again: no model is valid.
                 self._painted = None
                 shown = None
-                self._until_refresh = 0
                 reason = WHOLE_COARSER
             else:
                 # The model is still what the panel shows, so the coarser pass paints
@@ -401,9 +386,6 @@ class DeltaPlanner:
         if whole:
             self._repaint = False
             self.full_paints += 1
-            self._until_refresh = self.refresh_every
-        else:
-            self._until_refresh -= 1
         # The picture is on the panel now, at this cell: the layers it was built on
         # are behind it, so the next frame plans an update and not another layer.
         self._startup_cell = None

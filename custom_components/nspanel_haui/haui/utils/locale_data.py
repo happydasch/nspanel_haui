@@ -6,16 +6,16 @@ each locale suggests.  Every lookup is strict: a locale outside
 quietly drawing another language's dates.
 """
 
-# The date pattern a locale suggests: the weekday, the day, the month and the
-# year.  A panel's own pattern and the hub default win over it; it is what
-# "Default (locale-based)" means.
+# The date pattern a locale suggests: a numeric date, month first in English
+# and day first everywhere else.  A panel's own pattern and the hub default win
+# over it; it is what "Default (locale-based)" means.
 DATE_DEFAULTS: dict[str, str] = {
-    "en_US": "%A, %B %d, %Y",
-    "de_DE": "%A, %d. %B %Y",
-    "nl_NL": "%A %d %B %Y",
-    "pl_PL": "%A, %d %B %Y",
-    "fr_FR": "%A %d %B %Y",
-    "sk_SK": "%A %d. %B %Y",
+    "en_US": "%m/%d/%Y",
+    "de_DE": "%d.%m.%Y",
+    "nl_NL": "%d.%m.%Y",
+    "pl_PL": "%d.%m.%Y",
+    "fr_FR": "%d.%m.%Y",
+    "sk_SK": "%d.%m.%Y",
 }
 
 # The clock shown when nothing is set: 24-hour, in every language.

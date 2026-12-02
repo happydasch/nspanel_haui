@@ -62,7 +62,6 @@ from ..haui.picture.image_stream import (
     FIRST_FRAME_RUNS,
     MAX_FPS,
     MIN_FPS,
-    REFRESH_EVERY,
     DeltaPlanner,
     ImageStreamError,
     PictureQuality,
@@ -347,7 +346,6 @@ class CameraStream:
         band: int = DEAD_BAND,
         max_runs: int = DEFAULT_FRAME_RUNS,
         first_runs: int = FIRST_FRAME_RUNS,
-        refresh_every: int = REFRESH_EVERY,
         cover: bool = False,
         progressive: bool = False,
         external: bool = True,
@@ -366,13 +364,12 @@ class CameraStream:
             max_runs: Runs one update may cost.
             first_runs: Runs a full paint may cost; the detail of the picture is
                 decided by the paint that shows it, not by the updates.
-            refresh_every: Frames between two full repaints, so the dead band
-                cannot accumulate error; 0 disables them.
             cover: Crop each frame to ``rect`` instead of letterboxing it.
             progressive: Start with bounded coarse passes before the normal grid.
             external: This is a service overlay, not the camera page’s own draw.
-            on_first_frame: Hide the placeholder just before submitting the first
-                draw, so the widget never repaints over the picture.
+            on_first_frame: Called just before the first draw is submitted, so a
+                page can record that its picture is up without writing to the
+                display - a widget write would repaint over the pass.
         """
         self.hass = hass
         self.app = app
@@ -385,7 +382,6 @@ class CameraStream:
             band=band,
             max_runs=max_runs,
             first_runs=first_runs,
-            refresh_every=refresh_every,
             cover=cover,
             progressive=progressive,
         )
@@ -468,7 +464,6 @@ class CameraStream:
             self.planner.band,
             self._external,
             self._progressive,
-            self.planner.refresh_every,
             self.cell,
             self.planner.max_runs,
             self.planner.first_runs,
@@ -551,8 +546,8 @@ class CameraStream:
         """Run the frame loop, and tear the stream down however it ends.
 
         A stream is the only thing that knows the panel's picture area is empty:
-        a task that dies quietly leaves the page on its placeholder for ever and
-        says nothing about why, so an unexpected error is logged with its
+        a task that dies quietly leaves that area empty for ever and says nothing
+        about why, so an unexpected error is logged with its
         traceback and the stream is still removed.
         """
         try:
@@ -684,8 +679,8 @@ class CameraStream:
         The per-slice timer ends a pass on a real panel, and the virtual firmware
         answers too, but nothing here may depend on that: a controller replaced
         mid-pass, or a transport that swallows a draw, would leave the loop
-        awaiting a future nobody will resolve - mid-startup, with the placeholder
-        already gone. A timeout is a pass the panel never took, which is a failed
+        awaiting a future nobody will resolve - mid-startup, with the page's own
+        widgets already out of the way. A timeout is a pass the panel never took, which is a failed
         draw like any other.
         """
         try:
@@ -1141,7 +1136,7 @@ class CameraStream:
         A dashboard card renders the page and needs the fills the panel received;
         the replay cannot describe the area once the stream's oldest fills were
         trimmed (``picture_commands``), so the stream paints it whole and the next
-        render carries a picture instead of the page's placeholder.
+        render carries a picture instead of an empty area.
 
         Coalesced twice, because a card renders on a schedule and this costs a full
         pass: a request never stacks on one already pending, and no two of them
@@ -1263,7 +1258,7 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
     Raises:
         ImageStreamError: When the bytes are not a decodable image, or the picture
             has no pixels. To a caller that means the same thing: this card has no
-            picture and keeps the page's placeholder.
+            picture and leaves the area empty.
     """
     planner = DeltaPlanner(
         rect,
@@ -1271,7 +1266,6 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
         band=quality.band,
         max_runs=quality.max_runs,
         first_runs=quality.first_runs,
-        refresh_every=0,
         cover=True,
     )
     try:
@@ -1364,13 +1358,12 @@ def start_page_stream(
             # The page hands over an area, not a presentation, so the two things
             # its picture is are settled here. Every frame is cropped to the
             # area: a camera's 16:9 image letterboxed into the portrait text
-            # area would use a third of it and show the rest as bands. And the
-            # area is painted whole exactly once, when the picture first
-            # appears: a periodic full repaint is a visible flash of the
-            # rectangle, and the dead band cannot drift, because a cell further
-            # than ``band`` from what the panel shows is repainted on its own.
+            # area would use a third of it and show the rest as bands. The first
+            # frame paints whole; later whole paints repair an invalidated baseline
+            # or replace a delta that exceeds its budget. There is no periodic
+            # repaint: each cell is compared with what the panel last painted, so
+            # small changes eventually cross the dead band.
             cover=True,
-            refresh_every=0,
             progressive=True,
             external=False,
             on_first_frame=on_first_frame,

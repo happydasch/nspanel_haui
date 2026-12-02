@@ -34,7 +34,7 @@ from .virtual_app import VirtualNSPanelHAUI
 _LOGGER = logging.getLogger(__name__)
 
 # Seconds a card render waits for a camera snapshot. A render is interactive and a
-# card keeps the page's placeholder meanwhile, so it gives up sooner than a stream,
+# card keeps the page's area empty meanwhile, so it gives up sooner than a stream,
 # which has a panel to keep up to date and retries for as long as a page is shown.
 CARD_SNAPSHOT_TIMEOUT = 5
 
@@ -101,7 +101,7 @@ async def _async_camera_frame(
     * Otherwise a snapshot of the camera itself, planned the way the panel
       plans its first frame (``plan_still_frame``): a card of a camera no
       device is showing still previews the picture, at the quality the panel
-      is set to. A camera that does not answer keeps the page's placeholder.
+      is set to. A camera that does not answer leaves the area empty.
 
     A notification popup is only ever planned from a snapshot: its panel key is
     shared by every notification that popup shows, so the device's frame is not
@@ -174,8 +174,8 @@ async def _async_snapshot_frame(
     pointed at, so an instance that has a camera of its own previews that one
     (`real_camera`), and the drawn picture is only what remains when it has
     none. A camera that does not answer is not replaced by the drawing either:
-    the page's placeholder is the honest answer, a picture of someone else's
-    front door is not.
+    an empty area is the honest answer, a picture of someone else's front door is
+    not.
 
     ``rect`` and ``quality`` are the page's own: a page that has not run yet has
     no rectangle to hand over, so the caller names the one its layout compiled and

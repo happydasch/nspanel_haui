@@ -141,11 +141,13 @@ FORMAT_PRESETS: dict[str, tuple[str, ...]] = {
 # editor's per-device settings.  They overlay the root of the config dict.
 HUB_OPTION_KEYS: tuple[str, ...] = FORMAT_OPTION_KEYS
 
-# ``date_format_locale`` is the setting the one date format replaced: it named a
-# CLDR layout that applied only while no exact pattern was stored.
-LEGACY_FORMAT_KEYS: tuple[str, ...] = ("date_format_locale",)
+# The retired ``date_format_locale`` setting: it named a layout of the date that
+# applied only while no exact pattern was stored.
+LEGACY_DATE_LAYOUT_KEY = "date_format_locale"
 
-# The retired layouts that named a weekday and nothing else.
+# The retired layouts that named a weekday and nothing else, the pre-rename
+# ``E``/``EEEE`` included.  A weekday is a pattern in every language, so these
+# need no locale.
 LEGACY_WEEKDAY_LAYOUTS: dict[str, str] = {
     "weekday_full": "%A",
     "weekday_short": "%a",
@@ -153,32 +155,14 @@ LEGACY_WEEKDAY_LAYOUTS: dict[str, str] = {
     "E": "%a",
 }
 
-# The retired layouts that named a length of the full date.
+# The retired layouts that named only a length of the date.  The one date format
+# has no lengths: each stands for the language's own date.
 LEGACY_LAYOUT_LENGTHS: frozenset[str] = frozenset({"full", "long", "medium", "short"})
 
 
 def is_portrait_model(display_model: str | None) -> bool:
     """Return whether ``display_model`` runs the rotated portrait TFT layout."""
     return str(display_model or "").lower() in PORTRAIT_MODELS
-
-
-def _legacy_layout_pattern(layout: str, locale: str) -> str | None:
-    """The pattern a retired date layout stands for in *locale*'s vocabulary.
-
-    Args:
-        layout: A stored layout name, including the pre-rename "E" and "EEEE".
-        locale: One of ``LOCALE_OPTIONS``.
-
-    Returns:
-        str | None: The strftime pattern, None for a name no layout ever had.
-    """
-    from .utils.locale_data import date_default
-
-    if layout in LEGACY_WEEKDAY_LAYOUTS:
-        return LEGACY_WEEKDAY_LAYOUTS[layout]
-    # One date format has a single length, so every retired length keeps the
-    # language's own long date rather than lengthening or shortening anyone's.
-    return date_default(locale) if layout in LEGACY_LAYOUT_LENGTHS else None
 
 
 def validate_format(value: str) -> bool:
@@ -199,10 +183,10 @@ def validate_format(value: str) -> bool:
 def migrate_legacy_formats(cfg: dict[str, Any]) -> bool:
     """Fold the retired date layout into the one date format.
 
-    ``date_format_locale`` named a CLDR layout that applied only while no exact
+    ``date_format_locale`` named a layout that applied only while no exact
     pattern was stored, so it is read only when ``date_format`` is empty: a
-    weekday layout becomes ``%A``/``%a``, a length the language's own long date.
-    The key is deleted either way.
+    weekday layout becomes ``%A``/``%a``, a length the language's own date.  The
+    key is deleted either way.
 
     Args:
         cfg: A device config or a hub options dict, modified in place.
@@ -210,20 +194,24 @@ def migrate_legacy_formats(cfg: dict[str, Any]) -> bool:
     Returns:
         bool: Whether anything changed.
     """
-    if not any(key in cfg for key in LEGACY_FORMAT_KEYS):
+    if LEGACY_DATE_LAYOUT_KEY not in cfg:
         return False
-    layout = str(cfg.pop("date_format_locale", "") or "").strip()
+    layout = str(cfg.pop(LEGACY_DATE_LAYOUT_KEY) or "").strip()
+    if not layout or str(cfg.get("date_format") or "").strip():
+        return True
     locale = str(cfg.get("locale") or "").strip()
-    if layout and not str(cfg.get("date_format") or "").strip():
-        # Without a locale (a hub's own options) a layout has no single pattern:
-        # every device wants its own language's date.
-        pattern = (_legacy_layout_pattern(layout, locale) if locale else None) or ""
-        if pattern:
-            cfg["date_format"] = pattern
-        else:
-            _LOGGER.warning(
-                "Dropped the retired date layout %r: the date format replaces it", layout
-            )
+    if layout in LEGACY_WEEKDAY_LAYOUTS:
+        cfg["date_format"] = LEGACY_WEEKDAY_LAYOUTS[layout]
+    elif layout in LEGACY_LAYOUT_LENGTHS:
+        # A length named the language's date, which is what an empty value means
+        # anyway; only a config with a language of its own pins that date, so a
+        # hub's options leave each panel its own.
+        if locale:
+            from .utils.locale_data import date_default
+
+            cfg["date_format"] = date_default(locale)
+    else:
+        _LOGGER.warning("Dropped the retired date layout %r: the date format replaces it", layout)
     return True
 
 

@@ -18,6 +18,10 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   happens to use — a player's own step is not in its state, so a 1 % player and a 10 % player used to
   feel like two different pages; a player that publishes no volume level keeps stepping itself
   ([Media](docs/user/panels/entities.md#media))
+- Panel: an **Info** panel's text pages carry their own **Text size** — `Auto` (the largest of
+  three fonts that page's text fits in, as before) or `Large`, `Medium`, `Small` for that page — so a
+  short sign can be large while a long page stays readable, without one size for all of them
+  ([Info](docs/user/panels/tools.md#info))
 - Panel: a **Media** panel has **Show cover art** (on unless turned off), so a panel can keep the
   player icon in the sleeve instead of the album cover — no artwork is fetched or painted then, which
   is what a slow link or a player with artwork you do not want in the sleeve needs
@@ -69,8 +73,11 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   display shows draws the date pattern (see [Device](docs/user/editor/device.md#language-and-formats)),
   and the two places with no room for it keep their own compact form: the date card shows the weekday
   and the day and a daily forecast row its weekday, as before. A stored `date_format` is kept as it
-  is and a stored layout becomes the matching pattern, so dates look as they did; an `en_US` panel now
-  reads the date in its own order (`November 12, 2026`) instead of the German one
+  is, a stored weekday layout becomes `%a`/`%A` and a stored length the language's own date, so dates
+  look as they did. **Default** is the
+  numeric date the language writes — `%d.%m.%Y` (`12.11.2026`), and `%m/%d/%Y` (`11/12/2026`) for
+  English, which reads its own order instead of the German one — with the month-name and weekday forms
+  one preset away
 - Editor: the Panels view's **panel details card is one surface** — its heading paints on the card
   ground like the Device screen's cards, and the panel's actions (Edit, Duplicate, Delete) close it
   in the card's footer instead of trailing its facts ([Editor architecture](docs/develop/frontend.md#device-screen-regions))
@@ -85,6 +92,17 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   shares its place with the speed slider, so a running fan with a slider is switched off from the header,
   and the settings list moved to that freed middle button so a fan with presets keeps it on both
   orientations ([Entity panels](docs/user/panels/entities.md#fan))
+- Panel: a picture area carries **no text of its own** — the camera page, an **Info** panel's picture
+  page and a notification popup that sets no message stay empty until the picture is painted, instead
+  of showing *Waiting for the camera*, *No camera selected* or the picture's file name
+  ([Entity panels](docs/user/panels/entities.md#camera), [Info](docs/user/panels/tools.md#info),
+  [Notifications](docs/user/actions.md#notifications))
+- Camera: **High** aims at the display's own pixels and may spend **ten seconds** of the panel's time on
+  a whole picture (Medium five, Low three) instead of six and four, so a detailed scene stays at
+  two-pixel blocks where it used to coarsen to three; the progressive startup layers add up to about
+  1.7 s of that, and a moving scene keeps its separate update budget
+  ([Entity panels](docs/user/panels/entities.md#camera), [A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+
 - Firmware: a **TFT install uses the stock Nextion uploader** — the vendored component now carries only
   the first-chunk retry fix, and a transfer that fails at the fast link rate is power-cycled and retried
   once at 115200 from the firmware, so one TFT works on both fast and slow displays; a failure that
@@ -94,6 +112,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Fixed
 
+- Editor: a **Latest events** row's level badge sits on its message's first line again instead of
+  4 px below it, where the warning and error discs read as dropped against the text, and the rail
+  stops at the last badge's centre
 - Editor: the Diagnostics card's **Camera stream** group is there in **Simulated** mode too — its
   numbers came from the panel's own status, which knows nothing about the stream the virtual app
   draws on the preview, so previewing a camera panel showed the picture with no rate, fills or drops;
@@ -160,11 +181,11 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Hub: a camera picture is **no longer painted one line per row** — cells merge into rectangles that grow down as well as right, so a night frame shows blocks instead of the horizontal lines a row-only merge left, 266 of its 305 rectangles being one row high ([A picture is not painted one row at a time](docs/develop/nextion.md#a-picture-is-not-painted-one-row-at-a-time))
 - Hub: a **grainy frame is drawn from its averaged cells** instead of a step coarser — the smoothing is a fallback at the quality's own cell, never a step in front of every frame, so a detailed scene keeps its texture ([A picture is not painted one row at a time](docs/develop/nextion.md#a-picture-is-not-painted-one-row-at-a-time))
 - Hub: a camera stream's **whole paint no longer clears the area to one background colour first** — it sends the picture's own blocks, so a redraw (the first frame, a repair after something drew over the picture, a finer grid) never flashes the panel in the picture's most common colour for a moment; every pixel is still painted, and the stream names its rectangle so a card and Live preview still get the whole picture ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: a camera stream **no longer repaints its whole rectangle on a timer** — `REFRESH_EVERY` is 0, so the picture is painted whole only when it has to be: the first frame, a repair after the display woke up or something else drew over the area, or a coarser grid. Each of those logs one line naming its reason ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: a camera stream **no longer repaints its whole rectangle on a timer** — the first frame paints whole, an invalidated baseline is repaired whole, and a scene delta that exceeds its run budget may be cheaper to paint whole. A whole pass over its full-paint budget is coarsened to fit, and each whole paint logs its reason ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: a camera stream **keeps its detail** — a busy scene still coarsens the picture to keep up, but a scene that calms down for three frames gets the cells the coarse one got wrong painted at the cell its quality asks for, at most every 4 s, so a page set to *High* no longer spends the rest of its life on 3-pixel blocks after one panning second; the pass is detail over the picture rather than a redraw of it, so nothing flashes, and it is a fraction of a whole paint at that cell (a textured background: 2 818–3 199 fills against 6 100–10 982) ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: **High** draws a picture in the display's own pixels — a block per pixel, where it used to share a block between four, so a still scene is as crisp as the panel can be; the snapshot the camera is asked for is three times the picture area, so a photograph's grain is averaged away by the block that *is* a cell instead of being filtered off the picture or paid for as detail, and nine of the 12 sample backgrounds land on the display's own pixels at 378–3 843 blocks ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: **every pass of a camera picture builds on the one before it** — only the first layer of a stream covers the area, and every pass after it (the finer layers and the picture itself) sends just the cells whose colour the panel does not already have, so a start costs 211–4 348 fills instead of the ladder plus a 3 843–18 000-fill redraw (median 991, about 1.5 s at *High*); a pass that does not fit its budget is now drawn a block coarser *over* what is there rather than repainting the picture. *Medium* and *Low* keep their own block size on all 12 sample backgrounds ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: a camera picture is **never made cheap by blurring it**, and a whole paint is bounded by what the panel paints in a handful of seconds — the 3x3 grain median that softened a one-pixel grid is gone, and the panel's measured 650 blocks a second is what a picture may spend (about six seconds at *High*, four at *Medium*, three at *Low*, against 12 000/6 000/3 000 blocks at any price): a picture that does not fit is drawn a block coarser and asks for the rest once the scene calms ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: **High** targets the display's own pixels, increasing its full-picture budget to ten seconds so the 12 sample backgrounds finish at one or two pixels; the snapshot the camera is asked for is three times the picture area, so a photograph's grain is averaged away by the block that *is* a cell instead of being filtered off the picture or paid for as detail, and the planner compares the RGB565 colours the panel can actually show ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: **every pass of a camera picture builds on the one before it** — only the first layer of a stream covers the area, and every pass after it (the finer layers and the picture itself) sends just the cells whose colour the panel does not already have, so a High start costs 1–7 100 fills including the ladder (median 811 in the standard landscape area; up to 10.9 s enlarged); a pass that does not fit its budget is now drawn a block coarser *over* what is there rather than repainting the picture. *Medium* and *Low* keep their own block size on all 12 sample backgrounds ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: a camera picture is **never made cheap by blurring it**, and a whole paint is bounded by what the panel paints in a handful of seconds — the 3x3 grain median that softened a one-pixel grid is gone, and the panel's measured 650 blocks a second is what a picture may spend (about ten seconds at *High*, four at *Medium*, three at *Low*, against 6 500/2 600/1 950 fills): a picture that does not fit is drawn a block coarser and asks for the rest once the scene calms ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: **Medium** and **Low** aim at 3 and 6 frames a second, and carry their own wider dead band (28 and 32 a channel against 24) — a bigger cell moves further between frames, so the band grows with the cell instead of the picture paying for its noise ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: a camera frame **costs its paint** — the next snapshot is fetched while the panel draws the last one instead of after it, and a display that is still painting is looked at again 100 ms later instead of a whole interval later ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: a camera frame **no longer waits for its own fence between programs** — a firmware that reports `draw_pipeline` holds one program while it streams another, so the panel goes from one program straight into the next instead of idling for a round trip; every report names its program, and a program the hub cannot place ends the pass in a whole paint ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel), [A panel that takes one program ahead](docs/develop/nextion.md#a-panel-that-takes-one-program-ahead))

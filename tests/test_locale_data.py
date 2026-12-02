@@ -1,4 +1,4 @@
-"""The date pattern a locale suggests, and the retired layout names."""
+"""The date pattern a locale suggests."""
 
 from __future__ import annotations
 
@@ -19,20 +19,20 @@ LOCALES = [locale for locale, _label in LOCALE_OPTIONS]
 
 @pytest.mark.parametrize("locale", LOCALES)
 def test_every_locale_suggests_a_date(locale):
-    """A panel left at Default still draws a date."""
+    """A panel left at Default still draws a date, written as numbers."""
     pattern = date_default(locale)
+    rendered = format_date(THURSDAY, pattern, locale)
 
     assert pattern.strip()
-    assert "%A" in pattern, locale
+    assert not any(char.isalpha() for char in rendered), rendered
+    assert "2026" in rendered
 
 
 def test_the_default_dates_are_each_languages_own_order():
-    """One date per language: the weekday, the day, the month and the year."""
-    assert format_date(THURSDAY, date_default("de_DE"), "de_DE") == (
-        "Donnerstag, 12. November 2026"
-    )
-    assert format_date(THURSDAY, date_default("en_US"), "en_US") == ("Thursday, November 12, 2026")
-    assert format_date(THURSDAY, date_default("sk_SK"), "sk_SK") == ("štvrtok 12. novembra 2026")
+    """One date per language: English leads with the month, the other five with the day."""
+    assert format_date(THURSDAY, date_default("de_DE"), "de_DE") == "12.11.2026"
+    assert format_date(THURSDAY, date_default("en_US"), "en_US") == "11/12/2026"
+    assert format_date(THURSDAY, date_default("sk_SK"), "sk_SK") == "12.11.2026"
 
 
 def test_a_language_this_build_does_not_know_raises():

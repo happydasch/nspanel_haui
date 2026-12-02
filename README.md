@@ -43,7 +43,8 @@ Requires Home Assistant 2026.11 or later.
   screen, live or as the hub's render, view-only for any signed-in user.
   ([Dashboard card](https://happydasch.github.io/nspanel_haui/user/dashboard-card.html))
 - **Notifications**: a queue with icons, colours and optional sounds, persistent alerts and silent
-  times, `send_notification` with a preset script, `notify` entities and Assist.
+  times, `send_notification` with a preset script, `notify` entities and Assist — a notification can
+  also carry a picture or a live camera, so the panel shows who is at the door when the bell rings.
   ([Notifications](https://happydasch.github.io/nspanel_haui/user/actions.html#notifications))
 - **Themes, gestures and schedules**: built-in and custom themes with per-panel overrides, a home
   and an idle page, configurable swipe gestures, and a schedule for brightness, dimming, display-off

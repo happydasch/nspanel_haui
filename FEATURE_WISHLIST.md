@@ -32,12 +32,13 @@ discussion it came from when there is one.
 
 Content and everyday use, opened by **0.6.0**: pictures on the panel — an image the panel
 draws by itself, a media panel that shows its cover and a camera page that keeps its
-snapshot current, plus an info panel of pages you write or upload — and followed by
-**0.6.1** with a fan page, pictures in a notification and a refreshed background set.
-What the rest of the cycle carries: the pages themselves — a graph, templated text, a cover's tilt
-beside its position, water heater and humidifier, an energy view, the spare climate slots — and the
-idle and disconnected-page behaviour, plus the options that make a panel feel finished. Other
-candidates remain in the open pool until selected for it.
+snapshot current, plus an info panel of pages you write or upload — carried on by
+**0.6.1** with pictures in a notification and a refreshed background set, and by **0.6.2**
+with the Fan panel, a value button beside every slider and the tilt on a cover's own
+slider. What the rest of the cycle carries: the pages themselves — a graph, templated text,
+a second slider for a cover's tilt, water heater and humidifier, an energy view, the spare
+climate slots — and the idle and disconnected-page behaviour, plus the options that make a
+panel feel finished. Other candidates remain in the open pool until selected for it.
 
 ### Panels
 
@@ -55,12 +56,13 @@ experiences.
 - **Diagnostics page** — A read-only page of panel facts for someone standing at the
   wall: uptime, Wi-Fi signal, free heap, connection state and the last command
   error, with the versions the About panel already carries. The editor's
-  diagnostics card covers this on screen today (see *Already possible*); the gap
-  is the on-device view, reached from the settings panel, and the firmware
-  already publishes every reading. Done: the page shows those readings, they
-  follow changes while it is open, and a reading the firmware does not report
-  reads unknown instead of zero. (The shipped **Info** panel is different: it shows
-  a text or a picture you write yourself.)
+  diagnostics card covers this on screen today
+  ([Diagnostics card](docs/user/editor/README.md#diagnostics)); the gap is the
+  on-device view, reached from the settings panel, and the firmware already
+  publishes every reading. Done: the page shows those readings, they follow
+  changes while it is open, and a reading the firmware does not report reads
+  unknown instead of zero. (The shipped **Info** panel is different: it shows a
+  text or a picture you write yourself.)
 - **Cover tilt beside position, and battery** — A second slider beside the position
   one, so a blind's position *and* tilt are visible and settable at the same time.
   The tilt itself already reaches the panel: the header's secondary right button
@@ -389,85 +391,6 @@ universal image are tracked with the release risks in
 - **Multiple hub entries** — One hub entry discovers and manages every eligible
   NSPanel, with settings scoped per device. No separate multi-hub use case is
   established yet, so the single-instance flow stands until one appears.
-
-## Already possible — do not re-request
-
-These are covered today; the linked docs show how.
-
-- Per-item **name / icon / value / state / colour** overrides, including one value
-  per state and template colours —
-  [Item configuration](docs/user/editor/items.md).
-- **Paged lists** for pickers with more than eight options (light effects, fan
-  presets, `select`).
-- **Climate presets, fan mode, swing mode**, and hvac-mode buttons trimmed to what
-  the entity actually supports —
-  [Climate panel](docs/user/panels/entities.md#climate).
-- **Light effects** and per-light `rgb_color` colouring.
-- **Media panel** with multi-room grouping, Sonos favourites, shuffle and repeat,
-  and a source picker.
-- **Fan panel** — power, one speed up or down, a speed slider or the fan's own
-  steps, and a settings list for the preset modes, oscillation and direction,
-  each shown only when the fan supports it — [Fan panel](docs/user/panels/entities.md#fan).
-- **Cover tilt** — a cover that reports `SET_TILT_POSITION` aims its slats from the
-  cover panel: the header's secondary right button switches the slider between the
-  position and the tilt, lit while it sets the tilt, and the status line names it —
-  [Cover panel](docs/user/panels/entities.md#cover).
-- **Detail popups** for alarm, camera, climate, cover, fan, light, media player,
-  select, timer and vacuum, each overridable per item with `popup_key`.
-- **Notification queue** with `icon_color`, `sound`, `timeout`, `force_show`,
-  persistent looping, and a queue view in the editor —
-  [Notifications](docs/user/actions.md).
-- **Per-message notification text size** — `text_size` on the action, the notify
-  entities, the popup panel and the ESPHome action, as `auto` (the largest font
-  that fits) or a font id — [Notifications](docs/user/actions.md).
-- **Quiet hours, and a panel that stays dark** — A schedule entry with `sound`
-  off silences notifications inside its window while they still queue, and its
-  `display_off`/`brightness` keep the panel dark while `auto_dimming` off holds
-  it at full brightness; nothing is dropped, delayed or hidden —
-  [Device settings](docs/user/editor/device.md).
-- **Notification readability** — `text_size` sets the size per message, a
-  per-panel theme sets the contrast (the theme library's light and dark
-  palettes), and `persistent: true` keeps a message on screen until it is
-  dismissed — [Notifications](docs/user/actions.md).
-- **A picture in a notification** — `send_notification` takes `image` (a URL, a
-  `/local/…` file or an uploaded picture) or `camera` (a live stream while the
-  popup is open), drawn beside the message or across its whole width, cleared
-  when the notification is dismissed, and left out on older firmware, which
-  keeps the message — [Pictures in a notification](docs/user/actions.md#pictures-in-a-notification).
-- **Images on a page** — `nspanel_haui.show_image` draws a picture from a URL or
-  from a file in the `www` folder into a rectangle on whatever page the panel is
-  showing, `clear_image` removes it, and the editor preview and the card render
-  replay the draw — [Images on the panel](docs/user/actions.md#images-on-the-panel).
-- **Themes** with light/dark icon palettes, a shared library and per-panel themes.
-- **Schedules**, **gestures**, the **idle page** with carousel, **snapshot
-  restore** and **auto-navigate home** — [Device settings](docs/user/editor/device.md).
-- **A fast display link, without a second TFT** — every released TFT boots the
-  Nextion at 921600 bps and the firmware starts its UART there, so there is no
-  faster build to install and no slow one to replace: one file per display model
-  carries the rate, and a fallback to 115200 bps is the same file installed
-  again, not a different one.
-- **Local relay toggling without Home Assistant**, encrypted OTA, TFT retry on
-  upload, per-device update channels and one-at-a-time fleet rollouts.
-- **Custom RTTTL melodies** through the firmware's `play_rtttl` action.
-- **One place for the versions** — the editor's device row shows the firmware
-  and TFT versions side by side with a **Mismatch** badge, and the diagnostics
-  card lists integration, firmware and TFT versions (plus the required TFT)
-  and puts them in **Copy report**.
-- **A TFT install only counts as done when the panel confirms it** — an
-  unconfirmed upload is marked failed and is not reinstalled in a loop,
-  instead of reporting the file the panel never took.
-- **A version mismatch is reported, not enforced** — the editor flags it for the
-  device; only an incompatible firmware *build variant* is refused, with the
-  reason and the one manual flash it needs.
-- **A diagnostics view of the device** — the editor's diagnostics card shows
-  uptime, Wi-Fi signal, connection state and drops, update state with its error,
-  recent log warnings and a **Copy report**; Home Assistant's *Download
-  diagnostics* gives the same snapshot as JSON.
-- **Forecast highs above lows** — the daily forecast pairs the day's temperature
-  with its `templow` underneath, and the icon follows the condition (including
-  `clear-night`) rather than a daytime default.
-- The **editor**: live preview, hub-rendered panel cards, REST API, per-device
-  YAML export, backups.
 
 ---
 

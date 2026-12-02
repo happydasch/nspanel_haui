@@ -201,8 +201,9 @@ class _RenderApp:
 
     # A card render draws the page, not a stream: the camera page paints the
     # device's last frame as part of that render (``camera_frame``), and nothing is
-    # fetched from Home Assistant here. A page that has no frame yet keeps its
-    # placeholder, which is also what the panel shows before its first frame.
+    # fetched from Home Assistant here. A page that has no frame yet writes
+    # nothing into its picture area, which is also what the panel shows before its
+    # first frame.
     def camera_page_frame(self) -> list[str]:
         """The device's last camera frame, as the render was given it."""
         return list(self._camera_frame)

@@ -1,9 +1,9 @@
 """The camera page: which camera it shows, where the picture goes, and when.
 
-The page hands its picture area to the hub's stream and keeps a placeholder up
-until the first frame arrives; the frames themselves are the stream's (see
-``tests/test_camera_stream.py``). Assertions are on the display commands and on
-what the page asks the hub for.
+The page hands its picture area to the hub's stream and keeps nothing written in
+it while the first frame is on its way: the area is fills, never text. The frames
+themselves are the stream's (see ``tests/test_camera_stream.py``). Assertions are
+on the display commands and on what the page asks the hub for.
 """
 
 import json
@@ -174,7 +174,7 @@ def test_a_refresh_neither_paints_the_picture_nor_starts_a_stream():
     """
     app, page = _show()
     app.camera_frame = ["fill 0,0,480,268,1024"]
-    page.hide_placeholder()  # the first frame arrived
+    page.picture_shown()  # the first frame arrived
     app.camera_paints.clear()
     app.cmds.clear()
 
@@ -182,7 +182,7 @@ def test_a_refresh_neither_paints_the_picture_nor_starts_a_stream():
 
     assert app.camera_paints == [], "a refresh draws no picture"
     assert not [cmd for cmd in app.cmds if "tView" in cmd], (
-        "and does not put the placeholder back over the picture"
+        "and writes nothing into the area it already holds"
     )
     assert len(app.camera_streams) == 1, "the stream was started by the panel"
 
@@ -330,14 +330,15 @@ def test_header_keeps_the_panel_title_when_it_has_one():
     assert 'tTitle.txt="Doorbell"' in app.cmds
 
 
-def test_placeholder_says_the_picture_is_not_there_yet():
+def test_the_picture_area_says_nothing_until_a_frame_arrives():
+    """Neither the camera's name nor a word about waiting for it goes in the area."""
     app, _page = _show()
 
-    assert "vis tView,1" in app.cmds
-    assert 'tView.txt="Waiting for the camera"' in app.cmds
+    assert not _visible(app, "tView"), "the area is the picture's, and it is empty"
+    assert not [cmd for cmd in app.cmds if cmd.startswith("tView.txt")]
 
 
-def test_a_render_with_a_frame_paints_the_picture_instead_of_the_placeholder():
+def test_a_render_with_a_frame_paints_the_picture_and_writes_no_text():
     """The render is what a preview and a card replay, so the picture is part of it."""
     app = PageApp({CAMERA: Entity("streaming", {"friendly_name": "Front Door"})})
     app.camera_frame = ["fill 0,0,480,268,1024"]
@@ -347,8 +348,8 @@ def test_a_render_with_a_frame_paints_the_picture_instead_of_the_placeholder():
     page.set_panel(panel)
 
     assert app.camera_paints == [["fill 0,0,480,268,1024"]]
-    assert "vis tView,0" in app.cmds, "the placeholder is hidden under the picture"
-    assert 'tView.txt="Waiting for the camera"' not in app.cmds
+    assert "vis tView,0" in app.cmds, "nothing is written where the picture goes"
+    assert not [cmd for cmd in app.cmds if cmd.startswith("tView.txt")]
 
 
 def test_a_page_drawn_again_repaints_its_picture_whole():
@@ -360,21 +361,23 @@ def test_a_page_drawn_again_repaints_its_picture_whole():
     """
     app, page = _show()
     app.camera_frame = ["fill 0,0,480,268,1024"]
-    page.hide_placeholder()  # a picture is up
+    page.picture_shown()  # a picture is up
     app.camera_paints.clear()
     app.cmds.clear()
 
     page.set_panel(page.panel)
 
     assert app.camera_paints == [["fill 0,0,480,268,1024"]]
-    assert "vis tView,1" not in app.cmds, "and never puts the placeholder back over it"
+    assert not _visible(app, "tView"), "and never shows a widget over it"
 
 
-def test_page_without_a_camera_says_so_and_streams_nothing():
+def test_page_without_a_camera_streams_nothing_and_writes_nothing():
+    """A panel that names no camera says so in the log, not over the empty area."""
     app, _page = _show(item={})
 
     assert app.camera_streams == []
-    assert 'tView.txt="No camera selected"' in app.cmds
+    assert not [cmd for cmd in app.cmds if cmd.startswith("tView.txt")]
+    assert any("no camera entity" in message for message in app.logs)
 
 
 def test_the_page_names_the_camera_a_card_reads():
@@ -397,13 +400,14 @@ def test_the_picture_area_and_quality_have_one_definition():
     assert quality_profile("ultra") is QUALITY[DEFAULT_QUALITY], "and so is a value nobody offers"
 
 
-def test_first_frame_takes_the_placeholder_away():
+def test_the_first_frame_writes_nothing_over_the_pass_that_follows():
+    """The render already emptied the area: a write here would repaint over the fills."""
     app, page = _show()
     app.cmds.clear()
 
-    page.hide_placeholder()
+    page.picture_shown()
 
-    assert app.cmds == ["vis tView,0"]
+    assert app.cmds == []
 
 
 # lifecycle
@@ -441,7 +445,7 @@ def test_a_popup_streams_the_camera_that_opened_it():
 
     assert app.camera_streams[0]["entity_id"] == CAMERA
     assert page.entity_id == CAMERA
-    assert 'tView.txt="No camera selected"' not in app.cmds, "the popup knows its camera"
+    assert not [cmd for cmd in app.cmds if cmd.startswith("tView.txt")], "no text in the area"
 
 
 def test_the_picture_rectangle_is_the_text_area_both_hmis_compile():

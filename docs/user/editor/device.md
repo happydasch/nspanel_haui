@@ -38,28 +38,48 @@ is part of the file, so there is no speed variant of the same layout.
 
 ### Language and formats
 
-**Language** sets the display language and how dates, times and numbers are formatted: `en_US`,
-`de_DE`, `nl_NL`, `pl_PL`, `fr_FR` or `sk_SK`.
+**Language** sets the display language and how dates and times are written: `en_US`, `de_DE`, `nl_NL`,
+`pl_PL`, `fr_FR` or `sk_SK`. It is the only source of a language: Home Assistant's own locale never
+reaches the display, so a panel reads the same after you change your Home Assistant profile.
 
 There is **one time format** and **one date format**. **Time format** draws every clock and every
 timestamp's time; **Date format** draws every date. Presets cover 24-hour, US 12-hour and 12-hour
 without AM/PM for the time, and a numeric, a month-name and a weekday form for the date; **Custom
-strftime…** accepts any [strftime](https://strftime.org/) pattern, and the day and month names in it
-follow the device language. **Default** inherits the hub's own format, and when that is empty too the
-built-in pattern is used: `%H:%M` for the time, and the long date the language writes for the date.
+strftime…** accepts any [strftime](https://strftime.org/) pattern. **Default** inherits the hub's own
+format, and when that is empty too the built-in pattern is used: `%H:%M` for the time, and the numeric
+date the language writes for the date.
+
+| Language | Default date format | 12 November 2026 reads |
+|----------|---------------------|------------------------|
+| English (`en_US`) | `%m/%d/%Y` | `11/12/2026` |
+| Deutsch, Nederlands, Polski, Français, Slovenčina | `%d.%m.%Y` | `12.11.2026` |
+
+The language decides two things, and nothing else:
+
+- **Where the numbers go** in the default date: month first in English, day first in the other five
+  languages.
+- **The weekday and month names** of a pattern that asks for them: `%A` is `Donnerstag`, `%a` is
+  `Do.`, `%B` is `listopada` and `%b` is `nov`. Polish and Slovak use the month form a date takes
+  (`12 listopada 2026`, `12. novembra 2026`), not the one a calendar shows.
+
+Three things stay as strftime writes them, whatever the language: digits are ASCII, the order of a
+pattern you type is the pattern's own, and a time is not translated at all — `%H:%M` is 14:30
+everywhere and `%p` prints `AM`/`PM` in English, which is what the 12-hour presets show.
 
 | Where it appears | What it draws |
 |------------------|---------------|
-| The big time on the Clock and Weather panels | **Time format**, and the hour of an hourly forecast row |
+| The big time on the Clock and Weather panels | **Time format**, and the time of an hourly forecast row |
 | The line under the big time | **Date format** |
 | Date, time and datetime entities, `input_datetime` and `event` entities, and sensors with the `date` or `timestamp` device class | **Date format**, then **Time format** |
 | The date card (the card after the time card) | The weekday and the day, e.g. `Thu 16` |
 | A daily forecast row | The weekday |
 
 The last two have room for nothing more: the date card paints into the big time widget, and a forecast
-label is 82 px wide in landscape and 58 px in portrait. For Slovak, set the device language to
-**Slovenčina** and the Home Assistant profile to Slovak. ClockTwo has its own clock language: English,
-German or Polish.
+label is 82 px wide in landscape and 58 px in portrait. Set the device language to **Slovenčina** for
+Slovak; ClockTwo has its own clock language, English, German or Polish.
+
+A date that does not fit the widget it is drawn in is cut short rather than wrapped, so a long format
+in an entity row reads `Donnerstag, 1..`: keep `%d.%m.%Y` or `%b %d, %Y` for rows that hold dates.
 
 ### Theme
 
@@ -93,7 +113,7 @@ Each of the two hardware buttons either switches its built-in relay or runs a Ho
 default action:
 
 - **Left Button - Use Relay** / **Right Button - Use Relay** on (the default) switches the built-in
-  relay.
+  relay on the panel itself, so it keeps working while Home Assistant is unreachable.
 - Off runs **Left Button Entity** / **Right Button Entity** with the default action of its domain: a
   light, switch, cover, fan, input boolean or automation toggles, a scene or script runs, a button or
   input button is pressed, a lock locks or unlocks, a vacuum starts or returns to its base, an input
@@ -262,7 +282,7 @@ see [Updating](../update.md#update-settings).
 
 **Repair display**, under the installed versions in the **Updates** sidebar, restores a display the
 normal update cannot: the screen stays blank or shows the TFT's **Waiting for Initialization** page,
-or an install keeps failing because the panel never finishes the ~11 MB transfer. It asks first, then
+or an install keeps failing because the panel never finishes the ~12 MB transfer. It asks first, then
 installs two files, so the panel cannot be used for several minutes: a small repair screen the release
 ships for your display model (about 465 KB, small enough that it always installs) and then the display
 file this firmware needs. Use it instead of retrying **Install** on the **Display (TFT)** row. The

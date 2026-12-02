@@ -182,7 +182,7 @@ PREVIEW_ENTITIES = {
 }
 
 #: The sample world's cameras: only these get ``sample_snapshot``'s picture, so a
-#: real camera whose snapshot fails keeps the page's placeholder instead of a
+#: real camera whose snapshot fails keeps the page's area empty instead of a
 #: picture it never took.
 SAMPLE_CAMERAS = frozenset(
     entity_id
@@ -198,9 +198,9 @@ def sample_snapshot(entity_id: str) -> bytes | None:
 
     A camera page is a picture, so its card has nothing to draw without a frame:
     the editor's previews and the card gallery render the panel like any other
-    card and would otherwise show *Waiting for the camera* for ever. This is that
-    frame - generated once, the same on every machine, so the committed
-    screenshots do not change between runs.
+    card and would otherwise show an empty area for ever. This is that frame -
+    generated once, the same on every machine, so the committed screenshots do
+    not change between runs.
 
     Args:
         entity_id: The camera the panel names.

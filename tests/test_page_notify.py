@@ -610,15 +610,18 @@ def test_an_older_firmware_keeps_the_message_instead_of_a_picture():
     assert any("cannot draw a picture" in message for message in page.app.logs)
 
 
-def test_a_picture_only_notification_says_what_it_waits_for():
-    """A notification without a message never leaves its area blank."""
+def test_a_picture_only_notification_writes_nothing_into_the_body():
+    """No message means no text at all: not the camera's name, not the file's."""
     camera, camera_panel = _picture_page(camera="camera.front_door")
     camera.render_panel(camera_panel)
     image, image_panel = _picture_page(image="/local/doorbell.jpg")
     image.render_panel(image_panel)
 
-    assert "Waiting for the" in " ".join(camera.cmds)
-    assert "doorbell.jpg" in " ".join(image.cmds)
+    for page in (camera, image):
+        assert not [cmd for cmd in page.cmds if cmd.startswith("tText")], page.cmds
+        assert "vis tText,0" in page.cmds, "the widget goes, so a previous popup's text goes"
+    assert [stream["entity_id"] for stream in camera.app.streams] == ["camera.front_door"]
+    assert [picture["url"] for picture in image.app.pictures] == ["/local/doorbell.jpg"]
 
 
 def test_closing_the_popup_gives_the_camera_stream_back():

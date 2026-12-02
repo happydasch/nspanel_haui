@@ -31,7 +31,8 @@ Current weather, the time and date, optionally a forecast, and up to two more va
 With **Show notifications** on, the weather icon turns into a bell while notifications are waiting: it
 blinks while they are new, stays visible without blinking once you have seen them but not dismissed
 them, and opens them when tapped. The forecast shows up to 5 entries; fewer leave the remaining places
-empty, and a failed update keeps the last forecast.
+empty, and a failed update keeps the last forecast. A daily row shows the day's high with its low
+below it, and each row's icon follows that entry's condition, including `clear-night`.
 
 ## Clock
 

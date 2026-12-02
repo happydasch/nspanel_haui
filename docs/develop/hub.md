@@ -133,11 +133,36 @@ Resolve against the linked Home Assistant device and skip the operation when no 
 
 ## Config entry and hub settings
 
-One config entry is one hub: `data` carries the device identity (`name`, `devices`, `removed_devices`), `options` the hub-scoped settings, whose only writer is the options flow in `config_flow.py`. The hub name is `entry.title` — the name Home Assistant shows for the integration and the name the apps start under; `data["name"]` keeps the value the entry was created with and is a fallback only, and no entity id, unique id or device-registry entry is built from either, so a rename changes no identity. `time_format`, `date_format_short`, `date_format_normal` and `date_format_full` live in `entry.options` as the display defaults a panel inherits while its own value is empty (empty means the pattern `haui/utils/locale_data.py` holds for the device's locale); an absent or blank option means "keep the `DEFAULT_CONFIG` root value", so a stored options dict can never leave a root key empty. `haui/device_config.py` holds the vocabulary: `HUB_OPTION_KEYS` names the keys, `hub_options()` keeps the known ones that hold a value, `apply_hub_options()` overlays them onto the root of a config dict.
+One config entry is one hub: `data` carries the device identity (`name`, `devices`, `removed_devices`), `options` the hub-scoped settings, whose only writer is the options flow in `config_flow.py`. The hub name is `entry.title` — the name Home Assistant shows for the integration and the name the apps start under; `data["name"]` keeps the value the entry was created with and is a fallback only, and no entity id, unique id or device-registry entry is built from either, so a rename changes no identity. `time_format` and `date_format` live in `entry.options` as the display defaults a panel inherits while its own value is empty (empty means the built-in pattern, [Date and time formats](#date-and-time-formats)); an absent or blank option means "keep the `DEFAULT_CONFIG` root value", so a stored options dict can never leave a root key empty. `haui/device_config.py` holds the vocabulary: `HUB_OPTION_KEYS` names the keys, `hub_options()` keeps the known ones that hold a value, `apply_hub_options()` overlays them onto the root of a config dict.
 
 `_build_config_dict()` (`__init__.py`) calls it right after copying `DEFAULT_CONFIG`, and every live caller passes the entry it already has — `async_setup_entry` through `_create_app`, the editor's save path in `api/panel_edits.py`, the preview host in `web/websocket.py` — so a panel, a preview and a card render dates and times identically. Saving the flow writes the entry once (`async_update_entry` with title and options), then returns `async_create_entry(data=options)`: the second write finds identical options and fires no listener, so one save reloads the hub once (`async_reload_entry`), restarting every app ([Hub settings](../user/install.md#hub-settings)).
 
 Out of the flow: every key in `DEVICE_CONFIG`, the `update` block and the panel layouts are per device and belong to the editor; the theme library and device order are hub-scoped but need the editor's CRUD. Connection timings stay out because a wrong `heartbeat_interval` disconnects every panel, and a panel already reports its own through the handshake. The hub-wide `update_policy` is gone for the same reason: every update setting belongs to its device ([Update process](update-process.md#settings)).
+
+### Date and time formats
+
+Two settings cover every date and every time the display draws: `time_format` and `date_format`, both strftime patterns, both empty by default. Resolution is device → hub → built-in, in `haui/device.py`:
+
+```python
+def get_date_format(self) -> str:
+    value = self.get("date_format")                     # the panel's own setting
+    if value:
+        return value
+    value = self.app.device_config.get("date_format")   # the hub's default
+    return value or date_default(self.get_locale())     # the language's own
+```
+
+`get_time_format()` mirrors it and ends at `DEFAULT_TIME_FORMAT` instead. Read them through the accessors — `get_*_format()` for a pattern, `format_date()`, `format_time()`, `format_datetime()`, `format_state(state)` for text — and never call `strftime` in a page: one renderer keeps every widget, the editor's preview and a card render identical.
+
+The built-ins live in `haui/utils/locale_data.py`: `DEFAULT_TIME_FORMAT = "%H:%M"` and `DATE_DEFAULTS`, a numeric date per language (`%m/%d/%Y` for `en_US`, `%d.%m.%Y` for the other five). A panel's own format and the hub default win over that table; it is what **Default (locale-based)** in the editor means.
+
+`haui/utils/datetime.py` is the renderer. A pattern is plain strftime except four directives — `%A %a %B %b` — which come from `DAY_NAMES` and `MONTH_NAMES` in `locale_data`; that is how a language reaches the display without a process locale, since Python `strftime` would answer in the C locale. Every other directive is copied through untouched, `%%` and padding flags included, so `%-d`, `%%` and `%p` behave exactly as strftime documents. The Polish and Slovak month tables hold the genitive forms a date needs (`12 listopada 2026`), not the nominative a calendar shows.
+
+Every locale lookup is strict: `date_default()`, `get_day_name()` and `get_month_name()` raise a `KeyError` naming an unknown locale instead of drawing another language's date. Adding a language means an entry in `LOCALE_OPTIONS` (`haui/device_config.py`), in `DAY_NAMES`, `MONTH_NAMES` and `DATE_DEFAULTS`, a value for every editor string in `haui/locale/<lang>.json` and — where the presets offer one — a matching whole pattern in `FORMAT_PRESETS` on both sides, which `tests/fixtures/format_presets.json` keeps identical to `frontend/constants.js`. `_known_locale` in `haui/config_models.py` refuses a locale the tables do not hold.
+
+`validate_format()` accepts an empty value (meaning "default") or a pattern with at least one `%` and at most `MAX_FORMAT_LENGTH` characters, and `haui/config_models.py` validates both keys, so a broken pattern never reaches a panel. Two places keep a compact form of their own instead of a setting, because their widgets have no room for a date: the date card draws `%a` and the day (`Thu 16`) into the big time widget, and a daily forecast row draws `%a` into a label 82 px wide in landscape and 58 px in portrait.
+
+`migrate_legacy_formats()` folds a stored `date_format_locale` into `date_format`; `hub/storage.py` runs it while loading a device and `hub_options()` runs it on a hub's options: a weekday layout (`weekday_short`/`weekday_full`, and `E`/`EEEE`) becomes `%a`/`%A`, a length (`full`/`long`/`medium`/`short`) the language's own date — left empty for a hub, whose panels each resolve their own — and a stored pattern is never overwritten. An unknown name is dropped with a warning.
 
 ## HTTP API
 

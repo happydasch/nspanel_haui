@@ -54,7 +54,8 @@ def test_slovak_language_variants_load_the_catalog(locale):
 
 def test_slovak_dates_use_genitive_months_and_local_weekdays():
     date = datetime(2026, 11, 12)
-    assert format_date(date, date_default("sk_SK"), "sk_SK") == "štvrtok 12. novembra 2026"
+    assert format_date(date, date_default("sk_SK"), "sk_SK") == "12.11.2026"
+    assert format_date(date, "%A, %d. %B %Y", "sk_SK") == "štvrtok, 12. novembra 2026"
     assert format_date(date, "%d. %b %Y", "sk_SK") == "12. nov 2026"
     assert get_day_name("sk_SK", 6) == "nedeľa"
     assert get_month_name("sk_SK", 1) == "januára"

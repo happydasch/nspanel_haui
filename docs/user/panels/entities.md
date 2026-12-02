@@ -37,6 +37,8 @@ the controls when the entity is, and takes the entity's name as its title.
 
 With the light off, only the power button is shown. With a slider or the colour wheel open, the power
 button moves to the header; tap the active function button again to get the centre power button back.
+While the light is on, that power button takes the light's own colour; a light that reports none uses
+the theme's on colour.
 
 The value buttons follow the function the page is showing: percentages while the brightness slider is
 open, colour temperatures while the colour temperature slider is — in kelvin or mireds, whichever
@@ -119,7 +121,7 @@ volume pair. The progress bar is the full-width strip right under the title bar.
 | Option | Description |
 |--------|-------------|
 | **Item** | The vacuum to control. Required. |
-| **Battery Sensor** | A sensor with the battery level. Needed for the battery icon, because vacuum entities no longer report the battery themselves. |
+| **Battery Sensor** | A sensor with the battery level. Needed for the battery icon, because a vacuum entity carries no battery level of its own. |
 | **Secondary Items** | Up to 6 entities shown as buttons below the controls, for example sensors or switches. |
 
 | Control | Shown when |
@@ -248,21 +250,21 @@ better.
 | **Start enlarged** | Off | Open with the picture over the whole content below the header and its shortcut buttons hidden. The magnifier in the header switches it either way. |
 | **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait). Tap one to switch it, or to open its panel. |
 
-Detail and frame rate are the same budget on this display, so the quality picks both:
+The quality sets target detail and update cadence; separate fill budgets limit per-frame updates
+and whole-picture paints:
 
 | Quality | Drawn in | Tries for | Best for |
 |---------|----------|-----------|----------|
-| **High** | 1-pixel blocks — the display's own pixels | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| **High** | 1-pixel target; detailed pictures may use 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
 | **Medium** | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
 | **Low** | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
-*High* is the finest the panel gets: every pixel of the picture area is its own block, so a face is a
-face and a sign is readable, at about one frame a second on a calm scene. *Low* is a coarse mosaic that
-keeps a moving scene honest at six. The panel paints about 650 blocks a second, so a whole picture may
-cost a few seconds and no more — six at *High*, four at *Medium*, three at *Low*: a busier picture is
-drawn a block coarser instead of arriving late, and it is never smoothed to fit, because the snapshot
-the camera sends is finer than the picture area and that is where a photograph's grain goes. A scene
-that calms down asks for the blocks the coarse picture left out, a few seconds later.
+*High* targets the display's own pixels and can keep a detailed still at two-pixel blocks when a
+one-pixel picture would take too many fills; simpler scenes reach one pixel. Its progressive startup
+shows the same snapshot in coarse-to-fine passes while the panel draws the detail. A high-quality
+picture pass may use up to ten seconds of the panel's time (the progressive layers add up to about
+1.7 seconds); *Medium* and *Low* spend five and three seconds. A scene that moves too much for its
+update budget can still coarsen temporarily, then asks for the missing detail again after it calms.
 
 What to expect:
 
@@ -285,8 +287,8 @@ What to expect:
 - **The magnifier** shows the picture over the whole content below the header and hides the shortcut
   buttons. An enlarged picture does not time out or dim, and the area the small layout leaves goes
   back to the page background.
-- **Until the first snapshot** the panel shows *Waiting for the camera*, then sharpens the picture in
-  stages. A panel without a camera shows *No camera selected* and never fetches one.
+- **Until the first snapshot** the picture area stays empty, then sharpens the picture in stages. A
+  panel without a camera never fetches one and says so in the log.
 - **A card or thumbnail of this page shows the picture**, replayed from the blocks the panel received;
   one of a camera panel no device is showing is drawn from a fresh snapshot.
 

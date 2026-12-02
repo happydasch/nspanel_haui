@@ -338,11 +338,10 @@ class HAUIESPHomeController(HAUIBase):
     def _trim_replay(self) -> None:
         """Keep the replay the size of a picture, not of a whole stream.
 
-        A camera streams for hours without ever painting its rectangle whole
-        again (``refresh_every`` is 0 on a camera page: a full paint is a pass of
-        slices, and every cell of it), so every distinct fill rectangle a moving
-        scene produces would stay in the replay for the length of the stream - and
-        a late viewer is sent all of it in one message. The oldest fills go first,
+        A camera's normal frames are deltas; a full paint is a pass of slices,
+        covering the rectangle, so every distinct fill rectangle a moving scene
+        produces would stay in the replay for the length of the stream - and a
+        late viewer is sent all of it in one message. The oldest fills go first,
         which is what a picture needs least.
         """
         overflow = len(self._fills) - REPLAY_FILLS

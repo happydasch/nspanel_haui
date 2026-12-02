@@ -14,7 +14,6 @@ from .mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING, SYS_PANEL_MAPPING
 from .schedule import ScheduleEntry, active_entry, next_boundary, snapshot
 from .utils.datetime import (
     format_date,
-    format_datetime,
     format_state_datetime,
     format_time,
     now,
@@ -498,13 +497,6 @@ class HAUIDevice(HAUIBase):
         """
         return format_date(
             value or now(self.app.get_timezone()), self.get_date_format(), self.get_locale()
-        )
-
-    def format_datetime(self, value: datetime | None = None) -> str:
-        """A date followed by its time, each in the device's own pattern."""
-        when = value or now(self.app.get_timezone())
-        return format_datetime(
-            when, self.get_date_format(), self.get_time_format(), self.get_locale()
         )
 
     def format_state(self, state: str) -> str | None:

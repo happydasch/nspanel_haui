@@ -114,8 +114,9 @@ from the panel too.
 Settings and panels are kept in Home Assistant's storage. Saving applies immediately, no restart is
 needed, and a cleared field falls back to its default. Enabling or disabling a device reloads its app.
 New devices start enabled; **Delete** on *Settings → Devices & services* removes a device with its
-settings and panels, like **Remove**. On the first start after an upgrade from 0.3.x, legacy settings
-keys are renamed automatically; saved panels are not migrated, so check them in the editor.
+settings and panels, like **Remove**. A setting stored under an earlier key is renamed when the store
+loads; saved panels are not migrated, so a panel saved before a rename keeps what it stored, and the
+editor flags an option that does not fit the panel's type.
 
 ## The live preview
 

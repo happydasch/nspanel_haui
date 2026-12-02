@@ -120,15 +120,15 @@ You may see entries like these (the line numbers differ between versions):
 You can ignore them. The display answers at a moment the ESPHome display component does not expect;
 nothing is broken, and it does not appear during normal dimming.
 
-### The panel stays on "Waiting for Initialization" after a firmware update
+### The panel stays on "Waiting for Initialization"
 
-Firmware 0.5.7 starts the display link at 921600, so a panel still on the older 0.4.5 TFT power-cycles
-the display and scans the supported rates: about 15 seconds when the scan finds the rate, about 35
-seconds when it finds none and falls back to 115200. The same happens once after the TFT update
-switches to 921600. Leave the panel powered — a firmware update brings a panel that stays there back,
-because the upload reboots the ESP with a fresh scan. If it stays after a few minutes, power-cycle it
-once and report the ESPHome log lines starting with `Display baud`, `Display detected` or
-`Display did not answer`.
+The display link starts at 921600 bps, so a panel whose TFT still answers at 115200 makes the firmware
+power-cycle the display and scan the supported rates on its first boot: about 15 seconds when the scan
+finds the rate, about 35 seconds when it finds none and falls back to 115200. The display update then
+switches the panel to 921600 and the boot after it scans again. Leave the panel powered — a firmware
+update brings a panel that stays there back, because the upload reboots the ESP with a fresh scan. If
+it stays after a few minutes, power-cycle it once and report the ESPHome log lines starting with
+`Display baud`, `Display detected` or `Display did not answer`.
 
 ### The brightness should change over the day
 
@@ -136,7 +136,7 @@ Use the schedule in the **Screen** group of the device settings: add an entry pe
 time, sunrise or sunset (with an offset in minutes), and set its brightness. Outside the entries,
 **Brightness full** and **Brightness dimmed** apply. See [schedule](editor/device.md#schedule).
 Without a schedule and without a **Brightness full** value the brightness stays manual, and an
-automation that sets `number.<device>_brightness_full` / `_brightness_dimmed` works as before.
+automation that sets `number.<device>_brightness_full` / `_brightness_dimmed` keeps working.
 
 ### The display should turn off completely only at night
 
@@ -171,10 +171,10 @@ often the connection dropped in the last 24 hours — then the power supply, the
 
 The panel still follows the stable channel: development builds belong to the *next* release
 (`0.4.5.dev123` while `0.4.4` is stable) and are published only on the dev channel. Set **Update
-channel** to **Development** in the **Updates** sidebar and leave **Custom manifest URL** empty. Two
-older builds need one manual install first — a version like `dev-3-f243f33`, or a build like
-`0.4.5.dev16+g778f2ce` published before 2026-11-04 — because the hub cannot compare those versions and
-never offers them an update.
+channel** to **Development** in the **Updates** sidebar and leave **Custom manifest URL** empty. A
+build whose version the hub cannot compare — one tagged outside the release scheme, like
+`dev-3-f243f33`, or one carrying a `+g<sha>` segment — needs one manual install first, because no
+update is ever offered for it.
 
 ## Firmware Build Problems
 

@@ -43,13 +43,15 @@ _install_ha_stubs()
 import probatio as vol  # noqa: E402
 import pytest  # noqa: E402
 
+from custom_components.nspanel_haui.const import DOMAIN  # noqa: E402
 from custom_components.nspanel_haui.haui.mapping.const import SOUND_NAMES  # noqa: E402
 from custom_components.nspanel_haui.haui.picture.image_program import (  # noqa: E402
     MAX_RUN_BUDGET,
     MIN_RUN_BUDGET,
 )
-from custom_components.nspanel_haui.services import (  # noqa: E402
-    DOMAIN,
+from custom_components.nspanel_haui.services import async_register_services  # noqa: E402
+from custom_components.nspanel_haui.services.dispatch import _resolve_target_apps  # noqa: E402
+from custom_components.nspanel_haui.services.schemas import (  # noqa: E402
     SERVICE_CLOSE_PANEL,
     SERVICE_IDLE,
     SERVICE_OPEN_PANEL,
@@ -61,8 +63,6 @@ from custom_components.nspanel_haui.services import (  # noqa: E402
     SERVICE_UPDATE_TFT,
     SERVICE_UPDATE_TFT_SCHEMA,
     SERVICE_WAKEUP,
-    _resolve_target_apps,
-    async_register_services,
 )
 
 # ── Fixtures ─────────────────────────────────────────────────────────────
@@ -319,7 +319,7 @@ async def test_open_panel(mock_hass, mock_nav, mock_esphome_ctrl):
     app = _make_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_open_panel
+    from custom_components.nspanel_haui.services.panels import _handle_open_panel
 
     call = MagicMock()
     call.data = {"panel": "alarm", "wakeup": False, "device_id": "dev_1"}
@@ -336,7 +336,7 @@ async def test_open_panel_with_wakeup(mock_hass, mock_nav, mock_esphome_ctrl):
     app = _make_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_open_panel
+    from custom_components.nspanel_haui.services.panels import _handle_open_panel
 
     call = MagicMock()
     call.data = {"panel": "alarm", "wakeup": True, "device_id": "dev_1"}
@@ -352,7 +352,7 @@ async def test_open_panel_with_wakeup(mock_hass, mock_nav, mock_esphome_ctrl):
 async def test_open_panel_no_matching_device(mock_hass, mock_nav, mock_esphome_ctrl):
     """open_panel with an unknown device fails the call."""
     mock_hass.data[DOMAIN] = {}
-    from custom_components.nspanel_haui.services import _handle_open_panel
+    from custom_components.nspanel_haui.services.panels import _handle_open_panel
 
     call = MagicMock()
     call.data = {"panel": "alarm", "wakeup": False, "device": "unknown"}
@@ -368,7 +368,7 @@ async def test_close_panel(mock_hass, mock_nav, mock_esphome_ctrl):
     app = _make_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_close_panel
+    from custom_components.nspanel_haui.services.panels import _handle_close_panel
 
     call = MagicMock()
     call.data = {"device_id": "dev_1"}
@@ -385,7 +385,7 @@ async def test_update_tft_targets_selected_device(mock_hass, mock_nav, mock_esph
     other = _make_app(mock_nav, mock_esphome_ctrl, ha_device_id="dev_other", name="other")
     mock_hass.data[DOMAIN] = {"entry_1": {"target": target, "other": other}}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "dev_target"}
@@ -408,7 +408,7 @@ async def test_update_tft_accepts_the_haui_device(
     mock_hass.data[DOMAIN] = {"entry_1": {"kitchen": app}}
     device_registry["haui_kitchen"] = {(DOMAIN, "kitchen")}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "haui_kitchen"}
@@ -426,7 +426,7 @@ async def test_update_tft_rejects_an_unknown_device(mock_hass, mock_nav, mock_es
     app = _make_app(mock_nav, mock_esphome_ctrl, ha_device_id="esphome_kitchen")
     mock_hass.data[DOMAIN] = {"entry_1": {"kitchen": app}}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "unknown", "url": "http://homeassistant.local:8123/local/x.tft"}
@@ -444,7 +444,7 @@ async def test_update_tft_with_url_installs_that_file(mock_hass, mock_nav, mock_
     app = _make_app(mock_nav, mock_esphome_ctrl, ha_device_id="dev_target")
     mock_hass.data[DOMAIN] = {"entry_1": {"target": app}}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "dev_target", "url": "http://ha.local/nspanel_haui.tft"}
@@ -466,7 +466,7 @@ async def test_update_tft_with_version_installs_that_release(
     app = _make_app(mock_nav, mock_esphome_ctrl, ha_device_id="dev_target")
     mock_hass.data[DOMAIN] = {"entry_1": {"target": app}}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "dev_target", "version": "0.4.1"}
@@ -491,7 +491,7 @@ async def test_update_tft_answers_with_the_controllers_state(
     )
     mock_hass.data[DOMAIN] = {"entry_1": {"target": app}}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "dev_target", "url": "http://ha.local/display.tft"}
@@ -514,7 +514,7 @@ async def test_update_tft_raises_the_controllers_reason(mock_hass, mock_nav, moc
     )
     mock_hass.data[DOMAIN] = {"entry_1": {"target": app}}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "dev_target"}
@@ -529,9 +529,9 @@ async def test_update_tft_reports_started_when_the_worker_does_not_answer(
     mock_hass, mock_nav, mock_esphome_ctrl, monkeypatch
 ):
     """A busy worker delays the answer; the dispatch is queued, not lost."""
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services import dispatch, updates
 
-    monkeypatch.setattr(services, "ANSWER_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(dispatch, "ANSWER_TIMEOUT_SECONDS", 0.01)
     app = _make_app(mock_nav, mock_esphome_ctrl, ha_device_id="dev_target")
     app.start_async_tft_install = MagicMock()  # never answers
     mock_hass.data[DOMAIN] = {"entry_1": {"target": app}}
@@ -540,7 +540,7 @@ async def test_update_tft_reports_started_when_the_worker_does_not_answer(
     call.data = {"device": "dev_target"}
     call.service = SERVICE_UPDATE_TFT
 
-    assert await services._handle_update_tft(mock_hass, call) == {"state": "started"}
+    assert await updates._handle_update_tft(mock_hass, call) == {"state": "started"}
     app.start_async_tft_install.assert_called_once()
 
 
@@ -558,7 +558,7 @@ async def test_update_tft_refuses_a_url_the_panel_cannot_install(
     app = _make_app(mock_nav, mock_esphome_ctrl, ha_device_id="dev_target")
     mock_hass.data[DOMAIN] = {"entry_1": {"target": app}}
 
-    from custom_components.nspanel_haui.services import _handle_update_tft
+    from custom_components.nspanel_haui.services.updates import _handle_update_tft
 
     call = MagicMock()
     call.data = {"device": "dev_target", "url": "http://ha.local/missing.tft"}
@@ -572,9 +572,7 @@ async def test_update_tft_refuses_a_url_the_panel_cannot_install(
 
 def test_the_tft_service_registers_as_answering(mock_hass):
     """``update_tft`` reports a state; the other services stay fire-and-forget."""
-    from custom_components.nspanel_haui import services as svc
-
-    svc.async_register_services(mock_hass)
+    async_register_services(mock_hass)
 
     responses = {
         call.args[1]: call.kwargs.get("supports_response")
@@ -600,7 +598,7 @@ async def test_update_firmware_installs_the_chosen_firmware(
     app = _make_app(mock_nav, mock_esphome_ctrl, ha_device_id="dev_target")
     mock_hass.data[DOMAIN] = {"entry_1": {"target": app}}
 
-    from custom_components.nspanel_haui.services import _handle_update_firmware
+    from custom_components.nspanel_haui.services.updates import _handle_update_firmware
 
     call = MagicMock()
     call.data = {"device": "dev_target", **data}
@@ -632,7 +630,7 @@ async def test_wakeup(mock_hass, mock_nav, mock_esphome_ctrl):
     app = _make_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_wakeup
+    from custom_components.nspanel_haui.services.panels import _handle_wakeup
 
     call = MagicMock()
     call.data = {"device_id": "dev_1"}
@@ -650,7 +648,7 @@ async def test_idle(mock_hass, mock_nav, mock_esphome_ctrl):
     app = _make_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_idle
+    from custom_components.nspanel_haui.services.panels import _handle_idle
 
     call = MagicMock()
     call.data = {"device_id": "dev_1"}
@@ -671,7 +669,7 @@ async def test_send_notification_passes_all_fields_to_controller(
     app.controller["notification"] = notif_ctrl
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_send_notification
+    from custom_components.nspanel_haui.services.panels import _handle_send_notification
 
     call = MagicMock()
     call.data = {
@@ -710,7 +708,7 @@ async def test_send_notification_text_size_passthrough(mock_hass, mock_nav, mock
     app.controller["notification"] = notif_ctrl
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_send_notification
+    from custom_components.nspanel_haui.services.panels import _handle_send_notification
 
     call = MagicMock()
     call.data = {"title": "Door", "message": "open", "text_size": 2}
@@ -740,7 +738,7 @@ async def test_send_notification_timeout_passthrough(mock_hass, mock_nav, mock_e
     app.controller["notification"] = notif_ctrl
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_send_notification
+    from custom_components.nspanel_haui.services.panels import _handle_send_notification
 
     call = MagicMock()
     call.data = {"title": "Door", "message": "open", "timeout": 10}
@@ -817,7 +815,7 @@ def test_send_notification_schema_no_longer_takes_a_type():
 
 
 def _picture_rule():
-    from custom_components.nspanel_haui.services import _one_picture_source
+    from custom_components.nspanel_haui.services.schemas import _one_picture_source
 
     return _one_picture_source
 
@@ -853,7 +851,7 @@ async def test_send_notification_passes_a_picture_to_the_controller(
     app.controller["notification"] = notif_ctrl
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_send_notification
+    from custom_components.nspanel_haui.services.panels import _handle_send_notification
 
     call = MagicMock()
     call.data = {"title": "Doorbell", "message": "Someone is here", "camera": "camera.front_door"}
@@ -897,7 +895,7 @@ async def test_reset_last_interaction(mock_hass, mock_nav, mock_esphome_ctrl):
     app = _make_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_reset_last_interaction
+    from custom_components.nspanel_haui.services.panels import _handle_reset_last_interaction
 
     call = MagicMock()
     call.data = {"offset": 5, "device_id": "dev_1"}
@@ -915,7 +913,7 @@ async def test_service_action_is_queued_on_the_app_worker(mock_hass, mock_nav, m
     app.dispatch = MagicMock(side_effect=lambda fn, *args: queued.append(fn))
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
-    from custom_components.nspanel_haui.services import _handle_close_panel
+    from custom_components.nspanel_haui.services.panels import _handle_close_panel
 
     call = MagicMock()
     call.data = {"device_id": "dev_1"}
@@ -1004,12 +1002,12 @@ def _image_call(**overrides) -> Any:
 @pytest.fixture
 def png_fetch(monkeypatch):
     """Serve the test PNG instead of downloading it."""
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services import images
 
     async def _fetch(_hass, _url):
         return _png_bytes()
 
-    monkeypatch.setattr(services, "_fetch_image", _fetch)
+    monkeypatch.setattr(images, "_fetch_image", _fetch)
     return _fetch
 
 
@@ -1021,7 +1019,7 @@ def test_both_image_services_are_registered(mock_hass):
 
 
 def test_the_image_schema_takes_its_documented_defaults():
-    from custom_components.nspanel_haui.services import SERVICE_SHOW_IMAGE_SCHEMA
+    from custom_components.nspanel_haui.services.schemas import SERVICE_SHOW_IMAGE_SCHEMA
 
     result = SERVICE_SHOW_IMAGE_SCHEMA(
         {"url": "https://example.test/a.png", "x": 0, "y": 0, "w": 10, "h": 10}
@@ -1034,7 +1032,7 @@ def test_the_image_schema_takes_its_documented_defaults():
 
 @pytest.mark.parametrize("quality", [MIN_RUN_BUDGET - 1, MAX_RUN_BUDGET + 1])
 def test_the_image_schema_refuses_a_quality_outside_its_range(quality):
-    from custom_components.nspanel_haui.services import SERVICE_SHOW_IMAGE_SCHEMA
+    from custom_components.nspanel_haui.services.schemas import SERVICE_SHOW_IMAGE_SCHEMA
 
     with pytest.raises(vol.Invalid):
         SERVICE_SHOW_IMAGE_SCHEMA(
@@ -1056,7 +1054,7 @@ async def test_show_image_refuses_a_rect_off_the_display(
     """A rectangle the display cannot show fails before anything is downloaded."""
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services import images
 
     fetched: list[str] = []
 
@@ -1064,10 +1062,10 @@ async def test_show_image_refuses_a_rect_off_the_display(
         fetched.append(url)
         return _png_bytes()
 
-    monkeypatch.setattr(services, "_fetch_image", _fetch)
+    monkeypatch.setattr(images, "_fetch_image", _fetch)
 
     with pytest.raises(_ServiceValidationError, match="does not fit"):
-        await services._handle_show_image(mock_hass, _image_call(x=470, w=40))
+        await images._handle_show_image(mock_hass, _image_call(x=470, w=40))
 
     assert fetched == []
     mock_esphome_ctrl.draw_overlay.assert_not_called()
@@ -1079,7 +1077,7 @@ async def test_show_image_refuses_old_firmware_and_names_the_upgrade(
 ):
     """An unknown action only logs a warning, so the service must refuse first."""
     from custom_components.nspanel_haui.haui.version import DRAW_RUNS_FIRMWARE_VERSION
-    from custom_components.nspanel_haui.services import _handle_show_image
+    from custom_components.nspanel_haui.services.images import _handle_show_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     app.device.device_info = {"yaml_version": "0.5.8"}
@@ -1095,7 +1093,7 @@ async def test_show_image_refuses_old_firmware_and_names_the_upgrade(
 async def test_show_image_refuses_while_a_tft_install_runs(
     mock_hass, mock_nav, mock_esphome_ctrl, png_fetch
 ):
-    from custom_components.nspanel_haui.services import _handle_show_image
+    from custom_components.nspanel_haui.services.images import _handle_show_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     update = MagicMock()
@@ -1113,7 +1111,7 @@ async def test_show_image_refuses_while_a_tft_install_runs(
 async def test_show_image_surfaces_a_fetch_failure(
     mock_hass, mock_nav, mock_esphome_ctrl, monkeypatch
 ):
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services import images
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
@@ -1121,10 +1119,10 @@ async def test_show_image_surfaces_a_fetch_failure(
     async def _fetch(_hass, url):
         raise _HomeAssistantError(f"{url} answered HTTP 404")
 
-    monkeypatch.setattr(services, "_fetch_image", _fetch)
+    monkeypatch.setattr(images, "_fetch_image", _fetch)
 
     with pytest.raises(_HomeAssistantError, match="404"):
-        await services._handle_show_image(mock_hass, _image_call())
+        await images._handle_show_image(mock_hass, _image_call())
 
     mock_esphome_ctrl.draw_overlay.assert_not_called()
 
@@ -1133,7 +1131,7 @@ async def test_show_image_surfaces_a_fetch_failure(
 async def test_show_image_surfaces_an_undecodable_image(
     mock_hass, mock_nav, mock_esphome_ctrl, monkeypatch
 ):
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services import images
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
@@ -1141,10 +1139,10 @@ async def test_show_image_surfaces_an_undecodable_image(
     async def _fetch(_hass, _url):
         return b"not an image"
 
-    monkeypatch.setattr(services, "_fetch_image", _fetch)
+    monkeypatch.setattr(images, "_fetch_image", _fetch)
 
     with pytest.raises(_ServiceValidationError, match="could not be decoded"):
-        await services._handle_show_image(mock_hass, _image_call())
+        await images._handle_show_image(mock_hass, _image_call())
 
     mock_esphome_ctrl.draw_overlay.assert_not_called()
 
@@ -1160,7 +1158,7 @@ async def test_show_image_paints_every_block_of_the_rectangle(
     picture background underneath cannot survive anywhere in the rectangle.
     """
     from custom_components.nspanel_haui.haui.picture.image_program import Rect
-    from custom_components.nspanel_haui.services import _handle_show_image
+    from custom_components.nspanel_haui.services.images import _handle_show_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
@@ -1190,7 +1188,7 @@ async def test_a_service_image_tells_the_rectangle_it_painted(
     there (``app.paint_rect``).
     """
     from custom_components.nspanel_haui.haui.picture.image_program import Rect
-    from custom_components.nspanel_haui.services import _handle_show_image
+    from custom_components.nspanel_haui.services.images import _handle_show_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
@@ -1206,7 +1204,7 @@ async def test_show_image_draws_the_program_on_the_panel(
     mock_hass, mock_nav, mock_esphome_ctrl, png_fetch
 ):
     """The pixels reach the display as one program of fill instructions."""
-    from custom_components.nspanel_haui.services import _handle_show_image
+    from custom_components.nspanel_haui.services.images import _handle_show_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
@@ -1224,11 +1222,11 @@ async def test_show_image_queues_the_coarse_passes_before_the_full_one(
     mock_hass, mock_nav, mock_esphome_ctrl, monkeypatch
 ):
     """Progressive painting in one queue, so a coarse layer is not cut short."""
-    from custom_components.nspanel_haui import services
     from custom_components.nspanel_haui.haui.picture.image_program import (
         PROGRESSIVE_PASSES,
     )
-    from custom_components.nspanel_haui.services import _handle_show_image
+    from custom_components.nspanel_haui.services import images
+    from custom_components.nspanel_haui.services.images import _handle_show_image
 
     # A picture with no flat area, so the coarse layers have to trade detail for
     # runs and the passes really are different grids.
@@ -1237,7 +1235,7 @@ async def test_show_image_queues_the_coarse_passes_before_the_full_one(
     async def _fetch(*_args, **_kwargs):
         return checkerboard
 
-    monkeypatch.setattr(services, "_fetch_image", _fetch)
+    monkeypatch.setattr(images, "_fetch_image", _fetch)
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
 
@@ -1298,7 +1296,7 @@ async def test_show_image_draws_a_file_without_fetching_anything(
     mock_hass, mock_nav, mock_esphome_ctrl, config_www, monkeypatch
 ):
     """``path`` reads the file: a panel needs no web server to draw an image."""
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services import images
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
@@ -1306,9 +1304,9 @@ async def test_show_image_draws_a_file_without_fetching_anything(
     async def _unreachable(_hass, url):
         raise AssertionError(f"a path must not download {url}")
 
-    monkeypatch.setattr(services, "_fetch_image", _unreachable)
+    monkeypatch.setattr(images, "_fetch_image", _unreachable)
 
-    await services._handle_show_image(mock_hass, _file_call())
+    await images._handle_show_image(mock_hass, _file_call())
 
     (runs,), _kwargs = mock_esphome_ctrl.draw_overlay.call_args
     assert runs and all(run.startswith("fill ") for run in runs)
@@ -1320,7 +1318,7 @@ async def test_a_path_reads_from_the_www_folder_with_or_without_its_name(
     mock_hass, config_www, path
 ):
     """Both spellings the documentation uses name the same file."""
-    from custom_components.nspanel_haui.services import _read_image
+    from custom_components.nspanel_haui.services.images import _read_image
 
     assert await _read_image(mock_hass, _file_call(path)) == _png_bytes()
 
@@ -1332,7 +1330,7 @@ async def test_a_path_reads_from_the_www_folder_with_or_without_its_name(
 @pytest.mark.asyncio
 async def test_a_path_outside_the_www_folder_is_refused(mock_hass, config_www, path, reason):
     """The configuration directory is not a readable image store."""
-    from custom_components.nspanel_haui.services import _read_image
+    from custom_components.nspanel_haui.services.images import _read_image
 
     with pytest.raises(_ServiceValidationError, match=reason):
         await _read_image(mock_hass, _file_call(path))
@@ -1340,7 +1338,7 @@ async def test_a_path_outside_the_www_folder_is_refused(mock_hass, config_www, p
 
 @pytest.mark.asyncio
 async def test_a_missing_file_names_the_folder_it_looked_in(mock_hass, config_www):
-    from custom_components.nspanel_haui.services import _read_image
+    from custom_components.nspanel_haui.services.images import _read_image
 
     with pytest.raises(_ServiceValidationError, match=f"{config_www}"):
         await _read_image(mock_hass, _file_call("missing.png"))
@@ -1348,7 +1346,7 @@ async def test_a_missing_file_names_the_folder_it_looked_in(mock_hass, config_ww
 
 @pytest.mark.asyncio
 async def test_a_file_over_the_image_cap_is_refused(mock_hass, config_www):
-    from custom_components.nspanel_haui.services import IMAGE_MAX_BYTES, _read_image
+    from custom_components.nspanel_haui.services.images import IMAGE_MAX_BYTES, _read_image
 
     (config_www / "big.png").write_bytes(b"\0" * (IMAGE_MAX_BYTES + 1))
 
@@ -1357,7 +1355,7 @@ async def test_a_file_over_the_image_cap_is_refused(mock_hass, config_www):
 
 
 def test_the_image_schema_refuses_both_sources_at_once():
-    from custom_components.nspanel_haui.services import SERVICE_SHOW_IMAGE_SCHEMA
+    from custom_components.nspanel_haui.services.schemas import SERVICE_SHOW_IMAGE_SCHEMA
 
     with pytest.raises(vol.Invalid):
         SERVICE_SHOW_IMAGE_SCHEMA(
@@ -1373,7 +1371,7 @@ def test_the_image_schema_refuses_both_sources_at_once():
 
 
 def test_the_image_schema_refuses_a_call_that_names_no_image():
-    from custom_components.nspanel_haui.services import SERVICE_SHOW_IMAGE_SCHEMA
+    from custom_components.nspanel_haui.services.schemas import SERVICE_SHOW_IMAGE_SCHEMA
 
     with pytest.raises(vol.Invalid, match="url or path"):
         SERVICE_SHOW_IMAGE_SCHEMA({"x": 0, "y": 0, "w": 10, "h": 10})
@@ -1382,7 +1380,7 @@ def test_the_image_schema_refuses_a_call_that_names_no_image():
 @pytest.mark.parametrize(("field", "source"), [("url", "  "), ("path", ""), ("path", "   ")])
 def test_an_empty_image_source_is_refused(field, source):
     """An empty field gets no further than the validator, not to a failed read."""
-    from custom_components.nspanel_haui.services import _one_image_source
+    from custom_components.nspanel_haui.services.schemas import _one_image_source
 
     with pytest.raises(vol.Invalid, match="empty"):
         _one_image_source({field: source})
@@ -1393,15 +1391,15 @@ async def test_an_empty_path_reads_the_file_folder_instead_of_a_url(
     mock_hass, config_www, monkeypatch
 ):
     """``path`` is chosen by presence, not truthiness: no silent URL fallback."""
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services import images
 
     async def _unreachable(_hass, url):
         raise AssertionError(f"a path must not download {url}")
 
-    monkeypatch.setattr(services, "_fetch_image", _unreachable)
+    monkeypatch.setattr(images, "_fetch_image", _unreachable)
 
     with pytest.raises(_ServiceValidationError, match="does not exist"):
-        await services._read_image(mock_hass, _file_call(""))
+        await images._read_image(mock_hass, _file_call(""))
 
 
 def test_show_image_service_metadata_and_schema_agree():
@@ -1414,7 +1412,7 @@ def test_show_image_service_metadata_and_schema_agree():
 
     import yaml
 
-    from custom_components.nspanel_haui.services import SERVICE_SHOW_IMAGE_SCHEMA
+    from custom_components.nspanel_haui.services.schemas import SERVICE_SHOW_IMAGE_SCHEMA
 
     services = (
         Path(__file__).resolve().parent.parent
@@ -1436,7 +1434,7 @@ async def test_clear_image_paints_the_page_background_and_its_rectangle(
 ):
     """One fill in the page's own colour, and the area it wiped is reported."""
     from custom_components.nspanel_haui.haui.picture.image_program import Rect
-    from custom_components.nspanel_haui.services import _handle_clear_image
+    from custom_components.nspanel_haui.services.images import _handle_clear_image
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"dev": app}}
@@ -1459,7 +1457,7 @@ def test_both_camera_stream_services_are_registered(mock_hass):
 
 
 def test_the_stream_schema_takes_its_documented_defaults():
-    from custom_components.nspanel_haui.services import SERVICE_START_CAMERA_STREAM_SCHEMA
+    from custom_components.nspanel_haui.services.schemas import SERVICE_START_CAMERA_STREAM_SCHEMA
 
     result = SERVICE_START_CAMERA_STREAM_SCHEMA({"camera": "camera.door", "w": 100, "h": 80})
 
@@ -1469,7 +1467,7 @@ def test_the_stream_schema_takes_its_documented_defaults():
 
 
 def test_the_stream_schema_refuses_a_quality_it_does_not_have():
-    from custom_components.nspanel_haui.services import SERVICE_START_CAMERA_STREAM_SCHEMA
+    from custom_components.nspanel_haui.services.schemas import SERVICE_START_CAMERA_STREAM_SCHEMA
 
     with pytest.raises(vol.Invalid):
         SERVICE_START_CAMERA_STREAM_SCHEMA(
@@ -1481,7 +1479,7 @@ def test_the_stream_schema_refuses_a_quality_it_does_not_have():
 async def test_start_camera_stream_refuses_a_rectangle_off_the_display(
     mock_hass, mock_nav, mock_esphome_ctrl
 ):
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services.camera import _handle_start_camera_stream
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"test_device": app}}
@@ -1490,14 +1488,14 @@ async def test_start_camera_stream_refuses_a_rectangle_off_the_display(
     call.data = {"device": None, "camera": "camera.door", "x": 470, "y": 0, "w": 40, "h": 40}
 
     with pytest.raises(Exception, match="does not fit"):
-        await services._handle_start_camera_stream(mock_hass, call)
+        await _handle_start_camera_stream(mock_hass, call)
 
 
 @pytest.mark.asyncio
 async def test_start_camera_stream_refuses_a_camera_that_does_not_exist(
     mock_hass, mock_nav, mock_esphome_ctrl
 ):
-    from custom_components.nspanel_haui import services
+    from custom_components.nspanel_haui.services.camera import _handle_start_camera_stream
 
     app = _make_drawable_app(mock_nav, mock_esphome_ctrl)
     mock_hass.data[DOMAIN] = {"entry_1": {"test_device": app}}
@@ -1516,4 +1514,4 @@ async def test_start_camera_stream_refuses_a_camera_that_does_not_exist(
     }
 
     with pytest.raises(Exception, match="does not exist"):
-        await services._handle_start_camera_stream(mock_hass, call)
+        await _handle_start_camera_stream(mock_hass, call)

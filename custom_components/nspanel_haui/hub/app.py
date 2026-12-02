@@ -358,7 +358,7 @@ class NSPanelHAUI(HAAdapter):
         """Have the camera stream paint its whole rectangle again (worker).
 
         A page that is drawn again puts its own widgets where the picture goes -
-        the placeholder, the theme's foregrounds - and only a whole paint of the
+        its view widget, the theme's foregrounds - and only a whole paint of the
         rectangle restores it. The stream does that itself
         (``camera_stream.repaint_page_stream``) rather than the page replaying the
         frame it remembers: replaying it would be a second paint path, can be cut
@@ -376,7 +376,7 @@ class NSPanelHAUI(HAAdapter):
         A card render replays the fills the panel received
         (``camera_page_frame``); once the stream has run long enough for its
         oldest fills to be trimmed, that replay cannot describe the area and the
-        card would show the page's placeholder for ever. It asks here instead, and
+        card would show an empty area for ever. It asks here instead, and
         the next render carries the picture - coalesced, because a card renders on
         a schedule and a whole paint is not free (``CameraStream.repaint_for_viewer``).
         """

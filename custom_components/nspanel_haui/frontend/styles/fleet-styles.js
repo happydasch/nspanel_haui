@@ -415,14 +415,16 @@ export const fleetStyles = css`
   .haui-event-list li { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 8px; padding: 8px 0; border-top: 0; }
   .haui-event-list li::before { content: ''; position: absolute; top: 0; bottom: 0; left: 9px; width: 1px; background: color-mix(in srgb, var(--primary-text-color) 12%, transparent); }
   .haui-event-list li:first-child::before { top: 18px; }
-  .haui-event-list li:last-child::before { bottom: calc(100% - 22px); }
+  .haui-event-list li:last-child::before { bottom: calc(100% - 18px); }
   /* A level badge is a signal indicator, like the connection icon's circle: it carries the tone
      itself, mixed toward the theme's text colour only as far as it still reads amber and red.
      The 4.5:1 text tones read almost black at 12px; a recognisable amber cannot reach 3:1 on a
      pale chip, so the level in the row's accessible text carries the state. The glyph is a filled
      11px mark in the 19px disc — a third of the disc stays tint, where the outline triangle's
-     stroke ran to the disc's edge and read as a clipped circle rather than a warning. */
-  .haui-event-node { position: relative; z-index: 1; display: grid; width: 19px; height: 19px; margin-top: 4px; place-items: center; border-radius: var(--haui-radius-round); color: color-mix(in srgb, var(--state-icon-color, #44739e) 55%, var(--primary-color, #03a9f4)); background: color-mix(in srgb, currentcolor 22%, var(--card-background-color)); --mdc-icon-size: 11px; }
+     stroke ran to the disc's edge and read as a clipped circle rather than a warning. The disc
+     sits on the message's first line: the copy's own line box (token-scaled, so the offset follows
+     a user's larger text size) is what its 19px centre is measured against. */
+  .haui-event-node { position: relative; z-index: 1; display: grid; width: 19px; height: 19px; top: calc((var(--haui-line-height-copy) * var(--haui-text-label) - 19px) / 2); place-items: center; border-radius: var(--haui-radius-round); color: color-mix(in srgb, var(--state-icon-color, #44739e) 55%, var(--primary-color, #03a9f4)); background: color-mix(in srgb, currentcolor 22%, var(--card-background-color)); --mdc-icon-size: 11px; }
   .haui-event-warn .haui-event-node { color: color-mix(in srgb, var(--haui-warn) 80%, var(--primary-text-color, #212121)); }
   .haui-event-error .haui-event-node { color: color-mix(in srgb, var(--haui-bad) 92%, var(--primary-text-color, #212121)); }
   .haui-event-debug .haui-event-node { color: var(--secondary-text-color); }

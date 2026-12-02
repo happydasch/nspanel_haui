@@ -15,7 +15,8 @@ from custom_components.nspanel_haui.haui.device_config import (
     DEVICE_CONFIG_FIELDS,
     FORMAT_PRESETS,
     HUB_OPTION_KEYS,
-    LEGACY_FORMAT_KEYS,
+    LEGACY_DATE_LAYOUT_KEY,
+    LOCALE_OPTIONS,
     MAX_FORMAT_LENGTH,
     apply_hub_options,
     apply_panel_store,
@@ -28,6 +29,7 @@ from custom_components.nspanel_haui.haui.device_config import (
     validate_config,
     validate_format,
 )
+from custom_components.nspanel_haui.haui.utils.locale_data import date_default
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -285,7 +287,7 @@ def test_hub_options_keep_only_known_keys_with_a_value() -> None:
     options = {
         "time_format": "%I:%M %p",
         "date_format": "   ",
-        "date_format_full": "%A, %d. %B %Y",
+        "date_layout": "%A, %d. %B %Y",
         "theme_id": "dark",
     }
 
@@ -298,6 +300,11 @@ def test_hub_options_fold_a_hub_saved_before_the_one_date_format() -> None:
     """The retired layout counts only without a stored pattern, and needs a language."""
     assert hub_options({"date_format": "%d.%m.%Y"}) == {"date_format": "%d.%m.%Y"}
     assert hub_options({"date_format_locale": "full"}) == {}
+
+
+def test_hub_options_keep_a_retired_weekday_layout() -> None:
+    """A weekday is a pattern in every language, so the panels resolve it themselves."""
+    assert hub_options({"date_format_locale": "weekday_full"}) == {"date_format": "%A"}
 
 
 def test_apply_hub_options_overlays_the_root_and_leaves_the_rest() -> None:
@@ -341,11 +348,12 @@ def test_the_presets_are_the_ones_the_editor_offers() -> None:
         ({"date_format_locale": "weekday_short", "locale": "de_DE"}, "%a"),
         ({"date_format_locale": "E", "locale": "sk_SK"}, "%a"),
         ({"date_format_locale": "EEEE", "locale": "sk_SK"}, "%A"),
-        # a length becomes the long date of the device language
-        ({"date_format_locale": "full", "locale": "de_DE"}, "%A, %d. %B %Y"),
-        ({"date_format_locale": "short", "locale": "en_US"}, "%A, %B %d, %Y"),
+        # a weekday is a pattern in every language, so a hub's options keep it
+        ({"date_format_locale": "weekday_full"}, "%A"),
+        ({"date_format_locale": "E"}, "%a"),
         # a stored pattern is the pattern, so the retired layout never wins
         ({"date_format": "%Y-%m-%d", "date_format_locale": "full"}, "%Y-%m-%d"),
+        ({"date_format": "%Y-%m-%d", "date_format_locale": "weekday_full"}, "%Y-%m-%d"),
     ],
 )
 def test_a_retired_date_layout_becomes_the_one_date_format(stored, expected) -> None:
@@ -354,25 +362,38 @@ def test_a_retired_date_layout_becomes_the_one_date_format(stored, expected) -> 
     assert migrate_legacy_formats(cfg) is True
 
     assert cfg["date_format"] == expected
-    assert not set(cfg) & set(LEGACY_FORMAT_KEYS)
+    assert LEGACY_DATE_LAYOUT_KEY not in cfg
+
+
+@pytest.mark.parametrize("locale", [locale for locale, _label in LOCALE_OPTIONS])
+def test_a_retired_length_becomes_the_languages_own_date(locale) -> None:
+    """A retired length named a length, not a form: the language's date replaces it."""
+    cfg: dict[str, Any] = {"date_format_locale": "full", "locale": locale}
+
+    assert migrate_legacy_formats(cfg) is True
+
+    assert cfg["date_format"] == date_default(locale)
 
 
 @pytest.mark.parametrize(
     "stored",
     [
-        # hub options carry no language
+        # hub options carry no language, and an empty value already means "the
+        # panel's own date", so the panel needs no pattern stored for it
         {"date_format_locale": "medium"},
+        {"date_format_locale": "short", "date_format": "  "},
         # a name no layout ever had
         {"date_format_locale": "nonsense", "locale": "sk_SK"},
+        {"date_format_locale": "", "locale": "sk_SK"},
     ],
 )
-def test_a_layout_without_a_language_or_a_length_is_dropped(stored) -> None:
+def test_a_length_without_a_language_and_an_unknown_name_are_dropped(stored) -> None:
     cfg: dict[str, Any] = dict(stored)
 
     assert migrate_legacy_formats(cfg) is True
 
-    assert "date_format" not in cfg
-    assert not set(cfg) & set(LEGACY_FORMAT_KEYS)
+    assert not str(cfg.get("date_format") or "").strip()
+    assert LEGACY_DATE_LAYOUT_KEY not in cfg
 
 
 def test_a_config_without_the_retired_keys_is_left_alone() -> None:

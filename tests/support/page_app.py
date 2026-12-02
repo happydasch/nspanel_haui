@@ -176,6 +176,8 @@ class PageApp:
         self.services: list[tuple[str, dict[str, Any]]] = []
         # the config entry ids each integration is set up with
         self.config_entries: dict[str, list[str]] = {}
+        # every message a page logged, in order
+        self.logs: list[str] = []
 
     def call_service(self, service: str, return_response: bool = False, **kwargs: Any) -> Any:
         """Record a service call made through the app, answering it when asked."""
@@ -196,7 +198,7 @@ class PageApp:
         return self.controller["esphome"].cmds
 
     def log(self, msg: str, **kwargs: Any) -> None:
-        pass
+        self.logs.append(str(msg))
 
     def render_template(self, template: str) -> str:
         """The hub renders a template; the fake returns the value it was given."""

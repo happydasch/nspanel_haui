@@ -2,26 +2,29 @@
 
 Both pages show a big text widget (``tTime``) with a line below it (``tDate``).
 The pair rotates through the panel's cards: the time, a date card, the outside
-and inside temperature and any entities the panel lists.  Only the time card is
-on by default, so nothing cycles until the panel enables more cards.  Every
-card is fitted to its widget with the display font's glyph widths, so a card
-that would be clipped switches to a shorter form ("21°C" -> "21°") or, with no
-shorter form left, to a smaller font (the date card always keeps its weekday:
-"Mon 16").  The card on screen redraws as soon as its source changes.
+and inside temperature and any entities the panel lists.  The time and the two
+temperatures are on by default, so a new panel reads out of the box; a card the
+panel turns off is dropped from the rotation, and a single remaining card never
+cycles.  Each temperature card reads a sensor of its own when the panel names
+one, else the page's default source, and prints the unit that source reports.
+
+Every card is fitted to its widget with the display font's glyph widths, so a
+card that would be clipped switches to a shorter form ("21°C" -> "21°") or, with
+no shorter form left, to a smaller font.  The date card carries the weekday and
+the day (``Thu 16``): the line below it already holds the whole date.  The card
+on screen redraws as soon as its source changes.
 """
 
 from __future__ import annotations
 
-import zoneinfo
 from collections.abc import Callable
-from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 from ...mapping.descriptor import PageOption, _
-from ...utils.datetime import format_datetime, get_date_localized, get_time_localized
+from ...utils.datetime import format_date, now
 from ...utils.text import TextBox, fit_line, fits_line, has_glyphs
-from ...utils.value import format_number
+from ...utils.value import format_number, format_reading
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -54,17 +57,33 @@ CARD_OPTIONS: list[PageOption] = [
     PageOption(
         key="show_time_outside_temp",
         kind="bool",
-        default=False,
+        default=True,
         label=_("Show outside temperature"),
-        description=_("Show outside temperature as a cycle card."),
+        description=_("Show the outside temperature as a cycle card."),
+        section=_SECTION,
+    ),
+    PageOption(
+        key="outside_temp_item",
+        kind="item",
+        domain="sensor",
+        label=_("Outside temperature sensor"),
+        description=_("Sensor the outside temperature reads; empty reads the weather entity."),
         section=_SECTION,
     ),
     PageOption(
         key="show_time_inside_temp",
         kind="bool",
-        default=False,
+        default=True,
         label=_("Show inside temperature"),
-        description=_("Show inside (NSPanel) temperature as a cycle card."),
+        description=_("Show the inside temperature as a cycle card."),
+        section=_SECTION,
+    ),
+    PageOption(
+        key="inside_temp_item",
+        kind="item",
+        domain="sensor",
+        label=_("Inside temperature sensor"),
+        description=_("Sensor the inside temperature reads; empty reads the panel's own sensor."),
         section=_SECTION,
     ),
     PageOption(
@@ -119,12 +138,15 @@ class Card(NamedTuple):
 class CycleCardsMixin:
     """Rotate ``tTime``/``tDate`` through the panel's cycle cards.
 
-    Hosts declare the three widgets and ``CARD_BOXES`` (a test checks them
-    against the HMI layouts).
+    Hosts declare the time and date widgets, the reading lines they fit into and
+    ``CARD_BOXES`` (a test checks them against the HMI layouts).
     """
 
     CARD_BOXES: ClassVar[dict[str, dict[str, CardBox]]]
     TEMP_PRECISION: ClassVar[int]
+    # The status icon the card refreshes once its text is drawn: ``tIcon`` on both the
+    # clock and the weather page.
+    ICON_COMPONENT: ClassVar[str] = "t_icon"
 
     if TYPE_CHECKING:
         app: NSPanelHAUI
@@ -148,14 +170,13 @@ class CycleCardsMixin:
         def update_function_component(
             self, fnc_id: str, update_fnc_name: str | None = None, **kwargs: Any
         ) -> None: ...
-        def get_inside_temp_entity_id(self, panel: HAUIPanel | None = None) -> str | None: ...
+        def find_esphome_entity_id(self, domain: str, original_name: str) -> str | None: ...
         def option(self, panel: HAUIPanel, key: str) -> Any: ...
+        def _make_item(self, config: dict | None) -> HAUIItem: ...
+        @staticmethod
+        def _extract_entity_id(value: Any) -> str | None: ...
         def _build_items_from_panel(self, panel: HAUIPanel, *keys: str) -> list[HAUIItem]: ...
         def listen_items(self, items: list[HAUIItem], render: Callable[[], None]) -> None: ...
-        def add_item_listener(
-            self, item_id: str, callback: Callable, attribute: str | None = None
-        ) -> str: ...
-        def update_main_weather(self) -> None: ...
 
     def _init_cards(self) -> None:
         """Sets the card defaults; call from ``prepare()``."""
@@ -167,44 +188,78 @@ class CycleCardsMixin:
         self._card_pause: int = _DEFAULTS["card_pause"]
         self._tick_handle: Any = None
         self._time_font: int | None = None  # font last sent to tTime
+        self._temp_items: dict[str, HAUIItem | None] = {
+            "outside_temperature": None,
+            "inside_temperature": None,
+        }
 
     def _start_cards(self, panel: HAUIPanel, has_weather: bool) -> None:
         """Builds the panel's cards and starts the cycle; call from ``start_panel()``.
 
         Args:
             panel: The panel being started.
-            has_weather: Whether the panel has a weather entity; without one
-                there is no outside temperature to show.
+            has_weather: Whether the page has a weather entity; without one the
+                outside card needs a sensor of its own.
         """
         self._card_interval = int(_option(panel, "card_interval"))
         self._card_pause = int(_option(panel, "card_pause"))
+        self._read_temp_items(panel)
         cards = []
         if _option(panel, "show_time_time"):
             cards.append(Card("time"))
         if _option(panel, "show_time_date"):
             cards.append(Card("date"))
-        if _option(panel, "show_time_outside_temp") and has_weather:
+        if _option(panel, "show_time_outside_temp") and (
+            has_weather or self._temp_items["outside_temperature"] is not None
+        ):
             cards.append(Card("outside_temperature"))
         if _option(panel, "show_time_inside_temp"):
             cards.append(Card("inside_temperature"))
-        cards += [Card("item", item) for item in self._build_items_from_panel(panel, "card_items")]
+        cards += [
+            Card("item", item)
+            for item in self._build_items_from_panel(panel, "card_items")
+            if not item.is_skip()
+        ]
+
         self._cycle_cards = cards or [Card("time")]
         self._current_card_index = 0
         self._card_timer = 0
         self._cycle_state = "cycling"
         if self._tick_handle is None and len(self._cycle_cards) > 1:
             self._tick_handle = self.app.run_every(self._tick, 0, 1.0)
+        # The readings take the theme's body text colour, painted by the page before the
+        # first text lands (_render_cycle_card), so the function component leaves it alone:
+        # its default is the header's text colour.
         for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date):
-            self.set_function_component(component, component.name, visible=True)
-        # live updates: the inside sensor feeds the header and its card, entity
-        # cards follow their entities
-        if self.option(panel, "show_home_temp") or _option(panel, "show_time_inside_temp"):
-            inside_temp_id = self.get_inside_temp_entity_id(panel)
-            if inside_temp_id is not None:
-                self.add_item_listener(inside_temp_id, self.callback_inside_temp)
+            self.set_function_component(component, component.name, visible=True, no_color=True)
+        # live updates: a temperature card follows its source, entity cards their entity
         for card in self._cycle_cards:
-            if card.item is not None:
-                self.listen_items([card.item], partial(self._refresh_card, card))
+            item = card.item or self._temp_items.get(card.kind)
+            if item is not None:
+                self.listen_items([item], partial(self._refresh_card, card))
+
+    def _read_temp_items(self, panel: HAUIPanel) -> None:
+        """Resolve the two temperature cards' sources; call from ``start_panel()``.
+
+        A panel names a sensor of its own for either card. What it leaves empty
+        comes from the page: the outside temperature from the weather entity,
+        the inside one from the panel's built-in sensor.
+        """
+        self._temp_items = {
+            "outside_temperature": self._option_item(panel, "outside_temp_item"),
+            "inside_temperature": self._option_item(panel, "inside_temp_item")
+            or self._firmware_temp_item(),
+        }
+
+    def _option_item(self, panel: HAUIPanel, key: str) -> HAUIItem | None:
+        """The item a panel's entity option holds, or None when it is left empty."""
+        entity_id = self._extract_entity_id(self.option(panel, key))
+        return self._make_item({"item": entity_id}) if entity_id else None
+
+    def _firmware_temp_item(self) -> HAUIItem | None:
+        """The panel's own temperature sensor, as the firmware exposes it."""
+        entity_id = self.find_esphome_entity_id("sensor", "Temperature")
+        return self._make_item({"item": entity_id}) if entity_id else None
 
     def _stop_cards(self) -> None:
         """Cancels the cycle timer; call from ``_stop_panel()``."""
@@ -241,10 +296,16 @@ class CycleCardsMixin:
             self.send_cmd(f"{t_time.name}.font={font}")
             self._time_font = font
         self.update_function_component(t_time.name, text=main_text)
-        self.update_function_component(
-            t_date.name, text=fit_line([sub_text], date_box.font, date_box.box)
-        )
-        self.send_cmd(f"ref {self.COMPONENTS.t_main_icon.name}")
+        self.update_function_component(t_date.name, text=self._sub_line(sub_text, date_box))
+        self.send_cmd(f"ref {getattr(self.COMPONENTS, self.ICON_COMPONENT).name}")
+
+    def _sub_line(self, text: str, card_box: CardBox) -> str:
+        """The line under the card's big text.
+
+        A page that shows entries beside the card's own text (the clock and weather pages
+        put their date entries there) overrides this.
+        """
+        return fit_line([text], card_box.font, card_box.box)
 
     @staticmethod
     def _fit_card(texts: list[str], card_box: CardBox) -> tuple[str, int]:
@@ -265,39 +326,52 @@ class CycleCardsMixin:
     def _card_texts(self, card: Card) -> tuple[list[str], str]:
         """The card's big text, preferred form first, and the line below it."""
         if card.kind == "time":
-            timezone = self.app.get_timezone()
-            timeformat = self.app.device.get_time_format()
-            times = [get_time_localized(timeformat, timezone)]
-            if "%p" in timeformat:
-                times.append(get_time_localized(timeformat.replace("%p", "").strip(), timezone))
-            return times, self._date_text(timezone)
+            device = self.app.device
+            times = [device.format_time()]
+            if device.time_shows_ampm():
+                times.append(device.format_time(without_ampm=True))
+            return times, self._date_text()
         if card.kind == "date":
-            timezone = self.app.get_timezone()
-            now = datetime.now(zoneinfo.ZoneInfo(timezone))
-            weekday = format_datetime(now, "%a", "E", self.get_locale())
-            # no day-only form: the weekday is what the card adds to the time card
-            return [f"{weekday} {now.day}"], self._date_text(timezone)
-        if card.kind == "outside_temperature":
-            outside = (
-                self._weather_item.get_item_attr("temperature", "")
-                if self._weather_item is not None
-                else None
+            # The weekday and the day: the line below the card has the whole date.
+            when = now(self.app.get_timezone())
+            return (
+                [f"{format_date(when, '%a', self.get_locale())} {when.day}"],
+                self.app.device.format_date(when),
             )
-            return self._temperature_texts(outside, self._temp_unit), self.translate("OUTSIDE")
-        if card.kind == "inside_temperature":
-            entity_id = self.get_inside_temp_entity_id(self.panel)
-            inside = self.app.get_item(entity_id).get_state() if entity_id is not None else None
-            unit = self._temp_unit if self._weather_item is not None else "°C"
-            return self._temperature_texts(inside, unit), self.translate("INSIDE")
+        if card.kind in ("outside_temperature", "inside_temperature"):
+            value, unit = self._temperature_reading(card.kind)
+            texts = self._temperature_texts(value, unit)
+            if card.kind == "outside_temperature":
+                return texts, self.translate("OUTSIDE")
+            return texts, self.translate("INSIDE")
         if card.kind == "item" and card.item is not None:
             return self._item_texts(card.item), card.item.get_name()
         raise ValueError(f"Unknown cycle card: {card}")
 
-    def _date_text(self, timezone: str) -> str:
-        device = self.app.device
-        return get_date_localized(
-            device.get_date_format(), device.get_date_format_locale(), device.get_locale(), timezone
-        )
+    def _temperature_reading(self, kind: str) -> tuple[Any, str]:
+        """A temperature card's reading and the unit its source reports.
+
+        The card shows the sensor the panel named for it. Left empty, the
+        page's own source answers: the weather entity for the outside card, the
+        panel's built-in sensor for the inside one (``_read_temp_items``), and
+        both fall back to ``--<unit>`` while that source has no value.
+        """
+        item = self._temp_items.get(kind)
+        if item is None:
+            if kind == "inside_temperature":
+                return None, self._temp_unit
+            weather = self._weather_item
+            if weather is None:
+                return None, self._temp_unit
+            return (
+                weather.get_item_attr("temperature", ""),
+                weather.get_item_attr("temperature_unit", self._temp_unit),
+            )
+        return item.get_value(), str(item.get_reading_unit() or self._temp_unit)
+
+    def _date_text(self) -> str:
+        """The line below the card: the date in the device's pattern."""
+        return self.app.device.format_date()
 
     def _temperature_texts(self, value: Any, unit: str) -> list[str]:
         """``21°C``, then ``21°`` for a widget too narrow for the unit; ``--`` when unknown."""
@@ -318,22 +392,14 @@ class CycleCardsMixin:
     def _item_texts(item: HAUIItem) -> list[str]:
         """An entity's value with its unit, then rounder numbers, then without the unit."""
         value = item.get_value()
-        # a configured value template carries its own formatting
-        unit = (
-            ""
-            if item.get("value", None)
-            else str(item.get_item_attr("unit_of_measurement", "") or "")
-        )
+        unit = item.get_reading_unit()
         numbers = [value]
         try:
             number = float(value)
             numbers += [format_number(round(number, 1)), str(round(number))]
         except ValueError, OverflowError:
             pass
-        texts = []
-        if unit:
-            separator = "" if unit.startswith("°") or unit == "%" else " "
-            texts = [f"{n}{separator}{unit}" for n in numbers]
+        texts = [format_reading(n, unit) for n in numbers] if unit else []
         return list(dict.fromkeys([*texts, *numbers]))
 
     # cycle
@@ -374,12 +440,3 @@ class CycleCardsMixin:
         self._current_card_index = next_index
         self._card_timer = 0
         self._render_cycle_card()
-
-    # callback
-
-    def callback_inside_temp(
-        self, item: str, attribute: str, old: Any, new: Any, kwargs: dict[str, Any]
-    ) -> None:
-        with self.rec_cmd:
-            self.update_main_weather()
-            self._refresh_card(Card("inside_temperature"))

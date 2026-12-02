@@ -115,8 +115,8 @@ function actionsBlock({ actions = [] }) {
 /**
  * The Panels view's card for the selected panel: the panel as the display draws
  * it, its type with the type's icon and the type's description, the facts that
- * decide how it behaves, the device roles it can take, and the actions its
- * row's menu offers.
+ * decide how it behaves, the device roles it can take, and — in the card's
+ * footer — the actions its row's menu offers.
  *
  * @param {PanelInfo} model
  */
@@ -137,8 +137,8 @@ function selectedPanel({
       })}
       <dl class="haui-panel-info-facts">
         ${facts.map(([label, value]) => html`<div><dt>${label}</dt><dd>${value}</dd></div>`)}
-      </dl>
-      ${actionsBlock({ actions })}`,
+      </dl>`,
+    footer: actionsBlock({ actions }),
   });
 }
 

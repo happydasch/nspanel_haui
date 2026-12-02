@@ -15,7 +15,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from custom_components.nspanel_haui.haui.page.media import ICON_RECT
-from custom_components.nspanel_haui.haui.utils.image_program import Rect, display_size
+from custom_components.nspanel_haui.haui.picture.image_program import Rect, display_size
 from custom_components.nspanel_haui.hub.media_cover import COVER_RUN_BUDGET, COVER_TOLERANCE
 from scripts.image_program.gen_image_preview import (
     load_image,
@@ -161,7 +161,7 @@ def test_a_portrait_render_uses_the_portrait_display(tmp_path):
 
 
 def test_a_rect_off_the_display_is_refused(tmp_path):
-    from custom_components.nspanel_haui.haui.utils.image_program import ImageProgramError
+    from custom_components.nspanel_haui.haui.picture.image_program import ImageProgramError
 
     with pytest.raises(ImageProgramError):
         _render(tmp_path, rect=Rect(470, 10, 40, 40))

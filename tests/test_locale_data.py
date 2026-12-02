@@ -1,28 +1,46 @@
-"""Locale date layouts, and the names they were stored under before the rename."""
+"""The date pattern a locale suggests."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date
 
 import pytest
 
-from custom_components.nspanel_haui.haui.utils.datetime import format_datetime
-from custom_components.nspanel_haui.haui.utils.locale_data import get_pattern
-
-THURSDAY = datetime(2026, 11, 12)
-
-
-def test_the_weekday_layouts_show_the_weekday_only():
-    """The two non-CLDR layouts Home Assistant can name as a translation key."""
-    assert format_datetime(THURSDAY, "%x", "weekday_short", "en_US") == "Thu"
-    assert format_datetime(THURSDAY, "%x", "weekday_full", "en_US") == "Thursday"
-
-
-@pytest.mark.parametrize(
-    ("stored", "current", "expected"),
-    [("E", "weekday_short", "Do."), ("EEEE", "weekday_full", "Donnerstag")],
+from custom_components.nspanel_haui.haui.device_config import LOCALE_OPTIONS
+from custom_components.nspanel_haui.haui.utils.datetime import format_date
+from custom_components.nspanel_haui.haui.utils.locale_data import (
+    DEFAULT_TIME_FORMAT,
+    date_default,
 )
-def test_a_layout_stored_under_its_old_name_keeps_its_pattern(stored, current, expected):
-    """A panel saved as ``E``/``EEEE`` shows its weekday, not the strftime fallback."""
-    assert get_pattern("de_DE", stored) == get_pattern("de_DE", current)
-    assert format_datetime(THURSDAY, "%x", stored, "de_DE") == expected
+
+THURSDAY = date(2026, 11, 12)
+LOCALES = [locale for locale, _label in LOCALE_OPTIONS]
+
+
+@pytest.mark.parametrize("locale", LOCALES)
+def test_every_locale_suggests_a_date(locale):
+    """A panel left at Default still draws a date, written as numbers."""
+    pattern = date_default(locale)
+    rendered = format_date(THURSDAY, pattern, locale)
+
+    assert pattern.strip()
+    assert not any(char.isalpha() for char in rendered), rendered
+    assert "2026" in rendered
+
+
+def test_the_default_dates_are_each_languages_own_order():
+    """One date per language: English leads with the month, the other five with the day."""
+    assert format_date(THURSDAY, date_default("de_DE"), "de_DE") == "12.11.2026"
+    assert format_date(THURSDAY, date_default("en_US"), "en_US") == "11/12/2026"
+    assert format_date(THURSDAY, date_default("sk_SK"), "sk_SK") == "12.11.2026"
+
+
+def test_a_language_this_build_does_not_know_raises():
+    """A broken locale names itself instead of quietly drawing another language."""
+    with pytest.raises(KeyError, match="xx_XX"):
+        date_default("xx_XX")
+
+
+def test_the_clock_is_twenty_four_hour_unless_the_panel_says_otherwise():
+    """Default is the previous clock, so no language starts a 12-hour clock."""
+    assert DEFAULT_TIME_FORMAT == "%H:%M"

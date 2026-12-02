@@ -38,6 +38,10 @@ The screens show real entity states only, never the simulated states of the edit
 status area is read-only and shows the panel's real relays and button entities; a value the panel has
 not reported yet reads **Unknown**.
 
+A **Camera** panel's card carries its picture too: the hub plans the whole rectangle for that render,
+from the frames the panel received or from a fresh snapshot when no panel is showing that page — so a
+card shows the camera without the browser ever fetching a frame ([Camera panel](panels/entities.md#camera)).
+
 A device switched off with **Device Enabled** keeps its card — the hub still renders its panels, so the
 screen is there — and its state reads **Disabled**. Only **Live screen** needs the panel itself, so a
 disabled device has no live screen and its card says so.
@@ -81,13 +85,6 @@ rename does not change.
 === "Dark"
 
     <img src="../assets/readme/card-device-dark.png" alt="Device card in the dark theme: the hub's render of a grid panel with its status row and its version and display facts" width="300" height="280">
-
-## Cards of the first release
-
-A card saved before the modes were named `fleet` and `device` keeps what it showed: `overview` is the
-fleet, `home` and `live` are one panel as `preview` (with `live` on for the latter), and `tile` is one
-panel as `info`. Its `devices` and `focus_mode` options are no longer used: the fleet is every panel of
-the hub.
 
 ## When it shows a message
 

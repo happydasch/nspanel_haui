@@ -17,6 +17,7 @@ from typing import Any
 
 from ...haui.abstract.haui_panel import HAUIPanel
 from ...haui.mapping.const import ESPCommand
+from ...haui.picture.image_program import Rect
 from ...haui.utils.page import get_page_class_for_panel, get_page_id_for_panel
 from .preview_kwargs import navigation_kwargs
 from .sample_data import PREVIEW_ENTITIES
@@ -164,11 +165,15 @@ class _RenderApp:
         service_responses: dict[str, Any],
         example_entities: dict[str, tuple[str, dict[str, Any]]],
         camera_frame: list[str] | None = None,
+        pictures: dict[tuple[str, Rect], list[str]] | None = None,
     ) -> None:
         self._app = app
         self._service_responses = service_responses
         self._recorder = esphome
         self._camera_frame = list(camera_frame or [])
+        # Pictures planned before the render started, keyed by address and
+        # rectangle: a render records what it was given and fetches nothing.
+        self._pictures = dict(pictures or {})
         self.sandbox = _RenderSandbox(app.sandbox, example_entities)
         self.controller = {
             **app.controller,
@@ -201,8 +206,9 @@ class _RenderApp:
 
     # A card render draws the page, not a stream: the camera page paints the
     # device's last frame as part of that render (``camera_frame``), and nothing is
-    # fetched from Home Assistant here. A page that has no frame yet keeps its
-    # placeholder, which is also what the panel shows before its first frame.
+    # fetched from Home Assistant here. A page that has no frame yet writes
+    # nothing into its picture area, which is also what the panel shows before its
+    # first frame.
     def camera_page_frame(self) -> list[str]:
         """The device's last camera frame, as the render was given it."""
         return list(self._camera_frame)
@@ -229,18 +235,26 @@ class _RenderApp:
         """Nothing was started, so nothing is stopped."""
 
     def request_picture(self, url: str, rect: Any, on_done: Any) -> None:
-        """Replay the program the panel drew for this picture; never fetch one.
+        """Replay the program planned for this picture; never fetch one.
 
         A card repaints from the page's own commands, and nothing here may reach
-        the network or the app's worker: the cover the device drew whole for this
-        very picture is replayed as it was painted (``CoverPrograms``), so a card
-        of a media page shows the sleeve the panel shows. A picture the device has
-        not drawn is no picture here either - the player's icon and the info
-        page's picture name stand in for it, as on a panel still waiting.
+        the network or the app's worker: an info page's picture is planned
+        before the render starts (``panel_cards._async_info_picture``) and a
+        cover's is the one the panel painted whole (``CoverPrograms``), so a
+        card of a media page shows the sleeve the panel shows. A picture neither
+        source has is no picture here either - the page is told so and stands
+        its own content in for it, so the answer is always given (an unanswered
+        request would leave the sleeve the picture's for ever).
         """
-        runs = self._app.cover_program(url, rect)
-        if runs:
-            on_done(runs, None)
+        runs = self._pictures.get((url, rect))
+        if runs is None:
+            runs = self._app.cover_program(url, rect)
+        # The page draws its own output first: on the device the fills arrive a
+        # moment after the page's commands, so the hide the page leaves to
+        # ``rec_cmd`` lands before them. That order matters - hiding a widget
+        # repaints its rectangle and would cut the picture straight back out
+        # (``vis`` in the simulator clips the fills under the widget the same way).
+        self._app.dispatch(on_done, list(runs or []), None)
 
     def remember_cover(self, url: str, rect: Any, runs: list[str]) -> None:
         """A render confirms nothing: the device's own cache is not its to write."""
@@ -290,6 +304,7 @@ class _PanelRender:
         *,
         stream: bool = False,
         camera_frame: list[str] | None = None,
+        pictures: dict[tuple[str, Rect], list[str]] | None = None,
     ) -> None:
         panel_type = panel_config.get("type", "")
         page_id = get_page_id_for_panel(panel_type)
@@ -307,6 +322,7 @@ class _PanelRender:
                 service_responses,
                 PREVIEW_ENTITIES if not panel_config.get("key") else {},
                 camera_frame,
+                pictures,
             )
         )
         kwargs = navigation_kwargs(view, kwargs)

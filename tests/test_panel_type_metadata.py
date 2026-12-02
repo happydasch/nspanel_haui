@@ -75,7 +75,7 @@ def test_every_user_panel_type_has_a_catalog_category():
     by_key = {d["type_key"]: d["category"]["key"] for d in get_user_panel_type_descriptors()}
     assert by_key["clock"] == by_key["clocktwo"] == by_key["weather"] == "backgrounds"
     assert by_key["grid"] == by_key["row"] == "grouping"
-    assert by_key["light"] == by_key["climate"] == by_key["cover"] == "entities"
+    assert by_key["light"] == by_key["climate"] == by_key["cover"] == by_key["fan"] == "entities"
     assert by_key["alarm"] == by_key["qr"] == by_key["timer"] == "tools"
 
 

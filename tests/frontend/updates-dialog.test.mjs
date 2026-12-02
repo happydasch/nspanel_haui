@@ -55,7 +55,8 @@ test('the Updates sidebar combines status and versions before its settings', () 
   assert.ok(status > overview);
   assert.ok(versions > status);
   assert.ok(checkAction > versions);
-  assert.ok(settings > checkAction);
+  assert.ok(settings > checkAction, 'the settings section follows the install section');
+  // Its own section below the install one — not a further block of that card.
   assert.match(markup, /<section class="haui-surface haui-update-settings"/);
   assert.doesNotMatch(markup, /<section class="haui-update-settings"/);
   assert.equal(rowInstallActions(dlg.render()).length, 2);
@@ -93,7 +94,7 @@ test('Redraw display calls the hub for the selected device', async () => {
   assert.deepEqual(host.toasts, [['success', 'Display refreshed for "kitchen"']]);
 });
 
-test('the install picker opens above the update settings in the sidebar', () => {
+test('the install picker opens under the version row it installs for, above the settings', () => {
   const { dlg } = dialog('nspanel-updates-sidebar', {
     open: true,
     deviceStatus: { device_info: {}, update: { enabled: true } },
@@ -110,8 +111,15 @@ test('the install picker opens above the update settings in the sidebar', () => 
   const markup = collectTemplateStrings(dlg.render()).join(' ');
   const settingsIndex = markup.indexOf('haui-update-settings');
   const pickerIndex = markup.indexOf('haui-update-picker');
+  const firmwareRow = markup.indexOf('Firmware (YAML)');
+  const tftRow = markup.indexOf('Display (TFT)');
   assert.ok(settingsIndex >= 0);
   assert.ok(pickerIndex >= 0);
+  // Directly under the firmware row whose Install button opened it, not in a
+  // block below both rows.
+  assert.ok(firmwareRow >= 0 && tftRow > firmwareRow);
+  assert.ok(pickerIndex > firmwareRow);
+  assert.ok(pickerIndex < tftRow, 'the firmware picker stays with the firmware row');
   assert.ok(pickerIndex < settingsIndex, 'the picker sits above the update settings');
 });
 

@@ -304,7 +304,10 @@ export function buildPanelConfig(panel, descriptor, itemLists = {}, existing = n
               .filter(Boolean);
           }
         }
-      } else if (opt.kind === "list_items" || opt.kind === "list_entities") {
+      } else if (
+        opt.kind === "list_items" ||
+        opt.kind === "list_entities"
+      ) {
         // Array of strings from renderListItemsField. Strip empties; drop the
         // key entirely if everything was blank so runtime defaults survive.
         if (opt.key in newPanel) {
@@ -315,6 +318,22 @@ export function buildPanelConfig(panel, descriptor, itemLists = {}, existing = n
               .filter(Boolean);
             if (cleaned.length === 0) delete newPanel[opt.key];
             else newPanel[opt.key] = cleaned;
+          }
+        }
+      } else if (opt.kind === "list_ints") {
+        // A slot left empty keeps its place (a hole) so the slots below it keep
+        // theirs; trailing holes carry nothing and are dropped.
+        if (opt.key in newPanel) {
+          const raw = newPanel[opt.key];
+          if (Array.isArray(raw)) {
+            const slots = raw.map((entry) => {
+              if (entry === null || entry === undefined || String(entry).trim() === "") return null;
+              const value = Number(entry);
+              return Number.isFinite(value) ? value : null;
+            });
+            while (slots.length && slots[slots.length - 1] === null) slots.pop();
+            if (slots.length === 0) delete newPanel[opt.key];
+            else newPanel[opt.key] = slots;
           }
         }
       } else if (itemListData[opt.key]) {

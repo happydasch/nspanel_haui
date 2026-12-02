@@ -29,6 +29,17 @@ and hovering one names what it opens. If the editor stays on its loading screen,
 The dashboard lists every device as a card and as a row of the **Device inventory**. A selected
 device scopes **Latest events** and **Logs**; with none selected, both list every device.
 
+Under those two cards, **Today** draws the fleet's schedule: one 24-hour rail per device with a
+window wherever a schedule entry applies, tinted by what it does — **Screen off**, **Dimmed**,
+**Brightness** or, for an entry that only changes the sound, **Silent** — and a marker on the day's
+moment. Sun boundaries carry a sun mark, so a rail that moves with the season is recognisable, and a
+device without entries reads **Device settings** all day. The header ends with the next boundary
+across the fleet and what it does, and the footer carries the legend; a device whose schedule could
+not be read (it is disabled or not running) shows **Unknown** instead of a guessed rail. Each row
+ends with the pencil that opens that device's settings on their **Screen** group, where its entries
+are ([Schedule](device.md#schedule)): the sidebar opens over the dashboard, so editing a schedule
+never takes you off it.
+
 ### Adding a device
 
 The editor searches Home Assistant's ESPHome integration and lists new panels under **Discovered
@@ -69,6 +80,16 @@ The header icon is a green check or an alert with the number of issues: the pane
   page, disconnects, late heartbeats, the entities of the current page) and **Copy report**, a text
   report for a bug report without network name, IP address or entity ids — it repeats the display
   link as a `Display link: … bps` line.
+
+While a camera stream runs, the card carries a **Camera stream** group as well: the frames a second
+the panel confirmed against the rate its **Picture quality** asks for, the block size the display is
+at against the one the page gave it, what a frame costs (**Fills a frame**, **Snapshot**, **Plan**,
+**Draw time**), and the **Still frames** and **Frames dropped** counters. They are the numbers
+**Copy report** puts in a bug report ([Camera panel](../panels/entities.md#camera)). In **Simulated**
+mode they are the preview's own stream — the app the preview draws with, whose picture the panel's
+status knows nothing about — so a camera panel can be judged from the editor while the panel shows
+something else; **Copy report** carries those numbers then, and the panel's own in **Live** mode.
+
 ### Backups
 
 **Backup file** exports this device's settings and panels to `<device key>.yaml` and imports such a
@@ -93,8 +114,9 @@ from the panel too.
 Settings and panels are kept in Home Assistant's storage. Saving applies immediately, no restart is
 needed, and a cleared field falls back to its default. Enabling or disabling a device reloads its app.
 New devices start enabled; **Delete** on *Settings → Devices & services* removes a device with its
-settings and panels, like **Remove**. On the first start after an upgrade from 0.3.x, legacy settings
-keys are renamed automatically; saved panels are not migrated, so check them in the editor.
+settings and panels, like **Remove**. A setting stored under an earlier key is renamed when the store
+loads; saved panels are not migrated, so a panel saved before a rename keeps what it stored, and the
+editor flags an option that does not fit the panel's type.
 
 ## The live preview
 

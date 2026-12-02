@@ -43,29 +43,17 @@
         "data": {
           "name": "Nom du hub",
           "time_format": "Format d'heure par défaut",
-          "date_format": "Format de date par défaut",
-          "date_format_locale": "Disposition de date selon la langue par défaut"
+          "date_format": "Format de date par défaut"
         },
         "data_description": {
-          "date_format_locale": "Utilisé lorsque le format de date d'un panneau est celui par défaut."
+          "time_format": "Chaque horloge et chaque horodatage. Vide garde l'heure de la langue ; un motif strftime comme %H:%M ou %I:%M %p.",
+          "date_format": "Chaque date affichée, y compris la ligne sous l'horloge. Vide garde la date de la langue ; un motif strftime comme %d.%m.%Y."
         }
       }
     },
     "error": {
       "empty_name": "Donnez un nom au hub.",
       "invalid_format": "Utilisez un modèle strftime avec au moins une directive % (par exemple %H:%M)."
-    }
-  },
-  "selector": {
-    "date_format_locale": {
-      "options": {
-        "full": "Complet",
-        "long": "Long",
-        "medium": "Moyen",
-        "short": "Court",
-        "weekday_short": "Jour de la semaine (court)",
-        "weekday_full": "Jour de la semaine (long)"
-      }
     }
   },
   "services": {

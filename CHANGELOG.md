@@ -9,6 +9,218 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.6.2] — 2026-12-02
+
+### Added
+
+- Panel: a **Vacuum** panel that cleans by area or can spot-clean carries **Rooms** and **Spot**
+  buttons under its four actions — **Rooms** lists the areas Home Assistant maps to the vacuum's
+  segments (the mapping `vacuum.clean_area` reads) and cleans the one you pick, so a room is one tap
+  away instead of a script ([Vacuum](docs/user/panels/entities.md#vacuum))
+- Editor: the quick start's **Home overview** and **Entry & alarm** setups offer a **camera page**
+  where Home Assistant has a camera, and **Home overview** an **info page** of your own text or
+  picture, so the two panel types the setups left out are one switch away
+  ([Quick Start](docs/user/get-started.md#3-add-your-first-panel))
+- Panel: a **Media** panel's **− / +** pair moves the volume by the panel's own **Volume step**
+  (1–50 %, 10 % unless set) instead of whatever step the player's `volume_up`/`volume_down` service
+  happens to use — a player's own step is not in its state, so a 1 % player and a 10 % player used to
+  feel like two different pages; a player that publishes no volume level keeps stepping itself
+  ([Media](docs/user/panels/entities.md#media))
+- Panel: an **Info** panel's text pages carry their own **Text size** — `Auto` (the largest of
+  three fonts that page's text fits in, as before) or `Large`, `Medium`, `Small` for that page — so a
+  short sign can be large while a long page stays readable, without one size for all of them
+  ([Info](docs/user/panels/tools.md#info))
+- Panel: a **Media** panel has **Show cover art** (on unless turned off), so a panel can keep the
+  player icon in the sleeve instead of the album cover — no artwork is fetched or painted then, which
+  is what a slow link or a player with artwork you do not want in the sleeve needs
+  ([Media](docs/user/panels/entities.md#media))
+
+- Panel: a **Cover** panel whose cover has a tilt gives the header's secondary right button to
+  switching the slider between the position and the tilt — lit while it sets the tilt, with the status
+  line naming it (`Tilt 80%`) — so a venetian blind can be slatted as well as moved; the button only
+  claims the slot on a cover that supports `SET_TILT_POSITION`
+  ([Entity panels](docs/user/panels/entities.md#cover))
+
+- Editor: **Today** under Fleet's inventory and latest events draws every device's schedule as a
+  24-hour rail — the window wherever an entry applies, tinted by what it does, sun boundaries marked,
+  and the next boundary across the fleet closing the header band — from the hub's resolved `schedule` status
+  (`haui/schedule.py:snapshot`), so the browser never resolves a sun event; each row's pencil opens
+  that device's schedule in the settings sidebar over Fleet, so the dashboard stays behind it
+  ([Schedule](docs/user/editor/device.md#schedule))
+- Editor: a schedule entry carries **Auto dimming**, so a window can keep the display at full
+  brightness — with dimming off the entry's dimming fields fold away — and while entries exist the
+  active entry sets both automatic switches, handing them back to the **Auto dimming** and
+  **Auto display off** settings when the last entry is removed
+  ([Schedule](docs/user/editor/device.md#schedule))
+- Panel: a **Fan** panel with power, a speed slider (or the up and down step buttons for a fan with
+  three speeds or fewer, like Home Assistant's own dialog), one-step up and down, and a settings list for
+  the fan's preset modes, oscillation and direction — each of them shown only when the fan supports it —
+  and `popup_fan` for a fan tapped on a grid tile or a row ([#130](https://github.com/happydasch/nspanel_haui/issues/130));
+  the **Room panel** setup offers its fan page where the area has a fan
+- Panel: the **Cover**, **Fan** and **Light** panels carry up to five **value buttons** beside the
+  slider — one tap sets that position, speed, brightness or colour temperature — and the editor takes
+  both how many of them show (1, 3, 5 or none) and what each applies, one field per button in the unit
+  the page prints: percent, kelvin, or mireds while a light's readout is in mireds; a button left empty
+  takes the page's own spread, so a blind, a fan and a lamp reach their usual two or three values in one
+  touch, and the row follows what the slider sets, so a light's switches between brightness and colour
+  temperature with its function and a cover's between position and tilt — running, on all three pages,
+  the way its slider runs: full at the top where the slider's 100 % is, down to a quarter at the bottom,
+  so a cover reads open to closed and a lamp's colour temperature warm to cool down the row; a shorter
+  row keeps its place on the column, three buttons taking its top, middle and bottom and one its middle
+  ([Entity panels](docs/user/panels/entities.md#light))
+- Display: TFT **1.2.2** carries the **Fan** page, the five **value buttons** beside the slider on
+  the **Light**, **Cover** and **Fan** pages, and a slimmer **Clock** and **Weather** layout in both
+  orientations whose one top line holds the panel's own entries — right-aligned beside the icon in
+  portrait, where it grows towards the icon as it fills; it draws every slider's cursor as a
+  1-pixel line across its track instead of a knob or a flat bar, and lays the light page out around its
+  colour wheel with the reading under the slider
+  ([Entity panels](docs/user/panels/entities.md#light),
+  [Background panels](docs/user/panels/backgrounds.md#weather))
+- Editor: an item takes **Decimals**, the number of decimals its value is drawn with — `0` shows
+  `25`, `2` shows `25.26` — for any item and its **Value** override included, so one reading can read
+  finer than the rest of the panel ([Items](docs/user/editor/items.md#fields))
+
+### Changed
+
+- Panel: the **Weather** and **Clock** panels read the **inside** and the **outside temperature** as
+  cycle cards, both on by default, and each card takes a sensor of its own — **Outside temperature
+  sensor** (empty: the weather entity's temperature) and **Inside temperature sensor** (empty: the
+  NSPanel's own sensor) — so a reading no longer has to be added as an entry to be shown; the two
+  reading lines draw an **icon and a value** with the unit the entity measures in, `21°C  48%`, and
+  no longer a name, which holds twice the readings on the landscape line beside the icon, both in
+  the theme's **Text** colour like the time and date they sit beside
+  ([Background panels](docs/user/panels/backgrounds.md#weather),
+  [Clock](docs/user/panels/backgrounds.md#clock))
+- Formats: **one time format and one date format** replace the old `time_format`, `date_format` and
+  `date_format_locale` triple — every clock and timestamp draws the time pattern, every date the
+  display shows draws the date pattern (see [Device](docs/user/editor/device.md#language-and-formats)),
+  and the two places with no room for it keep their own compact form: the date card shows the weekday
+  and the day and a daily forecast row its weekday, as before. A stored `date_format` is kept as it
+  is, a stored weekday layout becomes `%a`/`%A` and a stored length the language's own date, so dates
+  look as they did. **Default** is the
+  numeric date the language writes — `%d.%m.%Y` (`12.11.2026`), and `%m/%d/%Y` (`11/12/2026`) for
+  English, which reads its own order instead of the German one — with the month-name and weekday forms
+  one preset away
+- Idle page: with more than one idle panel the panel **keeps cycling while the idle page stays** —
+  every **Page timeout** seconds after the last switch it shows the next one, instead of sitting on
+  the first until someone touches it, and a page that holds automatic switching (an enlarged QR code
+  or camera picture) is left where it is ([Device](docs/user/editor/device.md#home-idle))
+- Editor: an item list that fills fixed places (grid tiles, rows, shortcut buttons, clock buttons, a
+  QR page's text places, the clock and weather pages' two reading lines) **opens with a place for every
+  slot**, the unused ones as `skip` entries, so a place is filled in rather than added
+  ([Items](docs/user/editor/items.md))
+- Editor: a clock or weather panel's **Top line** and **Date line** are **sections of their own** in
+  the panel editor, so each line's two entries are edited apart from the panel's other item lists
+  ([Clock](docs/user/panels/backgrounds.md#clock))
+- Panel: an item configured as `skip` **draws nothing and keeps its place** — the clock, shortcut,
+  QR and weather places no longer show an empty button, and the items after a skip stay where they are
+  ([Items](docs/user/editor/items.md#internal-items))
+- Editor: the Panels view's **panel details card is one surface** — its heading paints on the card
+  ground like the Device screen's cards, and the panel's actions (Edit, Duplicate, Delete) close it
+  in the card's footer instead of trailing its facts ([Editor architecture](docs/develop/frontend.md#device-screen-regions))
+- Editor: a running install's **progress sits in the Updates sidebar's install section**, under the
+  version rows and above **Check for updates**, instead of at the card's bottom past that row
+  ([Update process](docs/develop/update-process.md#progress))
+- Panel: a **Climate** panel's off is the **header's power button**, not a mode icon in the row — the row
+  carries the entity's other modes only, filled from its middle out, so four modes use the middle four of
+  the six buttons instead of starting at the left edge ([Entity panels](docs/user/panels/entities.md#climate))
+- Panel: a **Fan** panel's power is the **tile in the middle of the page** and the **power icon in the
+  header**, as a light page carries it, instead of the small button between the up and down steps — the tile
+  shares its place with the speed slider, so a running fan with a slider is switched off from the header,
+  and the settings list moved to that freed middle button so a fan with presets keeps it on both
+  orientations ([Entity panels](docs/user/panels/entities.md#fan))
+- Panel: a picture area carries **no text of its own** — the camera page, an **Info** panel's picture
+  page and a notification popup that sets no message stay empty until the picture is painted, instead
+  of showing *Waiting for the camera*, *No camera selected* or the picture's file name
+  ([Entity panels](docs/user/panels/entities.md#camera), [Info](docs/user/panels/tools.md#info),
+  [Notifications](docs/user/actions.md#notifications))
+- Camera: **High** aims at the display's own pixels and may spend **ten seconds** of the panel's time on
+  a whole picture (Medium five, Low three) instead of six and four, so a detailed scene stays at
+  two-pixel blocks where it used to coarsen to three; the progressive startup layers add up to about
+  1.7 s of that, and a moving scene keeps its separate update budget
+  ([Entity panels](docs/user/panels/entities.md#camera), [A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Panel: a **Vacuum** panel's page is its status, the four actions and the **Rooms**/**Spot** buttons —
+  the six shortcut buttons under them are gone, so the page has no **Secondary Items** option and a
+  saved panel's entries there are ignored ([Vacuum](docs/user/panels/entities.md#vacuum))
+
+- Firmware: a **TFT install uses the stock Nextion uploader** — the vendored component now carries only
+  the first-chunk retry fix, and a transfer that fails at the fast link rate is power-cycled and retried
+  once at 115200 from the firmware, so one TFT works on both fast and slow displays; a failure that
+  survives the retry publishes a generic event and the panel's ESPHome log has the detailed cause, and
+  the editor shows the elapsed install time without a countdown
+  ([ESPHome component](docs/develop/esphome.md))
+
+- Panel: a **Clock** or **Weather** panel's **Date line** draws its entries before the date, so the
+  date ends the line — `18.5°C  06/12/2026` — instead of splitting them
+  ([Background panels](docs/user/panels/backgrounds.md#weather),
+  [Clock](docs/user/panels/backgrounds.md#clock))
+
+### Fixed
+
+- Panel: a **Weather** panel's top line is cut by the 210 px it is shown in and no longer by what the
+  widget stores, so an entry pair that fits the row is drawn whole — `21°C  1013 hPa` beside the
+  weather icon, where 20 stored bytes cut the pressure to `1013..`
+  ([Background panels](docs/user/panels/backgrounds.md#weather))
+- Panel: an entity's value is drawn the way Home Assistant draws it — rounded to the display precision
+  Home Assistant holds for the sensor, the user's own setting else the one its integration suggests —
+  instead of the raw state, so `25.25554847` reads `25.3` on the panel as it does on a dashboard
+  ([Items](docs/user/editor/items.md#fields))
+- Editor: a **Latest events** row's level badge sits on its message's first line again instead of
+  4 px below it, where the warning and error discs read as dropped against the text, and the rail
+  stops at the last badge's centre
+- Preview: an **Info** panel's picture page shows its picture on its card and thumbnail too — the hub plans the picture before a card renders (as it does a camera card's snapshot) and replays it after the hide that clears the text area, where a card had nothing to draw and showed the area empty while the **Simulated** preview showed the picture ([Info](docs/user/panels/tools.md#info)).
+- Editor: the Diagnostics card's **Camera stream** group is there in **Simulated** mode too — its
+  numbers came from the panel's own status, which knows nothing about the stream the virtual app
+  draws on the preview, so previewing a camera panel showed the picture with no rate, fills or drops;
+  the virtual app now reports its stream the way the panel's app does, the card shows the numbers of
+  the app the preview draws with, and **Copy report** carries them
+  ([Camera panel](docs/user/panels/entities.md#camera))
+- Panel: a **Fan** panel's up and down steps, speed slider and settings button responded to no touch at
+  all — the page registered them hidden and left touch switched off when it showed them, so `tsw …,0`
+  reached the display; a shown control is now touchable
+- Panel: a **Media** panel's favorites start on a player that keeps no source per favorite — a Music Assistant player has the favorite's name searched in its own library (`music_assistant.search`, once per name) and plays the item that carries it, where it used to be asked for a source and failed with `Source '<name>' not found for player`; a favorite its library does not hold is skipped with a warning instead of being handed to the player's fuzzy search, and a Sonos player still selects its favorite as a source ([Media](docs/user/panels/entities.md#media)).
+- Panel: a **Media** panel's cover is no longer rubbed out while it is painted — the sleeve's widget is the picture's from the pass' first fill to its last acknowledgement, so a title, a volume tick, a refresh or the page's own theme colours write nothing into `tIcon` until the picture is there, an icon that has to replace a cover is written once the pass is over (no `ref` over a half-painted rectangle), a pass the display did not take whole leaves the icon instead of half an image, and leaving the panel cuts the pass short instead of painting the old track over the next page ([The media sleeve](docs/develop/nextion.md#the-media-sleeve)).
+- Panel: a **Media** panel's cover is no longer wiped when the player publishes no `entity_picture` for a moment between tracks — the player icon is the fallback for a sleeve with no picture, so a picture that blinks away, or that arrives a moment after the next track's title, leaves the cover that is up and is not fetched a second time, while a failed fetch or a re-entered panel still puts the icon back, and a pass that lands after the page moved on writes nothing; the sleeve changes with the player's **state**, not with `entity_picture` — a player publishes the next track's art a moment before it says the track changed, so pressing next no longer draws the next cover over a song that is still playing; the sleeve shows whatever cover the player publishes, playing or paused, so a paused song keeps its cover and a player that is paused when the page opens gets its cover too, while the icon only goes in when the player publishes no picture — cutting the pass that was still painting, because a pass is seconds of bands and the ones it still owes would land over what comes next, and the next cover takes the sleeve at the stop between two tracks; a picture the hub could not draw is remembered, so it is not fetched again on every update of a player that sits there paused; a **pause** leaves the sleeve alone altogether — a paused player still holds its song, so its cover stays even when it stops publishing `entity_picture` for a moment or republishes the same art under another URL (a refetch would paint the rectangle from its first fill and read as a reset), while the next track it is moved to takes the sleeve; a player's picture path with no internal URL to resolve it against is answered with the error instead of leaving the last track's cover up for ever, and the sleeve is not written at all while a picture it asked for is on its way — the program is streamed straight to the display while the page's own writes wait in a batch, so the icon used to land under the pass and repaint the cover that had started, which also showed in a media card; a cover that arrives broken — the display dropped bands of it, or a write still reached the sleeve while it was painted, from the theme's `tIcon.pco` to a page rendered again — is **painted again whole** instead of being settled on, because the icon over a half-drawn cover is the one thing the sleeve must never show; only a picture that keeps failing leaves the icon ([The media sleeve](docs/develop/nextion.md#the-media-sleeve)).
+- Editor: a camera stream's **rate is the draws the panel confirmed**, not every accepted frame — a still scene no longer reports the quality's full frame rate while sending nothing, and **Copy report** names accepted, confirmed and still frames apart (`completed / age`, [A stream measures itself](docs/develop/nextion.md#a-stream-measures-itself)).
+- Preview: a widget that is **shown or updated clears the shapes drawn over it** — a `cirs`/`xpic` from a page's own code no longer stays visible under a widget whose rectangle the panel repaints, the way `ref` already cleared it ([The browser simulator](docs/develop/preview.md#the-browser-simulator)).
+- Editor: a device card's **hover card stays in the window** — a tile's facts, the Connection card and the Diagnostics card open under their trigger, over it when there is no room below, and capped and scrollable when neither side has room, so a tile low on the page no longer runs its card off the bottom of the screen ([Editor architecture](docs/develop/frontend.md#overlays)).
+- Editor: the **Display (TFT)** picker offers the release the firmware needs or **a file you hold**, and
+  nothing else — its **From URL** source is gone. The chosen `.tft` stays in place with its name and its
+  length beside **Remove** instead of vanishing into a hover hint, the input stays usable, and the picker is
+  no longer left in **Uploading…** (the upload answers the picker that started it), so a failed install keeps
+  the file chosen with its reason in place; the hub also refuses a `.tft` that ends before the length its
+  container declares, instead of staging a truncated file that leaves the display blank. The sidebar is two
+  sections and nothing loose between them: the install card carries the picker, progress and failures it
+  reports, and the **Update settings** card follows it instead of blocks floating over the sidebar's ground;
+  each row's **Install** opens its picker under that row — the TFT's under **Display (TFT)**, the firmware's
+  under **Firmware (YAML)** — instead of in one block below both
+- Panel: a picture stops being painted the moment the content it belongs to goes — the **Info** panel's
+  **next** button turns the page without leaving the Nextion page, so nothing ended the pass that was
+  still drawing the picture and its remaining bands landed over the text (or over the next page's
+  picture) for as long as a whole pass takes; the page now cuts its own pass before changing what the
+  area shows, a closed popup cuts the one painting its picture, and every page switch cuts the pass
+  before `goto_page` instead of at the display's acknowledgement, a page too late for the bands already
+  on their way ([A draw paces itself instead](docs/develop/nextion.md#a-draw-paces-itself-instead))
+- Editor: **Latest events** marks a warning and an error with a filled glyph of its own in the level
+  badge — an error is an octagon, so the shape says which level it is and not the amber or red alone —
+  and the mark is small enough (11 px in the 19 px disc) that the tint rings it, where the same thin
+  outline triangle filled the disc to its edge and read as a clipped circle rather than a warning
+  ([Fleet screen regions](docs/develop/frontend.md#fleet-screen-regions))
+- Panel: an **Info** panel's picture arrives whole — the text area was hidden *after* the pass that paints
+  the picture had started, and hiding a widget repaints its whole rectangle, so the passes still to come
+  only painted the blocks they had planned as changed and the rest of the picture stayed black holes; the
+  widget now goes before the first fill, the way a notification's picture does
+  ([Panel Info](docs/user/panels/tools.md#info))
+
+### Breaking changes
+
+- Panel: the **Weather** and **Clock** panels no longer carry **Show temperature** or **Show home
+  temperature** — TFT 1.2.2 draws one top line instead of a temperature line and a line under the
+  time, and both reading lines are filled by the panel's own entries, so a panel that showed a
+  temperature adds the weather entity (or the room's sensor) to its **Top line**; the stored options
+  are ignored, and the air pressure is drawn only where an entry's **Value** asks for it
+  ([Upgrading](docs/user/update.md#breaking-changes))
+
 ## [0.6.1] — 2026-11-30
 
 ### Breaking changes
@@ -32,11 +244,11 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Hub: a camera picture is **no longer painted one line per row** — cells merge into rectangles that grow down as well as right, so a night frame shows blocks instead of the horizontal lines a row-only merge left, 266 of its 305 rectangles being one row high ([A picture is not painted one row at a time](docs/develop/nextion.md#a-picture-is-not-painted-one-row-at-a-time))
 - Hub: a **grainy frame is drawn from its averaged cells** instead of a step coarser — the smoothing is a fallback at the quality's own cell, never a step in front of every frame, so a detailed scene keeps its texture ([A picture is not painted one row at a time](docs/develop/nextion.md#a-picture-is-not-painted-one-row-at-a-time))
 - Hub: a camera stream's **whole paint no longer clears the area to one background colour first** — it sends the picture's own blocks, so a redraw (the first frame, a repair after something drew over the picture, a finer grid) never flashes the panel in the picture's most common colour for a moment; every pixel is still painted, and the stream names its rectangle so a card and Live preview still get the whole picture ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: a camera stream **no longer repaints its whole rectangle on a timer** — `REFRESH_EVERY` is 0, so the picture is painted whole only when it has to be: the first frame, a repair after the display woke up or something else drew over the area, or a coarser grid. Each of those logs one line naming its reason ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: a camera stream **no longer repaints its whole rectangle on a timer** — the first frame paints whole, an invalidated baseline is repaired whole, and a scene delta that exceeds its run budget may be cheaper to paint whole. A whole pass over its full-paint budget is coarsened to fit, and each whole paint logs its reason ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: a camera stream **keeps its detail** — a busy scene still coarsens the picture to keep up, but a scene that calms down for three frames gets the cells the coarse one got wrong painted at the cell its quality asks for, at most every 4 s, so a page set to *High* no longer spends the rest of its life on 3-pixel blocks after one panning second; the pass is detail over the picture rather than a redraw of it, so nothing flashes, and it is a fraction of a whole paint at that cell (a textured background: 2 818–3 199 fills against 6 100–10 982) ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: **High** draws a picture in the display's own pixels — a block per pixel, where it used to share a block between four, so a still scene is as crisp as the panel can be; the snapshot the camera is asked for is three times the picture area, so a photograph's grain is averaged away by the block that *is* a cell instead of being filtered off the picture or paid for as detail, and nine of the 12 sample backgrounds land on the display's own pixels at 378–3 843 blocks ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: **every pass of a camera picture builds on the one before it** — only the first layer of a stream covers the area, and every pass after it (the finer layers and the picture itself) sends just the cells whose colour the panel does not already have, so a start costs 211–4 348 fills instead of the ladder plus a 3 843–18 000-fill redraw (median 991, about 1.5 s at *High*); a pass that does not fit its budget is now drawn a block coarser *over* what is there rather than repainting the picture. *Medium* and *Low* keep their own block size on all 12 sample backgrounds ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
-- Hub: a camera picture is **never made cheap by blurring it**, and a whole paint is bounded by what the panel paints in a handful of seconds — the 3x3 grain median that softened a one-pixel grid is gone, and the panel's measured 650 blocks a second is what a picture may spend (about six seconds at *High*, four at *Medium*, three at *Low*, against 12 000/6 000/3 000 blocks at any price): a picture that does not fit is drawn a block coarser and asks for the rest once the scene calms ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: **High** targets the display's own pixels, increasing its full-picture budget to ten seconds so the 12 sample backgrounds finish at one or two pixels; the snapshot the camera is asked for is three times the picture area, so a photograph's grain is averaged away by the block that *is* a cell instead of being filtered off the picture or paid for as detail, and the planner compares the RGB565 colours the panel can actually show ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: **every pass of a camera picture builds on the one before it** — only the first layer of a stream covers the area, and every pass after it (the finer layers and the picture itself) sends just the cells whose colour the panel does not already have, so a High start costs 1–7 100 fills including the ladder (median 811 in the standard landscape area; up to 10.9 s enlarged); a pass that does not fit its budget is now drawn a block coarser *over* what is there rather than repainting the picture. *Medium* and *Low* keep their own block size on all 12 sample backgrounds ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
+- Hub: a camera picture is **never made cheap by blurring it**, and a whole paint is bounded by what the panel paints in a handful of seconds — the 3x3 grain median that softened a one-pixel grid is gone, and the panel's measured 650 blocks a second is what a picture may spend (about ten seconds at *High*, four at *Medium*, three at *Low*, against 6 500/2 600/1 950 fills): a picture that does not fit is drawn a block coarser and asks for the rest once the scene calms ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: **Medium** and **Low** aim at 3 and 6 frames a second, and carry their own wider dead band (28 and 32 a channel against 24) — a bigger cell moves further between frames, so the band grows with the cell instead of the picture paying for its noise ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: a camera frame **costs its paint** — the next snapshot is fetched while the panel draws the last one instead of after it, and a display that is still painting is looked at again 100 ms later instead of a whole interval later ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel))
 - Hub: a camera frame **no longer waits for its own fence between programs** — a firmware that reports `draw_pipeline` holds one program while it streams another, so the panel goes from one program straight into the next instead of idling for a round trip; every report names its program, and a program the hub cannot place ends the pass in a whole paint ([A camera on the panel](docs/user/actions.md#a-camera-on-the-panel), [A panel that takes one program ahead](docs/develop/nextion.md#a-panel-that-takes-one-program-ahead))
@@ -72,9 +284,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 ### Changed
 
 - Panel: the **Media** panel's favorites star sits in the title bar instead of the page — the page compiles no favorites widget any more, so the star takes the header's second right slot and only a panel whose options list a favorite shows it; that slot is not the player's power or stop button, which the media page no longer has at all ([Panel Media](docs/user/panels/entities.md#media)).
-- Display: the **info** and **camera** pages show one row of buttons that shows the panel's **Shortcuts**, and the info page keeps one large text area that a panel's pages are shown in, instead of compiled pages you turn; the media page has no shortcut row and no favorites widget — its sleeve sits at 170 px beside a track rail, with the track title and artist and the progress bar above the transport trio, a volume − / + pair under the sleeve, and the favorites star in the title bar's second right slot, which a media panel without favorites leaves empty because it has no power button — and its sleeve is a card that keeps its rectangle whether or not a cover is drawn in it, while the camera page's picture widget is now `tView`
+- Display: the **info** and **camera** pages show one row of buttons that shows the panel's **Shortcuts**, and the info page keeps one large text area that a panel's pages are shown in, instead of compiled pages you turn; the media page has no shortcut row and no favorites widget — its sleeve sits at 170 px beside a track rail, with the progress bar across the full visible width in the strip right under the title bar, the track title and artist aligned to the rail's right edge above the transport trio, a volume − / + pair under the sleeve, and the favorites star in the title bar's second right slot, which a media panel without favorites leaves empty because it has no power button — and its sleeve is a card that keeps its rectangle whether or not a cover is drawn in it, while the camera page's picture widget is now `tView`
 - Display: TFT **1.1.4** restyles the existing [Media panel and player popup](docs/user/panels/entities.md#media) around an edge-to-edge album sleeve — the cover art fills the body, the track and artist sit beside it in landscape and below it in portrait, a volume slider replaces the −/+ buttons, and shuffle and repeat are no longer on this screen. Tap the artwork for sources, the star for favorites and the group icon for speakers; playback stays one tap away.
-- Hub: the display install's step progress is estimated from the panel's own display link rate and the file's own size instead of a fixed 15 minutes — only the wire time follows them (`display_baud`, the rate the firmware's boot scan settled on, and the length the file reports, read off-worker when the upload starts), so a panel that fell back to 115200 bps gets about 31 minutes and its install timeout moves with it (20 minutes at 921600 bps, 36 at 115200) instead of failing a transfer that is still running, and the ~465 KB repair TFT reads about 13 minutes instead of 15. The rate and the size are frozen when the upload starts, because the new TFT can boot the link faster and a URL can be overwritten mid-transfer; a file that reports no length keeps the shipped file's, and the firmware estimate is unchanged, since that image flashes over the network ([Update process](docs/develop/update-process.md#progress)).
+- Hub: the display install's step progress is estimated from the file itself instead of a fixed 15 minutes — the whole estimate follows the file's size, because a shorter file is fewer 4 KB chunks for the display to write and acknowledge, and only the wire time also follows the panel's display link rate (`display_baud`, the rate the firmware's boot scan settled on) and the length the file reports, read off-worker when the upload starts. A panel that fell back to 115200 bps gets about 31 minutes and its install timeout moves with it (20 minutes at 921600 bps, 36 at 115200) instead of failing a transfer that is still running, and a small repair or custom TFT now reads in seconds-to-minutes: the ~465 KB repair file about half a minute, where it used to promise 13. The rate and the size are frozen when the upload starts, because the new TFT can boot the link faster and a URL can be overwritten mid-transfer; a file that reports no length keeps the shipped file's, and the firmware estimate is unchanged, since that image flashes over the network ([Update process](docs/develop/update-process.md#progress)).
 - Panel: an **Info** panel saved with the old one-screen text option keeps that screen — its lines stay one text — and a line that starts with `image:` there becomes a page of its own, so a panel that mixed texts and pictures now shows them as pages instead of only its first line.
 - Hub: `show_image` `quality` reaches 12 000 rectangles instead of 769 — and it is the total for the whole draw, the coarse layers included, not extra — and a pass is streamed in slices the panel can hold instead of one program, so a larger rectangle is no longer limited by the panel's memory, and each run travels in a third less space (five base-36 numbers; the firmware decodes them back into `fill`) — the ceiling is now the time a caller is willing to wait: the hub plans 2 ms per rectangle, so the top of the range is at most about 24 s, and a photograph is still a mosaic that belongs in a page background picture ([Images on the panel](docs/user/actions.md#images-on-the-panel)).
 - Display: a draw no longer runs at the pacer's one-instruction-per-2-ms — the firmware switches the pacer off for the length of a `draw_runs` program and keeps a window of twelve `fill` instructions in flight, adding the next only when the display acknowledged one, so an image is drawn at the display's own rate instead of at `runs × 2 ms`: several times faster on a healthy panel, up to the serial link's ~3 700 instructions a second, while a display that needs longer is throttled rather than overrun and a stalled one fails the program instead of holding the pacer off; the hub's fence timer tolerates such a panel and the log line reports the runs per second it reached ([Pacing](docs/develop/nextion.md#a-draw-paces-itself-instead)).
@@ -889,6 +1101,7 @@ See [Updating](docs/user/update.md) for the steps.
 - The notification indicator takes the idle button's slot when no right header
   slot is free.
 
+[0.6.2]: https://github.com/happydasch/nspanel_haui/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/happydasch/nspanel_haui/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/happydasch/nspanel_haui/compare/v0.5.8...v0.6.0
 [0.5.8]: https://github.com/happydasch/nspanel_haui/compare/v0.5.7...v0.5.8

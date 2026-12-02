@@ -31,7 +31,8 @@ class ESPEvent(StrEnum):
     # A draw program finished (or was refused): ``{runs, ok, elapsed_ms}``.
     RES_DRAW = "esphome.res_draw"
     # TFT upload: the panel accepted the URL / could not install the file (its
-    # value is the reason). A successful upload reboots, so it fires no event.
+    # value is the reason, when the firmware names one). A successful upload
+    # reboots, so it fires no event.
     TFT_UPLOAD_STARTED = "esphome.tft_upload_started"
     TFT_UPLOAD_FAILED = "esphome.tft_upload_failed"
 
@@ -103,6 +104,7 @@ class PopupPanelKey(StrEnum):
     POPUP_VACUUM = "popup_vacuum"
     POPUP_CLIMATE = "popup_climate"
     POPUP_COVER = "popup_cover"
+    POPUP_FAN = "popup_fan"
     POPUP_UNLOCK = "popup_unlock"
     POPUP_ALARM = "popup_alarm"
     POPUP_TIMER = "popup_timer"
@@ -245,10 +247,9 @@ PANEL_CONFIG: dict[str, Any] = {
 # default config
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    # common settings
-    "time_format": "%H:%M",
-    "date_format": "%A, %d. %B %Y",
-    "date_format_locale": "full",
+    # common settings; "" means the locale's own pattern (locale_data.DATE_DEFAULTS)
+    "time_format": "",
+    "date_format": "",
     # device related settings
     "device": copy.deepcopy(DEVICE_CONFIG),
     # multi-device settings (populated at runtime from options)

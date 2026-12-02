@@ -18,6 +18,8 @@ Do not over-engineer. Keep edits minimal. Ask for permission before making an ex
 
 The developer guide is grouped as **General** (`development`, `hub`, `communication`, `notifications`), **ESPHome & display** (`esphome`, `nextion`, `nextion-editor`, `design`), **Frontend** (`frontend`, `preview`) and **Releases** (`update-process`, `upgrading`, `release`).
 
+**Every page describes the state it documents, never how it got there.** No changelog narration in the docs — not "replaced", "retired", "no longer", "previously", "renamed", "now", "dropped in 1.1.5", and not a before/after measurement. Write the rule, the default and the current number. History lives in `CHANGELOG.md`, `.github/release-notes/<tag>.md`, and the two pages built for it: the per-version tables in `docs/user/update.md` and `docs/develop/upgrading.md`. A migration the code really performs is stated as present behaviour (`migrate_legacy_formats()` folds a stored `date_format_locale` into `date_format`), and so is a compatibility branch the code still takes (a TFT before `0.4.7` gets per-widget foregrounds, a firmware reporting `draw_format` 1 gets short slices).
+
 | Area | Read |
 |------|------|
 | Local commands, throwaway HA instances, git hooks, test conventions, code style | `docs/develop/development.md` |
@@ -51,6 +53,7 @@ make help                            # every shortcut
 | `make format`, `make lint`, `make typecheck`, `make typecheck-frontend` | `ruff format` / `ruff check` / `mypy` / `tsc` over the `// @ts-check` modules |
 | `make docs` | `zensical build --strict` |
 | `make hmi-check` / `make screens-check` | both HMI specs, generated layouts and preview coverage / the docs screen PNGs |
+| `make image-preview` | what `show_image` draws for an image file, tile by tile (`ARGS="logo.png --x 20"`) |
 | `make esphome-config` | universal ESPHome config (needs `requirements-esphome.txt`; conflicts with the dev environment) |
 | `make esphome-compile` / `make esphome-size` | compile a firmware config (`CONFIG=esphome/nspanel_haui_dev.yaml` for the dev one) and check the image against its app partition |
 | `make ha-venv-setup` → `make ha-venv-start`, `make ha-docker-up` | throwaway Home Assistant instances under the git-ignored `.dev/` |
@@ -76,9 +79,9 @@ scripts/git_hooks/install.sh                    # once per clone; sets core.hook
 Everything below lives under `custom_components/nspanel_haui/` unless noted.
 
 - **`hub/`** — Home Assistant-facing runtime: `app.py` (`NSPanelHAUI`, one per enabled device, a composition hub with no business logic), `adapter.py` (`HAAdapter`, `ItemProxy`, `ESPHomeProxy`), `storage.py` (`PanelStorage`), `esphome_helpers.py`.
-- **`haui/`** — the synchronous core (never imports `homeassistant`, never uses `asyncio`): `abstract/` (base classes and `mixins/`), `controller/` (esphome, connection, navigation, notification, update + `release_source`, gesture), `page/`, `mapping/` (registries, colours, icons, `font_metrics.json`), `utils/`, `config_models.py`, `schedule.py`, `option_rules.py`.
+- **`haui/`** — the synchronous core (never imports `homeassistant`, never uses `asyncio`): `abstract/` (base classes and `mixins/`), `controller/` (esphome, connection, navigation, notification, update + `release_source`, gesture), `page/`, `mapping/` (registries, colours, icons, `font_metrics.json`), `picture/` (`draw_wire` wire format and slicing, `image_program` a still as fill runs, `image_stream` camera frames as deltas), `utils/`, `config_models.py`, `schedule.py`, `option_rules.py`.
 - **`api/`** — admin REST views (`editor`, `config`, `themes`, `panel_edits`, `status`, `updates`); **`web/`** — `editor.py` (sidebar panel + serves `frontend/`), `websocket.py`, `card.py`, `preview/`.
-- **Platforms at the integration root:** `notify.py`, `update.py` (two update entities per panel), `repairs.py`, `diagnostics.py`, `system_health.py`, `services.py`, `config_flow.py` (the only way in, plus the hub's options flow for its name and the display defaults panels inherit; per-device settings live in the editor).
+- **Platforms at the integration root:** `notify.py`, `update.py` (two update entities per panel), `repairs.py`, `diagnostics.py`, `system_health.py`, `services/` (service registration and handlers), `config_flow.py` (the only way in, plus the hub's options flow for its name and the display defaults panels inherit; per-device settings live in the editor).
 - **`frontend/`** — one static custom panel plus the dashboard card: `app/`, `store/`, `api/`, `views/`, `ui/`, `dialogs/`, `previews/`, `virtual/`, `styles/`, `card/`.
 
 ## Threading
@@ -98,6 +101,7 @@ Every call into an app — device events, state changes, timers, reloads, action
 - **Panel options come from the descriptor:** `self.option(panel, key)` in `start_panel()`; `panel.get()` on a declared option is refused by a test.
 - **`prepare()` for per-panel attribute defaults, `_stop_panel()` for cleanup** (no `super()` there). Everything `prepare()` sets is reset per panel, so no live timer, listener handle or late-callback counter belongs in it — use a fresh `object()` token; state that outlives a panel goes on the panel.
 - **Every display command goes through the page API** so a newly attached Live viewer can be replayed the page (`load_commands` + `page_commands()`). A page needs no redraw hook.
+- **A picture's pass belongs to the content that asked for it.** Cut it before that content goes: `_stop_panel` for a page that leaves, `_drop_picture` before pagination or another URL writes over the area, and the hub cuts it before `goto_page` — a pass is seconds of bands and the display changes page under them. Only the page's own pass: a service image onto the same area is left alone.
 - **`set_panel()` batches `start_panel` + `config_panel` + `render_panel`** (`refresh_panel()` batches `render_panel`); callbacks from state listeners, timers and touches need `with self.rec_cmd:`, which keeps the last write per target.
 - **System panels are identified by key, never by type.** System, Blank, Settings and About are fixed; only popups can be overridden, and a user panel saved under a popup key replaces that popup without becoming a navigation target.
 - **Solid pages paint the theme in Preinitialize, never afterwards** — the hub only sends `THEME_GLOBALS` to `Program.s` before `goto_page`, plus the body foregrounds in `haui/mapping/theme_foregrounds.py`. Re-paste generated theme code, never hand-edit it.
@@ -165,6 +169,7 @@ Read the `docs/develop/frontend*.md` pages before a UI change; these are the rul
 - A widget, geometry edit or event code that reaches only one HMI; a theme colour sent after a page is shown.
 - Keying a preview on live readings, synthesising display output in JS, or "fixing" a card in the browser; a Python file in `frontend/`.
 - Editing `ref_src/`.
+- Changelog or migration narration in a doc page — "was replaced", "no longer", "previously", a before/after measurement — where the current state belongs; history goes to `CHANGELOG.md`, the release notes and the version tables in `docs/user/update.md` / `docs/develop/upgrading.md`.
 
 ## Commits and pull requests
 

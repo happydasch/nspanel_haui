@@ -85,6 +85,13 @@ export const dashboardTokens = css`
     --haui-shadow-led-well: inset 0 1px 2px rgb(0 0 0 / 67%);
     --haui-live-surface: color-mix(in srgb, #1f8a78 10%, var(--card-background-color, #fff));
     --haui-live-border: color-mix(in srgb, #1f8a78 45%, var(--divider-color, #e0e0e0));
+    /* Fleet's day rail: what a schedule window does to a panel, from the window that turns its screen
+       off — the darkest ground the editor draws, in either theme — to the one that only changes the
+       sound, which keeps an outline instead of a fill. */
+    --haui-schedule-off: light-dark(#3c4654, #10151c);
+    --haui-schedule-off-ink: light-dark(#f2f5f8, #e2e8ee);
+    --haui-schedule-dim: color-mix(in srgb, var(--haui-warn) 22%, var(--card-background-color, #fff));
+    --haui-schedule-lit: color-mix(in srgb, var(--haui-good) 20%, var(--card-background-color, #fff));
     --haui-live-preview: radial-gradient(ellipse at 50% 8%, light-dark(#f1f8f6, #294b48) 0,
       light-dark(#dcece8, #1c3534) 58%, light-dark(#cbe0db, #142624) 100%);
     --haui-led-relay: #58b3ff;

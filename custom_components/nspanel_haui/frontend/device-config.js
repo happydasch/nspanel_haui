@@ -83,6 +83,9 @@ export async function confirmTftInstall(host) {
   host._tftInstallTarget = null;
   if (!name) return;
   await DeviceEvents.installTft(host, { detail: { name } });
+  // Read the status again so the Updates sidebar shows the install running
+  // instead of the versions it replaced until the next poll.
+  await host.store.actions.pollSelectedStatus();
 }
 
 /** @param {any} host */

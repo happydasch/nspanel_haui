@@ -86,8 +86,10 @@ def _check(name, value):
     assert value == golden[name]
 
 
-def _show(page_cls, page_id, panel_cfg, entities):
+def _show(page_cls, page_id, panel_cfg, entities, before_panel=None):
     app = _App(entities)
+    if before_panel is not None:
+        before_panel(app)
     page = page_cls(app, {"page_id": page_id})
     page.set_panel(HAUIPanel(app, panel_cfg))
     return app, page
@@ -151,7 +153,7 @@ def test_climate_render(name, state, features):
     _check(name, _out(app, page, entity))
 
 
-@pytest.mark.parametrize("fnc", ["fan_mode", "preset_mode", "swing_mode", "power_off", "other"])
+@pytest.mark.parametrize("fnc", ["fan_mode", "preset_mode", "swing_mode", "power", "other"])
 @pytest.mark.parametrize("empty", [False, True])
 def test_climate_callbacks(fnc, empty):
     attrs = {"fan_modes": [], "preset_modes": [], "swing_modes": []} if empty else {}
@@ -250,6 +252,32 @@ def test_vacuum_render(name, state, features):
         page.callback_function_component("x", fnc)
     page.callback_fan_speed("high")
     _check(name, _out(app, page, entity))
+
+
+def test_vacuum_extras_open_the_room_list_and_spot_clean():
+    features = (
+        VacuumFeatures.START
+        | VacuumFeatures.RETURN_HOME
+        | VacuumFeatures.CLEAN_AREA
+        | VacuumFeatures.CLEAN_SPOT
+    )
+    entity = Entity("docked", {"friendly_name": "Robo", "supported_features": features})
+    rooms = [("kitchen", "Kitchen"), ("hall", "Hall")]
+
+    def _map_rooms(app):
+        app.clean_areas["vacuum.r"] = rooms
+
+    app, page = _show(
+        VacuumPage,
+        VacuumPage.DESCRIPTOR.page_id,
+        {"type": "vacuum", "item": {"item": "vacuum.r"}},
+        {"vacuum.r": entity},
+        before_panel=_map_rooms,
+    )
+    page.callback_function_component("bAdd1", "extra")
+    page.callback_room("hall")
+    page.callback_function_component("bAdd2", "extra")
+    _check("vac_extras", _out(app, page, entity))
 
 
 # media

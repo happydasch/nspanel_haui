@@ -2,7 +2,7 @@
 
 A Nextion has no image buffer, so a cover is the same kind of picture
 ``show_image`` sends: one ``fill`` per block of the picture
-(``haui/utils/image_program.py``). A cover is drawn once per picture instead of
+(``haui/picture/image_program.py``). A cover is drawn once per picture instead of
 every frame, so it spends the wire on detail rather than on speed
 (``COVER_RUN_BUDGET``) - and in coarse layers first, so the sleeve shows the
 picture at once and then sharpens (``image_plan(..., progressive=True)``).
@@ -33,7 +33,7 @@ from urllib.parse import urlsplit
 
 import requests
 
-from ..haui.utils.image_program import ImageProgramError, Rect, image_plan
+from ..haui.picture.image_program import ImageProgramError, Rect, image_plan
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -47,7 +47,7 @@ COVER_MAX_BYTES: Final = 4 * 1024 * 1024
 #: goes up once per track, so it spends the wire on detail the way a camera's
 #: first frame does (``image_stream.FIRST_FRAME_RUNS``). Measured over the 12
 #: sample backgrounds (``nextion/src_images/bkg``) at ``COVER_TOLERANCE``, on both
-#: sleeves (170 px in landscape, 166 px in portrait) and on both info picture
+#: sleeves (a 170 px square on both models) and on both info picture
 #: areas: at 4 000 runs flat art, gradients and station logos already land on one
 #: fill per display pixel (300-1 500 runs, where they stop - the budget is a cap,
 #: not a cost), but every photographic one stays on 2 px blocks (2 129-2 702 runs
@@ -208,8 +208,9 @@ def request_cover(
     """Fetch a cover and plan it, delivering ``on_done(runs, error)`` on the worker.
 
     The address is resolved here, so a path Home Assistant serves without an
-    address to resolve it against fails as one log line instead of a callback the
-    page has to unwrap. Everything after that is off the worker.
+    address to resolve it against fails as one log line and an answered page
+    instead of a callback the page has to unwrap - every request is answered, so
+    no page is left holding a sleeve for a picture that will never come.
     """
     if app.stopped:
         return
@@ -217,6 +218,7 @@ def request_cover(
         target = absolute_url(url, base_url(app.hass))
     except MediaCoverError as exc:
         app.log(f"media cover: {exc}", level="WARNING")
+        on_done([], exc)
         return
     app.submit_off_worker(partial(cover_runs, target, rect), on_done=on_done)
 

@@ -79,8 +79,9 @@ def _example_entity_ids(domains: tuple[str, ...], limit: int) -> list[str]:
             "sensor.haui_preview_kitchen_temperature": 0,
             "sensor.haui_preview_outside": 1,
             "sensor.haui_preview_robot_battery": 2,
+            "sensor.haui_preview_hallway_humidity": 3,
         }
-        entity_ids.sort(key=lambda entity_id: sensor_order[entity_id])
+        entity_ids.sort(key=lambda entity_id: sensor_order.get(entity_id, len(sensor_order)))
     return entity_ids[:limit]
 
 
@@ -119,6 +120,9 @@ _PREVIEW_CONFIG: dict[str, dict[str, Any]] = {
     "qr": {"essid": "NSPanel", "password": "12345678"},
     "weather": {"forecast_type": "daily"},
 }
+
+#: The item lists of the clock-style pages; their previews fill them with sensors.
+_CLOCK_PAGE_ITEMS = ("items", "info_items", "date_items")
 
 
 def preview_kwargs(hass: Any, panel_config: dict[str, Any]) -> dict[str, Any]:
@@ -169,7 +173,7 @@ def preview_kwargs(hass: Any, panel_config: dict[str, Any]) -> dict[str, Any]:
                     continue
                 if option.kind == "list_entities" and option.domain:
                     domains: tuple[str, ...] = (option.domain,)
-                elif option.key in ("items", "info_items") and panel_type in ("clock", "weather"):
+                elif option.key in _CLOCK_PAGE_ITEMS and panel_type in ("clock", "weather"):
                     domains = ("sensor",)
                 else:
                     domains = (

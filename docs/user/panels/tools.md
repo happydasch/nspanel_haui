@@ -69,7 +69,7 @@ A keypad for an `alarm_control_panel` entity and up to 4 buttons for its arm mod
 | **Keypad button background**, **Keypad text color** | Your own keypad colours. Empty uses the selected theme. |
 | **Hidden arm modes** | Arm modes that are not offered, even if the entity supports them. |
 | **Show action icons** | Show an icon in front of each action when there is room. |
-| **Arm and disarm button colors** | Your own text and background colours for the action buttons. Empty uses the selected theme. |
+| **Arm and disarm button colors** | Four fields — **Arm button text color**, **Arm button background**, **Disarm button text color** and **Disarm button background** — for the action buttons. Empty uses the selected theme. |
 
 | Part | Description |
 |------|-------------|
@@ -91,7 +91,7 @@ that do not belong to an entity: the house rules, the Wi-Fi password, a floor pl
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| **Pages** | Two demo pages | One page per entry: a text, or a picture from an address or a file. |
+| **Pages** | Two demo pages | One page per entry: a text, or a picture from an address or a file. A text page has its own **Text size**: `Auto` (the largest of three fonts its text fits in) or `Large`, `Medium`, `Small`. |
 | **Shortcuts** | | Up to six entities shown as buttons under the text area; tap one to switch it, or to open its panel. |
 
 A new panel starts on two demo pages — a text, and the page that explains the next-page button — which
@@ -125,15 +125,17 @@ is shown.
 - **One page at a time.** A panel with more than one page shows the next-page button in the header's
   inner right slot, where the notification indicator otherwise sits, and turns through the pages,
   wrapping from the last to the first. The panel stays on the page it was turned to.
-- **Every text is fitted on its own**, at the largest font that holds that page's text. A text longer
-  than the area at the smallest font is cut after the first screen and says so in the log — give the
-  rest its own page.
+- **Every text is fitted on its own**, at the largest font that holds that page's text — unless the
+  page's **Text size** pins one of the three fonts (48, 32 or 24 px), which then applies to that page
+  only. A text longer than the area at its size is cut after the first screen and says so in the log —
+  give the rest its own page.
 - **A picture arrives in steps that halve**: 16-pixel blocks first, then 8, then 4, then the sharp
   picture, so the area shows something within a fraction of a second instead of staying empty for the
   two to nine seconds the finished picture takes. The area is cleared once, by the first pass, so the
   picture sharpens instead of blinking back to a flat colour.
-- **A picture names itself until it is there**; one that cannot be loaded leaves its name up and logs a
-  warning, and a card or thumbnail shows the name, because a card is a render replayed in the browser
-  and fetches nothing.
-- **A picture needs a current firmware**, whose own draw action paints it. An older panel shows the
-  name and says so once in the log.
+- **Nothing is written over a picture.** The page's text area goes while the picture is drawn — no
+  name, no address — and stays empty if the picture cannot be loaded, which is logged as a warning. A
+  card or thumbnail shows the same picture: the hub plans it before that render starts, so its
+  picture page is not empty.
+- **A picture needs a current firmware**, whose own draw action paints it. An older panel shows an
+  empty page and says so once in the log.

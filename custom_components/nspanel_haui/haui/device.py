@@ -11,8 +11,15 @@ from .controller.notification import Notification
 from .device_config import DEVICE_CONFIG, is_portrait_model
 from .mapping.const import AUTO_SWITCHES, ESPAction, ESPEvent, NotifEvent
 from .mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING, SYS_PANEL_MAPPING
-from .schedule import ScheduleEntry, active_entry, next_boundary
+from .schedule import ScheduleEntry, active_entry, next_boundary, snapshot
+from .utils.datetime import (
+    format_date,
+    format_state_datetime,
+    format_time,
+    now,
+)
 from .utils.item import default_service
+from .utils.locale_data import DEFAULT_TIME_FORMAT, date_default
 from .utils.value import number_state
 
 if TYPE_CHECKING:
@@ -123,17 +130,20 @@ class HAUIDevice(HAUIBase):
             item.turn_off()
 
     def _sync_changed_auto_switch_settings(self, changed_settings: set[str]) -> None:
-        """Apply changed automatic-switch settings; a schedule owns display-off."""
+        """Apply changed automatic-switch settings; a schedule owns both switches."""
         for setting in changed_settings:
             switch_key = setting.removeprefix("use_")
-            if switch_key == "auto_display_off" and self.get("schedule"):
+            if switch_key not in AUTO_SWITCHES:
                 continue
-            if switch_key in AUTO_SWITCHES:
-                self._sync_config_switch(
-                    setting,
-                    self._resolve_esp_entity("switch", AUTO_SWITCHES[switch_key]),
-                    reason="Settings changed",
-                )
+            if self.get("schedule"):
+                # An entry decides the switch while it applies, and the setting
+                # outside every entry: ``_sync_behavior_config`` writes it.
+                continue
+            self._sync_config_switch(
+                setting,
+                self._resolve_esp_entity("switch", AUTO_SWITCHES[switch_key]),
+                reason="Settings changed",
+            )
 
     def _sun_time(self, event: str, day: date) -> datetime | None:
         """Local time of a sun event; None where the sun does not rise or set that day."""
@@ -154,6 +164,16 @@ class HAUIDevice(HAUIBase):
         if not entries:
             return None
         return active_entry(entries, self.app.now(), self._sun_time)
+
+    def schedule_status(self) -> dict[str, Any]:
+        """Return the schedule resolved onto today's clock, for the editor's rail.
+
+        Returns:
+            dict[str, Any]: ``now`` and every window in minutes of the local day,
+            which one applies, and the next boundary
+            (see :func:`haui.schedule.snapshot`).
+        """
+        return snapshot(self._schedule_entries(), self.app.now(), self._sun_time)
 
     def _sync_number(self, value: float | int | None, entity_name: str, reason: str = "") -> None:
         """Write a value to one of the device's ESPHome numbers when it differs."""
@@ -203,7 +223,7 @@ class HAUIDevice(HAUIBase):
     def _sync_behavior_config(self) -> None:
         """Sync timeouts and brightness from the active schedule entry or the settings.
 
-        A schedule owns the display-off switch and writes it on every sync.
+        A schedule owns both automatic switches and writes them on every sync.
         """
         entry = self._active_schedule_entry()
 
@@ -221,12 +241,18 @@ class HAUIDevice(HAUIBase):
         self._sync_number(value("brightness_dim"), "Brightness Dimmed")
         self._sync_number(value("duration_dimming"), "Duration Dimming")
         if self.get("schedule"):
-            self._sync_config_switch(
-                "use_auto_display_off",
-                self._resolve_esp_entity("switch", AUTO_SWITCHES["auto_display_off"]),
-                hub_value=entry.display_off if entry else None,
-                reason="Schedule",
-            )
+            # The active entry decides both switches; outside every entry the
+            # device setting applies again (the switch's own config key).
+            for switch_key, entry_value in (
+                ("auto_dimming", entry.auto_dimming if entry else None),
+                ("auto_display_off", entry.display_off if entry else None),
+            ):
+                self._sync_config_switch(
+                    f"use_{switch_key}",
+                    self._resolve_esp_entity("switch", AUTO_SWITCHES[switch_key]),
+                    hub_value=entry_value,
+                    reason="Schedule",
+                )
         self._sync_display_model()
 
     def _sync_display_model(self) -> None:
@@ -432,27 +458,60 @@ class HAUIDevice(HAUIBase):
         return self.get("locale")
 
     def get_time_format(self) -> str:
-        """The device's strftime time format, falling back to the hub default."""
+        """The device's time pattern: its own, the hub's, or the built-in one."""
         value = self.get("time_format")
         if value:
             return value
-        return self.app.device_config.get("time_format")
+        value = self.app.device_config.get("time_format")
+        return value or DEFAULT_TIME_FORMAT
 
     def get_date_format(self) -> str:
-        """The device's strftime date format, falling back to the hub default."""
+        """The device's date pattern: its own, the hub's, or the locale's own."""
         value = self.get("date_format")
         if value:
             return value
-        return self.app.device_config.get("date_format")
+        value = self.app.device_config.get("date_format")
+        return value or date_default(self.get_locale())
 
-    def get_date_format_locale(self) -> str:
-        """The device's locale date pattern, empty when a date format is set."""
-        if self.get("date_format"):
-            return ""
-        value = self.get("date_format_locale")
-        if value:
-            return value
-        return self.app.device_config.get("date_format_locale")
+    def format_time(self, value: datetime | None = None, *, without_ampm: bool = False) -> str:
+        """The time in the device's pattern; *without_ampm* drops its AM/PM marker.
+
+        Args:
+            value: The time to draw, the current time when omitted.
+            without_ampm: Format a narrower form, for a widget the full one does not fit.
+        """
+        pattern = self.get_time_format()
+        if without_ampm:
+            pattern = pattern.replace("%p", "").strip()
+        return format_time(value or now(self.app.get_timezone()), pattern)
+
+    def time_shows_ampm(self) -> bool:
+        """Whether the time pattern draws an AM/PM marker, i.e. it is a 12-hour clock."""
+        return "%p" in self.get_time_format()
+
+    def format_date(self, value: date | None = None) -> str:
+        """The date in the device's pattern, in the device's language.
+
+        Args:
+            value: The date to draw, today when omitted.
+        """
+        return format_date(
+            value or now(self.app.get_timezone()), self.get_date_format(), self.get_locale()
+        )
+
+    def format_state(self, state: str) -> str | None:
+        """An entity state holding a date, a time or both, in the device's formats.
+
+        Returns:
+            str | None: The formatted state, None when it holds no date or time.
+        """
+        return format_state_datetime(
+            state,
+            self.get_time_format(),
+            self.get_date_format(),
+            self.get_locale(),
+            self.app.get_timezone(),
+        )
 
     def get_slug(self) -> str:
         """The device name slugified like Home Assistant entity ids."""

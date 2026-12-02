@@ -2,7 +2,7 @@
 # Drawing over the current page
 #
 # ``draw_runs`` streams a *slice* of a draw program to the Nextion. The hub cuts
-# one image into slices (``haui/utils/draw_wire.py``) because a pass is longer
+# one image into slices (``haui/picture/draw_wire.py``) because a pass is longer
 # than one API message and far bigger than this panel's heap: each slice is
 # staged, streamed, and reported, and the hub sends the next one when that report
 # arrives. The picture appears in bands; RAM stays the size of one slice.

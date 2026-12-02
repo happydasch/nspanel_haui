@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from ..mapping.background import BACKGROUNDS, background_variant
 from ..mapping.descriptor import PageOption, _
+from ..utils.text import TextBox, fit_line
+from ..utils.value import format_reading
 
 LIGHT_BACKGROUND_TEXT_COLOR = 10565  # RGB565 #282828
 BACKGROUND_CHOICES = [
@@ -25,6 +27,13 @@ BACKGROUND_CHOICES = [
 ]
 
 
+class LineBox(NamedTuple):
+    """A page's reading line: the font it draws in and its widget box, per orientation."""
+
+    fonts: dict[str, int]
+    boxes: dict[str, TextBox]
+
+
 def background_option() -> PageOption:
     """Return the shared background selector used by the clock-style pages."""
     return PageOption(
@@ -36,6 +45,24 @@ def background_option() -> PageOption:
         description=_("Choose the picture the panel is drawn on."),
         choices=BACKGROUND_CHOICES.copy(),
         section=_("Appearance"),
+    )
+
+
+def entry_option(key: str, heading: str, description: str) -> PageOption:
+    """One of the two reading lines a clock-style page offers: ``key`` holds its entries.
+
+    ``heading`` is the editor section the line gets to itself, so its two entries are not
+    listed among the panel's other item lists.
+    A line shows two places, each drawn as its entry's icon and value (``21°C``), so a
+    place left empty takes no room.
+    """
+    return PageOption(
+        key=key,
+        kind="item_list",
+        max_items=2,
+        slots=2,
+        description=description,
+        section=heading,
     )
 
 
@@ -69,8 +96,74 @@ def readable_foreground_color(
     return color
 
 
+def orientation(page: Any) -> str:
+    """The display model a page draws on, as the HMIs name theirs."""
+    return "portrait" if page.app.device.is_portrait else "landscape"
+
+
+def fitted_line(page: Any, line: LineBox, *candidates: str) -> str:
+    """The first of *candidates* the page's line shows whole.
+
+    The clock and the weather page draw their entries in the same widgets, so both declare
+    them as a ``LineBox`` (font plus box per orientation) and offer the forms they would
+    like, widest first; a form too wide for the display is cut and ends in ``..``
+    (``fit_line``).
+    """
+    texts = [text for text in candidates if text]
+    if not texts:
+        return ""
+    model = orientation(page)
+    return fit_line(texts, line.fonts[model], line.boxes[model])
+
+
+def info_entry(item: HAUIItem) -> str:
+    """One entry as a reading line draws it: its icon and its value (``21°C``).
+
+    Args:
+        item: The entry the panel offers for that place.
+    """
+    return f"{item.get_icon()}{format_reading(item.get_value(), item.get_reading_unit())}"
+
+
+def entry_line(page: Any, line: LineBox, items: list[HAUIItem], trail: str = "") -> str:
+    """A reading line: the panel's entries, then the optional *trail* text.
+
+    Each entry is drawn as its icon and its value, two spaces apart, so a line reads as
+    ``21°C  45%`` without a name to keep short: what does not fit is cut and ends in
+    ``..``.
+
+    Args:
+        page: The page drawing the line.
+        line: The ``LineBox`` of the widget that draws it.
+        items: The panel's entries; a ``skip`` place draws nothing.
+        trail: Text the line ends with, the date on the date line.
+    """
+    parts = [entry for entry in (info_entry(item) for item in items if not item.is_skip()) if entry]
+    if trail:
+        parts.append(trail)
+    return fitted_line(page, line, "  ".join(parts))
+
+
+def date_line(page: Any, text: str, card_box: CardBox, items: list[HAUIItem]) -> str:
+    """The date line: the panel's date entries, then the card's own line.
+
+    The widget and its font are the ones the cycle cards draw the date in
+    (``CARD_BOXES``), so the entries and the date share one fitted line.
+
+    Args:
+        page: The page drawing the line.
+        text: What the cycle card puts under its big text, the date on the time card.
+        card_box: The date widget's ``CardBox``.
+        items: The panel's date entries, drawn before the date.
+    """
+    line = LineBox({orientation(page): card_box.font}, {orientation(page): card_box.box})
+    return entry_line(page, line, items, trail=text)
+
+
 if TYPE_CHECKING:
+    from ..abstract.haui_item import HAUIItem
     from ..abstract.haui_panel import HAUIPanel
+    from ..abstract.mixins.cycle_cards_mixin import CardBox
 
 
 def background_picture_id(page: Any, panel: HAUIPanel) -> int:

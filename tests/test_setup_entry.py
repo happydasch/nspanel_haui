@@ -451,13 +451,13 @@ def test_reload_config_applies_only_auto_switch_settings_that_changed():
     assert app.device.config["use_auto_display_off"] is False
 
 
-def test_removing_the_schedule_hands_the_display_off_switch_back_to_the_setting():
-    """The schedule set the switch from its entries; without it the setting applies again."""
+def test_removing_the_schedule_hands_both_auto_switches_back_to_the_settings():
+    """The schedule set the switches from its entries; without it the settings apply again."""
     entry = {"start": "22:00", "end": "07:00", "sound": True, "display_off": False}
 
     app = _reload({}, running_config={"schedule": [entry]})
 
-    assert app.device.synced == [{"use_auto_display_off"}]
+    assert app.device.synced == [{"use_auto_dimming", "use_auto_display_off"}]
 
 
 # --- app lifecycle on the app's worker --------------------------------------

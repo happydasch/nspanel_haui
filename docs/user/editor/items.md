@@ -10,11 +10,18 @@ of a light panel. Select an item in the panel editor to edit it, or drag it to r
 
 **Entity picker** searches for an entity or chooses an internal item type. **Name**, **Icon** and
 **Color** each take one value, one value per state, or a template. The rest sits under **Advanced**:
-the value, the state, the popup and the panel type's own item options, such as the grid's tile
-colours. An invalid field is marked and **Save** stays disabled.
+the value, the decimals, the state, the popup and the panel type's own item options, such as the grid's
+tile colours. An invalid field is marked and **Save** stays disabled.
 
 - **Entity items** show a Home Assistant entity, e.g. `light.kitchen`.
 - **Internal items** have no entity: they show text, open a panel or call an action.
+
+A panel whose items sit in fixed places — the grid's tiles, a row panel's rows, the clock's bottom
+buttons, the shortcut row, the QR page's text places, the clock and weather pages' **Top line** and
+**Date line** — lists every place at once. The places a panel does not use yet are **Skip** entries, so
+a place is filled in rather than added, and a place emptied with the bin stays empty instead of closing
+up. A grid or row panel keeps its **Add Item** button: an item added past the last place starts the
+next page.
 
 ## Fields
 
@@ -25,10 +32,16 @@ Empty fields use the entity's own values.
 | **Entity** | The entity, or the type of an internal item | |
 | **Name** | The name shown | The entity's name |
 | **Value** | The value shown | The entity's state |
+| **Decimals** (`precision`) | How many decimals the value is drawn with, `0` included | The entity's display precision in Home Assistant |
 | **Icon** | The icon | The entity's icon |
 | **Color** | The icon colour | A colour for the entity type and state |
 | **State** | Which attribute counts as the state | The entity's state |
 | **Popup** (`popup_key`) | The panel opened on tap | The popup for the entity type, if it has one |
+
+A reading is rounded the way Home Assistant draws it: a sensor Home Assistant shows with one decimal
+reads `25.3` on the panel for the state `25.25554847`, and a sensor without a display precision keeps
+its state as it is. **Decimals** overrides that for one item — `25` with `0`, `25.26` with `2` — and it
+rounds the item's **Value** override too. A value that is not a number (`on`, a date) is drawn as it is.
 
 ## Values that depend on the state
 
@@ -79,7 +92,7 @@ Choose the type in the item's type selector, then enter its value.
 
 | Type | What it does | Value |
 |------|--------------|-------|
-| `skip` | Leaves the place empty | |
+| `skip` | Leaves the place empty, and the items after it keep their places | |
 | `text` | Shows text | The text |
 | `navigate` | Opens another panel | The panel key |
 | `action` | Calls a Home Assistant action | The action, e.g. `light.toggle` |
@@ -98,6 +111,7 @@ Tapping an item opens the popup for its entity type:
 | `media_player` | `popup_media_player` |
 | `vacuum` | `popup_vacuum` |
 | `cover` | `popup_cover` |
+| `fan` | `popup_fan` |
 | `climate` | `popup_climate` |
 | `alarm_control_panel` | `popup_alarm` |
 | `camera` | `popup_camera` |

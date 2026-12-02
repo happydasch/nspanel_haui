@@ -9,8 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from custom_components.nspanel_haui.haui.utils.datetime import format_datetime
-from custom_components.nspanel_haui.haui.utils.locale_data import get_day_name, get_month_name
+from custom_components.nspanel_haui.haui.utils.datetime import format_date
+from custom_components.nspanel_haui.haui.utils.locale_data import (
+    date_default,
+    get_day_name,
+    get_month_name,
+)
 from custom_components.nspanel_haui.haui.utils.text import (
     get_state_translation,
     get_translation,
@@ -50,10 +54,9 @@ def test_slovak_language_variants_load_the_catalog(locale):
 
 def test_slovak_dates_use_genitive_months_and_local_weekdays():
     date = datetime(2026, 11, 12)
-    assert format_datetime(date, "%x", "full", "sk_SK") == "štvrtok 12. novembra 2026"
-    assert format_datetime(date, "%x", "long", "sk_SK") == "12. novembra 2026"
-    assert format_datetime(date, "%x", "medium", "sk_SK") == "12. nov 2026"
-    assert format_datetime(date, "%x", "weekday_short", "sk_SK") == "št"
+    assert format_date(date, date_default("sk_SK"), "sk_SK") == "12.11.2026"
+    assert format_date(date, "%A, %d. %B %Y", "sk_SK") == "štvrtok, 12. novembra 2026"
+    assert format_date(date, "%d. %b %Y", "sk_SK") == "12. nov 2026"
     assert get_day_name("sk_SK", 6) == "nedeľa"
     assert get_month_name("sk_SK", 1) == "januára"
     assert get_month_name("sk_SK", 12) == "decembra"

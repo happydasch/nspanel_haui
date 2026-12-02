@@ -6,10 +6,10 @@ description: Light, Media, Vacuum, Cover, Climate and Camera — one entity in f
 # Entity Panels
 
 Panels that control a single entity in full. Each of them is also the popup for its entity type:
-tapping a light, media player, vacuum, cover, climate, alarm or camera on another panel — a grid tile,
+tapping a light, media player, vacuum, cover, fan, climate, alarm or camera on another panel — a grid tile,
 a row button — opens the same controls on top of it, under the key `popup_light`,
-`popup_media_player`, `popup_vacuum`, `popup_cover`, `popup_climate` or `popup_camera`. The popup's
-title is the name you set on the item that opened it.
+`popup_media_player`, `popup_vacuum`, `popup_cover`, `popup_fan`, `popup_climate` or `popup_camera`. The
+popup's title is the name you set on the item that opened it.
 
 Every one of these panels shows only the controls its entity supports, shows **Unavailable** and hides
 the controls when the entity is, and takes the entity's name as its title.
@@ -22,6 +22,9 @@ the controls when the entity is, and takes the entity's name as its title.
 |--------|---------|-------------|
 | **Item** | — | The light to control. Required. |
 | **Show Kelvin** | On | Show the colour temperature in Kelvin (`3500K`). Off shows mireds (`286Mired`); this only changes what is shown. |
+| **Value buttons** | 5 | How many buttons sit beside the slider — 1, 3, 5 or none. |
+| **Brightness presets** | — | A brightness in percent per button, top to bottom: the first button is full brightness, as the slider's 100 % is at the top. A button left empty spreads over 25–100 %, full at the top. |
+| **Color temperature presets** | — | A colour temperature per button, top to bottom: kelvin, or mireds while **Show Kelvin** is off. A button left empty spreads over the light's own range, the warmest at the top where the slider's 100 % is. |
 
 | Control | Shown when |
 |---------|------------|
@@ -30,28 +33,48 @@ the controls when the entity is, and takes the entity's name as its title.
 | **Color temperature slider** — warm to cold white | The light supports colour temperature |
 | **Color wheel** — tap or drag to pick a colour | The light supports colours |
 | **Function buttons** — switch between brightness, colour and colour temperature; the effect button opens the light's effects | The light is on |
+| **Value buttons** — one tap for a preset brightness or colour temperature, beside the slider | The open function takes a value |
 
 With the light off, only the power button is shown. With a slider or the colour wheel open, the power
 button moves to the header; tap the active function button again to get the centre power button back.
+While the light is on, that power button takes the light's own colour; a light that reports none uses
+the theme's on colour.
+
+The value buttons follow the function the page is showing: percentages while the brightness slider is
+open, colour temperatures while the colour temperature slider is — in kelvin or mireds, whichever
+**Show Kelvin** asks for, and the presets are typed in that same unit, so the numbers you set are the
+numbers the buttons show. The colour wheel and the effect list take no single value, so the buttons
+step aside there. **Value buttons** says how many of them there are; one with no value of its own takes
+the even step the page spreads over its range, so a row of three reaches full, a half and a quarter
+brightness. A shorter row keeps its place on the column beside the slider rather than collecting at its
+top: three buttons are the top, middle and bottom of it, and a single button sits in the middle.
+
+Both rows run the way their slider runs, top to bottom: the brightness buttons descend from full at the
+top to a quarter at the bottom, and the colour temperature buttons put the light's warmest end at the
+top, because the warm end is where that slider's 100 % is — so the kelvin climb, and the mireds fall,
+on the way down.
 
 ## Media
 
 <img src="../../assets/screens/landscape/media.png" alt="media panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/media.png" alt="media panel, portrait" width="142" height="213">
 
 One player's album sleeve beside the track rail and the transport buttons, in landscape; in portrait
-the track information comes first, then the sleeve, then the buttons above the volume pair.
+the progress bar and the track information come first, then the sleeve, then the buttons above the
+volume pair. The progress bar is the full-width strip right under the title bar.
 
 | Option | Description |
 |--------|-------------|
 | **Item** | The media player to control. Required. |
+| **Show cover art** | Paint the player's cover art in the sleeve; on unless you turn it off. With it off the sleeve keeps the player icon and no artwork is fetched. |
+| **Volume step** | How far the − / + pair moves the volume, in percent (1 to 50, 10 if you leave it alone). The slider stays the fine control and reaches any level in between. |
 | **Media favorites** | What the favorites button offers: media content ids (a streaming URL, a `spotify:track:…` id) or the entity ids of media players. A content id is played as music under its last path segment; an entity id plays whatever that player reports it was last playing. |
-| **Sonos favorites** | A sensor that holds your Sonos favorites (from the Sonos integration). With **Sonos favorites in source list** they join the list the cover opens, otherwise they join the favorites button. |
+| **Sonos favorites** | A sensor that holds your Sonos favorites (from the Sonos integration). With **Sonos favorites in source list** they join the list the cover opens, otherwise they join the favorites button. A Sonos player plays its favorites by their names; another player, like a Music Assistant one, has the name looked up in its library and plays the item it names. |
 | **Sonos favorites in source list** | Add the Sonos favorites to the source list. |
 
 | Control | When to use it |
 |---------|----------------|
 | **Play / pause**, **previous**, **next** | Control playback. Only buttons the player supports are shown. |
-| **Volume slider**, **− / +** | Set or step the player's volume when the player supports setting it. |
+| **Volume slider**, **− / +** | Set the player's volume when the player supports setting it. The pair moves it by the panel's **Volume step**; a player that publishes no level steps itself. |
 | **Progress bar** | Shows your position in a track of known length; it is not a seek control. |
 | **Favorites** (star in the title bar) | Opens the panel's favorites — the media favorites and, unless they are in the source list, the Sonos favorites. Shown while the player is available and there is one to play. |
 | **Cover art** (or the player icon) | Tap to choose a source when the player offers sources or Sonos favorites are in the source list. |
@@ -61,11 +84,32 @@ the track information comes first, then the sleeve, then the buttons above the v
   Assistant.
 - **Cover art** — the album cover or station logo the player publishes, fitted into the sleeve and
   drawn in passes that halve (16-pixel blocks, then 8, then 4, then the sharp picture), so the artwork
-  reads as a picture from the first moment instead of as bands. Track information and controls do not
-  wait for it. Without a picture, the player icon takes its place.
-- **Favorites:** a Sonos favorite is one of the player's sources, so it is picked as a source; a media
-  favorite is started with the player's `play_media`, which many players only accept while they are on
-  the right input.
+  reads as a picture from the first moment instead of as bands. The sleeve shows whatever cover the
+  player publishes, playing or paused, and the player icon only when it publishes none — so a paused
+  song keeps its cover, and a player that is paused when the page opens gets its cover too. What
+  decides *when* a cover may change is the playback, not the artwork: a player publishes the next
+  track's art a moment before it says the track changed, so pressing next on a song that is still
+  playing keeps that song's cover until the player stops, and the new cover takes the sleeve there —
+  whether the player publishes it while it is stopped or in the update that starts the next song.
+  Track information and controls never wait for the art, and nothing is written over the sleeve while
+  a picture is being painted into it, so a title, a volume change or a refresh never rubs a half-drawn
+  cover out. A pause leaves the sleeve exactly as it is — the song is still there, so its cover
+  is too, even when the player stops publishing its picture for a moment or republishes the same
+  artwork under another address; only moving a paused player to the next track swaps it, because
+  that is another track, and a player that drops the picture in the middle of a song leaves the
+  cover that is up as well. A picture that cannot be fetched falls back to the icon and is not
+  fetched again for as long as the player keeps publishing it. The icon goes in when the player stops
+  publishing a picture, and the pass still painting the old cover is cut first, so a stop between two
+  tracks cannot be painted over by the track that stopped. If a picture arrives missish — the
+  display dropped part of it, or something wrote the sleeve while it was being painted — it is
+  painted again whole, so the sleeve ends on the cover rather than on the icon over a half image;
+  only a picture that keeps failing leaves the player icon there. Turning **Show cover art** off
+  skips all of it: the sleeve keeps the player icon and nothing is fetched or painted.
+- **Favorites:** a Sonos player takes a favorite as one of its sources. A player that keeps a library
+  instead — Music Assistant — has the favorite's name searched in that library, and the item carrying
+  the name is played; a favorite the library does not hold is skipped and logged rather than handed
+  to the player, whose own search would play whatever it found closest. A media favorite is started
+  with the player's `play_media`, which many players only accept while they are on the right input.
 - **Nothing playing:** the rail says **Nothing playing** and, under it, the source the player is set
   to — otherwise its channel, otherwise the player's name. A player that still publishes its last
   track keeps showing it. A title or artist that does not fit its line scrolls through it.
@@ -77,8 +121,7 @@ the track information comes first, then the sleeve, then the buttons above the v
 | Option | Description |
 |--------|-------------|
 | **Item** | The vacuum to control. Required. |
-| **Battery Sensor** | A sensor with the battery level. Needed for the battery icon, because vacuum entities no longer report the battery themselves. |
-| **Secondary Items** | Up to 6 entities shown as buttons below the controls, for example sensors or switches. |
+| **Battery Sensor** | A sensor with the battery level. Needed for the battery icon, because a vacuum entity carries no battery level of its own. |
 
 | Control | Shown when |
 |---------|------------|
@@ -86,12 +129,20 @@ the track information comes first, then the sleeve, then the buttons above the v
 | **Home button** — sends the vacuum back to its dock; inactive while it is docked | The vacuum supports it |
 | **Fan button** — opens a list of fan speeds | The vacuum supports fan speeds |
 | **Locate button** — makes the vacuum play a sound | The vacuum supports it |
+| **Rooms** — opens the areas mapped to the vacuum and cleans the one you pick | The vacuum supports cleaning by area and at least one area is mapped to it |
+| **Spot** — sends the vacuum to clean a spot | The vacuum supports it |
 | **Status** — for example "Cleaning", "Docked" or "Returning" | Always |
 | **Battery icon** — the level in the header | A battery sensor is set |
 
-An unavailable vacuum shows **Unavailable**, while the battery icon and the secondary items keep
-working. The battery icon uses the sensor's own icon if it has one, otherwise an icon per 10 % step:
-an empty outline at the bottom of the scale, the full battery at 100 %.
+An unavailable vacuum shows **Unavailable**, while the battery icon keeps working. The battery icon
+uses the sensor's own icon if it has one, otherwise an icon per 10 % step: an empty outline at the
+bottom of the scale, the full battery at 100 %.
+
+**Rooms** lists the areas Home Assistant maps to the vacuum's own segments — the mapping in the
+vacuum's more-info dialog under **Configure area mapping**, which `vacuum.clean_area` reads. Picking
+one starts an area clean of that area; the list shows what is mapped today, so a vacuum that cleans
+by area but has nothing mapped shows no **Rooms** button and logs it. Both buttons sit under the
+four actions.
 
 ## Cover
 
@@ -100,6 +151,8 @@ an empty outline at the bottom of the scale, the full battery at 100 %.
 | Option | Description |
 |--------|-------------|
 | **Item** | The cover to control. Required. |
+| **Value buttons** | How many buttons sit beside the slider — 1, 3, 5 or none. |
+| **Position presets** | A position in percent per button, top to bottom: the first button is the widest opening, as the slider's 100 % is at the top. A button left empty spreads over the whole range, open at the top. |
 
 | Control | Shown when |
 |---------|------------|
@@ -107,9 +160,62 @@ an empty outline at the bottom of the scale, the full battery at 100 %.
 | **Stop** — stops the cover; active only while it moves | The cover can stop |
 | **Down** — closes the cover; inactive when it is fully closed | The cover can close |
 | **Position slider** — sets the position from 0 to 100 %, with the current position above it | The cover can be set to a position |
+| **Tilt** — the header's secondary right button: the slider sets the tilt from 0 to 100 % instead, and the button stays lit while it does | The cover can be set to a tilt |
+| **Value buttons** — one tap for a preset position, beside the slider | The slider sets a position or a tilt |
 
 The position is shown as a percentage, for example `42%`; a cover that reports no position shows its
-state instead, for example `Open`.
+state instead, for example `Open`. With the tilt switched on the line names it — `Tilt 80%` — and the
+slider sets the tilt until the button is pressed again; a cover with a tilt and no position starts
+there. The switch takes the header's secondary right button, where the notification indicator would
+otherwise sit, so a cover with a tilt shows notifications in the left slot when it is the home panel
+(with its idle button) and not on that page otherwise; a cover without a tilt keeps the indicator
+where it was. The home and idle buttons keep their left slot either way.
+
+The value buttons follow the slider: they carry positions while it sets the position, and the same
+numbers as tilt positions while the tilt is switched on. They run the way the slider runs — the first
+button at the top is the open end, `100%`, and the last is `0%` — so the openings descend in steps down
+the row. **Value buttons** says how many of them there are, and a button left without a value takes the
+even step over the range. A shorter row stays spread over the column: three buttons are the top, middle
+and bottom of it, and a single button sits in the middle.
+
+## Fan
+
+<img src="../../assets/screens/landscape/fan.png" alt="fan panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/fan.png" alt="fan panel, portrait" width="142" height="213">
+
+| Option | Description |
+|--------|-------------|
+| **Item** | The fan to control. Required. |
+| **Value buttons** | How many buttons sit beside the slider — 1, 3, 5 or none. |
+| **Speed presets** | A speed in percent per button, top to bottom: the first button is full speed, as the slider's 100 % is at the top. A button left empty spreads over 25–100 %, full at the top. |
+
+| Control | Shown when |
+|---------|------------|
+| **Power** — switches the fan on and off; the tile in the middle of the page and the icon in the title bar do the same | Always |
+| **Up / down** — one speed up or down, through the fan's own speed steps | The fan has a speed or preset modes |
+| **Speed slider** — sets the speed from 0 to 100 % | The fan has more than three speeds, and is on |
+| **Status line** — the current percentage, for example `66%` | Always |
+| **Settings** — the button between the up and down buttons: the fan's preset modes, oscillation and direction | The fan offers one of them |
+| **Value buttons** — one tap for a preset speed, beside the slider | The speed slider is shown |
+
+The fan has two power controls that both switch it on and off: the big tile in the middle of the page and
+the power icon in the title bar, which stays muted while the fan is off. The tile shares its place with
+the speed slider, so a running fan with a slider is switched off from the title bar while one stepped
+through its speeds keeps the tile.
+
+The value buttons carry their own speeds, spread from full speed at the top down to a quarter when none
+are set, and sit beside the slider only while there is a slider to sit beside — a fan stepped through
+its own speed steps gets no buttons. The row runs the way the slider runs, the fastest at the top where
+its 100 % is. **Value buttons** says how many of them there are, and a button left without a value takes
+the even step over that range. A shorter row stays spread over the column: three buttons are the top,
+middle and bottom of it, and a single button sits in the middle.
+
+A fan with preset modes instead of a percentage is stepped through its presets with the up and down
+buttons, and the last preset is shown instead of a percentage. A fan with three speeds or fewer steps
+with those buttons too — Home Assistant's own dialog shows its speed buttons there instead of a slider,
+and the up and down buttons move through the fan's speeds the way those do. The settings button opens a
+list with the preset modes, then the two switches — each row acts at once: `Oscillate: On` turns
+oscillation off and `Direction: Forward` turns the fan around. Whichever preset is active is highlighted
+in that list.
 
 ## Climate
 
@@ -118,21 +224,22 @@ state instead, for example `Open`.
 | Option | Description |
 |--------|-------------|
 | **Item** | The climate entity to control. Required. |
-| **HVAC modes** | Which modes are shown, and in which order: Off, Heat, Cool, Heat/Cool, Auto, Dry, Fan Only. Modes the entity does not support are left out. Not set: all modes the entity supports. |
+| **HVAC modes** | Which modes are shown, and in which order: Heat, Cool, Heat/Cool, Auto, Dry, Fan Only. Modes the entity does not support are left out. Not set: all modes the entity supports. Off is not in this list — the header's power button switches the entity off. |
 
 | Control | Description |
 |---------|-------------|
 | **Temperature** | The current temperature in large digits, in Home Assistant's unit (°C or °F). |
 | **Up / down** | Change the target temperature by one step. The step comes from the entity; without one it is 0.5 (1 for °F). |
 | **Low / high** | Two target temperatures with their own up and down buttons, when the entity uses a temperature range, for example in Heat/Cool mode. |
-| **Mode row** | Up to 6 mode icons at the bottom; tap one to change the mode. |
-| **Power off** | A button in the header that turns the entity off, shown while it is on. |
+| **Mode row** | Up to 6 mode icons at the bottom, filled from the middle out; tap one to change the mode. |
+| **Power** | A button in the header that switches the entity off, and back on to the first mode the entity lists; muted while the entity is off. |
 | **Fan**, **Swing**, **Preset** | Each opens a list to choose from; greyed out when the entity does not support it. |
 
 The panel shows what the current mode uses and switches when the mode changes, like Home Assistant's
 own thermostat card. The target stays within the entity's minimum and maximum, and the low value never
 goes above the high value. The mode icons use fixed colours for a dark or a light background, chosen by
-the theme's own page background; they cannot be changed one by one.
+the theme's own page background; they cannot be changed one by one. An `Off` saved in an older **HVAC
+modes** list is ignored — remove it when the panel editor asks for it.
 
 ## Camera
 
@@ -150,21 +257,21 @@ better.
 | **Start enlarged** | Off | Open with the picture over the whole content below the header and its shortcut buttons hidden. The magnifier in the header switches it either way. |
 | **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait). Tap one to switch it, or to open its panel. |
 
-Detail and frame rate are the same budget on this display, so the quality picks both:
+The quality sets target detail and update cadence; separate fill budgets limit per-frame updates
+and whole-picture paints:
 
 | Quality | Drawn in | Tries for | Best for |
 |---------|----------|-----------|----------|
-| **High** | 1-pixel blocks — the display's own pixels | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| **High** | 1-pixel target; detailed pictures may use 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
 | **Medium** | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
 | **Low** | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
-*High* is the finest the panel gets: every pixel of the picture area is its own block, so a face is a
-face and a sign is readable, at about one frame a second on a calm scene. *Low* is a coarse mosaic that
-keeps a moving scene honest at six. The panel paints about 650 blocks a second, so a whole picture may
-cost a few seconds and no more — six at *High*, four at *Medium*, three at *Low*: a busier picture is
-drawn a block coarser instead of arriving late, and it is never smoothed to fit, because the snapshot
-the camera sends is finer than the picture area and that is where a photograph's grain goes. A scene
-that calms down asks for the blocks the coarse picture left out, a few seconds later.
+*High* targets the display's own pixels and can keep a detailed still at two-pixel blocks when a
+one-pixel picture would take too many fills; simpler scenes reach one pixel. Its progressive startup
+shows the same snapshot in coarse-to-fine passes while the panel draws the detail. A high-quality
+picture pass may use up to ten seconds of the panel's time (the progressive layers add up to about
+1.7 seconds); *Medium* and *Low* spend five and three seconds. A scene that moves too much for its
+update budget can still coarsen temporarily, then asks for the missing detail again after it calms.
 
 What to expect:
 
@@ -187,8 +294,8 @@ What to expect:
 - **The magnifier** shows the picture over the whole content below the header and hides the shortcut
   buttons. An enlarged picture does not time out or dim, and the area the small layout leaves goes
   back to the page background.
-- **Until the first snapshot** the panel shows *Waiting for the camera*, then sharpens the picture in
-  stages. A panel without a camera shows *No camera selected* and never fetches one.
+- **Until the first snapshot** the picture area stays empty, then sharpens the picture in stages. A
+  panel without a camera never fetches one and says so in the log.
 - **A card or thumbnail of this page shows the picture**, replayed from the blocks the panel received;
   one of a camera panel no device is showing is drawn from a fresh snapshot.
 

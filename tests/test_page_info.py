@@ -20,10 +20,9 @@ from custom_components.nspanel_haui.haui.page.info import (
     InfoPage,
     PageContent,
     parse_pages,
-    picture_label,
 )
 from custom_components.nspanel_haui.haui.utils.icon import get_icon, parse_text_icons
-from custom_components.nspanel_haui.haui.utils.image_program import Rect
+from custom_components.nspanel_haui.haui.picture.image_program import Rect
 from custom_components.nspanel_haui.haui.utils.text import fit_text
 from custom_components.nspanel_haui.haui.version import DRAW_RUNS_FIRMWARE_VERSION
 
@@ -36,6 +35,8 @@ _TWO_TEXTS = [
     {"type": "text", "text": "Doors are locked."},
     {"type": "text", "text": "Bins go out."},
 ]
+# One page, for the tests that are not about paging.
+_ONE_TEXT = [{"type": "text", "text": "Doors are locked."}]
 
 
 def _show(pages, *, portrait=False, firmware=True, title="Info", log=None, **panel_cfg):
@@ -67,39 +68,6 @@ def _next(app, page):
 # what a page is
 
 
-def test_a_line_is_a_text_and_a_marked_line_is_a_picture():
-    entries = parse_pages(
-        "Doors are locked.\n"
-        "image: /local/hallway.jpg\n"
-        "text: Bins go out.\n"
-        "image: https://example.com/plan.png"
-    )
-
-    assert entries == [
-        PageContent(text="Doors are locked."),
-        PageContent(picture="/local/hallway.jpg"),
-        PageContent(text="Bins go out."),
-        PageContent(picture="https://example.com/plan.png"),
-    ]
-
-
-def test_a_saved_text_keeps_the_one_screen_it_was():
-    """A panel saved before the option became a list still shows one page."""
-    assert parse_pages("12:30 dinner\nnote: this stays as it is") == [
-        PageContent(text="12:30 dinner\nnote: this stays as it is")
-    ]
-
-
-def test_a_legacy_list_of_lines_is_one_page_too():
-    assert parse_pages(["first", {"item": "second\nthird"}]) == [
-        PageContent(text="first\nsecond\nthird")
-    ]
-
-
-def test_blank_lines_and_an_empty_picture_are_skipped():
-    assert parse_pages("\n\nimage:   \n  \nkeep me\n") == [PageContent(text="keep me")]
-
-
 def test_each_stored_entry_is_a_page_and_its_own_lines_stay_together():
     assert parse_pages(
         [
@@ -124,17 +92,11 @@ def test_a_stored_entry_that_holds_nothing_is_no_page():
     ) == [PageContent(text="keep")]
 
 
-def test_a_saved_line_beside_stored_entries_is_not_read_as_one():
-    """A panel edited or hand-written half-way is read, never a failed parse."""
-    assert parse_pages([{"type": "image", "image": _PICTURE}, "image: /local/other.jpg"]) == [
-        PageContent(picture=_PICTURE)
-    ]
-
-
-def test_a_pictures_label_is_its_file_name():
-    assert picture_label("/local/hallway.jpg") == "hallway.jpg"
-    assert picture_label("https://example.com/a/b/plan.png?v=2") == "plan.png"
-    assert picture_label("https://example.com") == "https://example.com"
+def test_an_entry_of_no_known_kind_is_no_page():
+    """A hand-written entry is read as far as it is one of the two kinds."""
+    assert parse_pages(
+        [{"item": "light.hall"}, {"type": "image", "image": _PICTURE}, "image: /local/x.jpg"]
+    ) == [PageContent(picture=_PICTURE)]
 
 
 # where a picture goes
@@ -163,18 +125,29 @@ def test_the_panel_asks_the_hub_for_its_picture_in_that_area():
 
     assert [request["url"] for request in app.cover_requests] == [_PICTURE]
     assert app.cover_requests[0]["rect"] == PICTURE_RECT["landscape"]
-    # the widget names the picture until it is painted
-    assert 'tText.txt="hallway.jpg"' in _commands(app)
-    assert "vis tText,1" in _commands(app)
 
 
-def test_the_painted_picture_takes_the_placeholder_away():
+def test_a_picture_page_writes_nothing_into_the_area():
+    """No name, no address: the area holds the picture and nothing else."""
+    app, _page = _show([{"type": "image", "image": _PICTURE}])
+
+    assert "vis tText,0" in _commands(app), "the widget goes before the first fill"
+    assert not [cmd for cmd in _commands(app) if cmd.startswith("tText.txt")]
+
+
+def test_the_painted_picture_meets_an_area_nothing_writes_to():
+    """A repaint under a running pass would stay a hole the rest of the picture never fills.
+
+    Only a plan's first pass covers the area; every pass after it paints just the
+    blocks the one before got wrong (``image_program``). The widget went in the
+    render, so the pass is the only thing that lands there.
+    """
     app, _page = _show([{"type": "image", "image": _PICTURE}])
     _clear(app)
 
     app.cover(["fill 12,65,10,10,1"])
 
-    assert _commands(app) == ["fill 12,65,10,10,1", "vis tText,0"]
+    assert _commands(app) == ["fill 12,65,10,10,1"]
 
 
 def test_a_portrait_panel_paints_the_portrait_picture_area():
@@ -195,21 +168,23 @@ def test_a_picture_that_arrives_after_the_panel_is_gone_is_dropped():
     assert "vis tText,0" not in _commands(app)
 
 
-def test_a_picture_that_cannot_be_drawn_leaves_its_name_up():
+def test_a_picture_that_cannot_be_drawn_leaves_the_area_empty():
     app, _page = _show([{"type": "image", "image": _PICTURE}])
     _clear(app)
 
     app.cover(None, RuntimeError("404"))
 
     assert not [cmd for cmd in _commands(app) if cmd.startswith("fill")]
-    assert "vis tText,0" not in _commands(app)
+    assert not [cmd for cmd in _commands(app) if cmd.startswith("tText.txt")]
 
 
-def test_a_firmware_without_the_draw_action_shows_the_name_and_fetches_nothing():
+def test_a_firmware_without_the_draw_action_fetches_nothing_and_writes_nothing():
+    """An older panel cannot paint the picture, and nothing stands in for it."""
     app, _page = _show([{"type": "image", "image": _PICTURE}], firmware=False)
 
     assert app.cover_requests == []
-    assert 'tText.txt="hallway.jpg"' in _commands(app)
+    assert not [cmd for cmd in _commands(app) if cmd.startswith("tText.txt")]
+    assert any("cannot draw an image" in message for message in app.logs)
 
 
 def test_a_refresh_leaves_the_picture_alone():
@@ -239,7 +214,7 @@ def test_more_than_one_page_puts_a_next_page_button_on_the_header():
 
 
 def test_one_page_leaves_that_button_to_the_notification_indicator():
-    app, _page = _show("Doors are locked.")
+    app, _page = _show(_ONE_TEXT)
 
     assert f'bFncRSec.txt="{ICO_NEXT_PAGE}"' not in _commands(app)
 
@@ -307,13 +282,54 @@ def test_every_page_takes_the_largest_font_that_holds_it():
 
 def test_a_text_is_still_cut_when_one_page_alone_is_too_long():
     log = MagicMock()
-    app, _page = _show(LONG, log=log)
+    app, _page = _show([{"type": "text", "text": LONG}], log=log)
     box = _TEXT_BOXES["landscape"]
     shown = next(cmd for cmd in _commands(app) if cmd.startswith("tText.txt="))
 
     assert "tText.font=1" in _commands(app), "the smallest font, so as much fits as possible"
     assert shown == _text_cmd(fit_text(LONG, 1, box)[0])
     assert any("cut after the first screen" in call.args[0] for call in log.call_args_list)
+
+
+def test_each_text_page_takes_the_size_it_pins():
+    """Two pages of one panel: one follows its text, the other keeps the size it was given."""
+    app, page = _show(
+        [
+            {"type": "text", "text": "Doors are locked.", "size": "1"},
+            {"type": "text", "text": "Bins go out."},
+        ]
+    )
+
+    assert "tText.font=1" in _commands(app)
+
+    _clear(app)
+    _next(app, page)
+
+    assert "tText.font=3" in _commands(app), "the page without a size is fitted on its own"
+
+
+def test_a_page_that_pins_a_size_is_cut_at_that_size():
+    log = MagicMock()
+    app, _page = _show([{"type": "text", "text": LONG, "size": "3"}], log=log)
+    box = _TEXT_BOXES["landscape"]
+    shown = next(cmd for cmd in _commands(app) if cmd.startswith("tText.txt="))
+
+    assert "tText.font=3" in _commands(app)
+    assert shown == _text_cmd(fit_text(LONG, 3, box)[0])
+    assert any("cut after the first screen" in call.args[0] for call in log.call_args_list)
+
+
+def test_a_page_without_a_size_is_fitted_on_its_own():
+    """A panel saved before pages had a size keeps the automatic fitting."""
+    app, _page = _show([{"type": "text", "text": "Doors are locked."}])
+
+    assert "tText.font=3" in _commands(app)
+
+
+def test_a_size_this_build_does_not_know_falls_back_to_automatic():
+    assert parse_pages([{"type": "text", "text": "Doors are locked.", "size": "9"}]) == [
+        PageContent(text="Doors are locked.")
+    ]
 
 
 def test_a_picture_page_and_a_text_page_follow_each_other():
@@ -362,8 +378,109 @@ def test_a_picture_the_panel_no_longer_shows_is_not_painted_over_it():
     assert "vis tText,0" not in _commands(app)
 
 
+def _hold_pass(app):
+    """Have the display take the next picture pass and keep painting it.
+
+    A pass is seconds of bands - the whole window in which the page may change its
+    content - so the page has to be able to cut it; ``finish_draw()`` is the display
+    confirming the last slice on its own.
+    """
+    controller = app.controller["esphome"]
+    controller.draw_stream_frame = controller.hold_draw
+    return controller
+
+
+def test_turning_the_page_cuts_the_pass_that_paints_the_picture():
+    """Pagination keeps the display on the same page: nothing else ends the pass.
+
+    The slices still to send would paint the previous page's picture over the text
+    that replaced it, for as long as the whole pass took.
+    """
+    app, page = _show(
+        [
+            {"type": "image", "image": _PICTURE},
+            {"type": "text", "text": "Bins go out."},
+        ]
+    )
+    controller = _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+
+    _next(app, page)
+
+    assert controller.draw_cancels == 1
+
+
+def test_turning_to_the_next_picture_cuts_the_pass_that_paints_this_one():
+    """The next page's picture owns the area: the old pass must not paint into it."""
+    app, page = _show(
+        [
+            {"type": "image", "image": _PICTURE},
+            {"type": "image", "image": "/local/kitchen.jpg"},
+        ]
+    )
+    controller = _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+
+    _next(app, page)
+
+    assert controller.draw_cancels == 1
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, "/local/kitchen.jpg"]
+
+
+def test_a_page_render_with_no_pass_of_its_own_cuts_nothing():
+    """A service image drawn onto the page is somebody else's picture to finish."""
+    app, page = _show([{"type": "text", "text": "Bins go out."}])
+    controller = app.controller["esphome"]
+
+    page.render_panel(page.panel)
+    page.render_panel(page.panel)
+
+    assert controller.draw_cancels == 0
+
+
+def test_leaving_the_page_cuts_the_pass_that_paints_its_picture():
+    """The panel is gone: the rest of the pass would paint the panel that comes next."""
+    app, page = _show([{"type": "image", "image": _PICTURE}])
+    controller = _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+
+    page.set_panel(None)
+
+    assert controller.draw_cancels == 1
+
+
+def test_a_picture_whose_pass_was_cut_is_asked_for_again():
+    """A cut leaves half a picture on the display, so the page repaints it."""
+    app, page = _show([{"type": "image", "image": _PICTURE}])
+    _hold_pass(app)
+    app.cover(["fill 12,65,10,10,1"])
+    page.set_panel(None)
+
+    page.set_panel(
+        HAUIPanel(
+            app,
+            {
+                "type": "info",
+                "title": "Info",
+                "pages": [{"type": "image", "image": _PICTURE}],
+            },
+        )
+    )
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, _PICTURE]
+
+
+def test_pages_that_are_no_list_of_entries_say_so():
+    """A value this build cannot read is logged, not shown as an empty panel."""
+    log = MagicMock()
+    app, _page = _show("image: /local/hallway.jpg", log=log)
+
+    assert 'tText.txt="Nothing to show"' in _commands(app)
+    assert any("no list of text or picture entries" in call.args[0] for call in log.call_args_list)
+
+
 def test_no_content_says_so():
-    app, _page = _show("")
+    app, _page = _show([])
 
     assert 'tText.txt="Nothing to show"' in _commands(app)
     assert 'tTitle.txt="Info"' in _commands(app)
@@ -416,15 +533,26 @@ def test_the_title_is_the_panels_own_with_no_counter():
 
 
 def test_the_six_buttons_show_the_panels_items():
-    app, _page = _show("Doors are locked.", items=["light.hall", "switch.fan"])
+    app, _page = _show(_ONE_TEXT, items=["light.hall", "switch.fan"])
 
     shown = [cmd for cmd in _commands(app) if cmd.startswith("vis bEntity")]
     assert "vis bEntity1,1" in shown and "vis bEntity2,1" in shown
     assert "vis bEntity3,0" in shown and "vis bEntity6,0" in shown
 
 
+def test_a_skipped_shortcut_keeps_its_button_empty():
+    """A skip entry holds its place in the row; the next item keeps its own."""
+    app, _page = _show(_ONE_TEXT, items=["light.hall", "skip", "switch.fan"])
+
+    shown = [cmd for cmd in _commands(app) if cmd.startswith("vis bEntity")]
+    assert "vis bEntity1,1" in shown
+    assert "vis bEntity2,0" in shown
+    assert "vis bEntity3,1" in shown
+    assert 'bEntity3.txt="' in " ".join(_commands(app))
+
+
 def test_a_shortcut_press_executes_its_item():
-    app, page = _show("Doors are locked.", items=["light.hall"])
+    app, page = _show(_ONE_TEXT, items=["light.hall"])
     executed = []
     page.execute_item = executed.append
 

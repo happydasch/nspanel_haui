@@ -16,7 +16,7 @@ export function openThemeSidebar(host, themeId = null) {
   if (!host._selectedDevice) return;
   host._loadDeviceConfig(host._selectedDevice);
   const storedConfig = host._panels.devices?.[host._selectedDevice]?.config || {};
-  host._themeId = themeId || storedConfig.theme_id || "dark";
+  host._themeId = themeId || storedConfig.theme_id || DEVICE_CONFIG_DEFAULTS.theme_id;
   host.store.actions.pushOverlay({ kind: 'theme', anchorKey: 'theme', subject: host._selectedDevice, draft: null });
   host.requestUpdate();
 }

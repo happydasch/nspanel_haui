@@ -24,28 +24,28 @@ a newer one.
 3. **Update the firmware.** Press **Install** on the panel's **HAUI Firmware** update
    (`update.<device>_haui_firmware`). The panel downloads it and restarts.
 4. **Wait for the display.** About a minute after the panel reconnects, the hub installs the required
-   TFT and the panel restarts once more when it is done. Each 4 KB chunk is acknowledged by the
-   display, so there is no fixed duration: the **Updates** sidebar shows how long the install has
-   run and says so once it passes its estimate — about 15 minutes for the full ~11.5 MB display file
-   at 921600 bps, about 13 minutes for the small repair file, considerably longer on a panel whose
-   boot scan fell back to 115200 bps.
+   TFT and the panel restarts once more when it is done. The **Updates** sidebar shows the install's
+   steps and how long it has run. A full ~12 MB file at 921600 bps is about a minute; the sidebar
+   shows only the elapsed time, because the panel reports no transfer position. A panel whose boot
+   scan fell back to 115200 bps takes several minutes longer, and the small repair file is well under
+   a minute, which has far fewer chunks to write. If a fast transfer fails, the panel power-cycles the
+   display and sends the same file again at 115200 automatically.
 
 The firmware update can appear before you have updated the integration, because both ship with the
 same release. Update the integration first anyway.
 
-### The first boot after 0.5.7
+### The first boot after a firmware update
 
-Both shipped TFTs talk to the panel at 921600 bps; a panel still on the previous 0.4.5 TFT answers
-at 115200. Its first boot after the firmware update therefore scans the display rates: 8 s for the
-handshake, 4 s to power-cycle the display and 1.6 s per rate probed — about 15 s when the scan finds
-the display, about 35 s when it finds nothing. The TFT update then switches the display to 921600 and
-the next boot scans again. Leave the panel powered; both boots end on their own and later boots are
-immediate.
+Both shipped TFTs talk to the panel at 921600 bps, so a panel whose TFT still answers at 115200 is
+brought over by its first boot after the firmware update: it scans the display rates — 8 s for the
+handshake, 4 s to power-cycle the display and 1.6 s per rate probed, about 15 s when the scan finds
+the display and about 35 s when it finds nothing. The display update then switches the panel to
+921600 and the boot after it scans again. Leave the panel powered; both boots end on their own and
+later boots are immediate.
 
-0.6.0 ships TFT **1.1.7**, which adds the camera page, the media album sleeve, one shortcut row for
-the Info and Camera pages, the Info panel's own pages and the Cool Glow, Warm Glow and Dusk
-backgrounds. The hub ships no layouts for older displays, so install the display update with the
-firmware; no panel needs to be reconfigured. The release notes list the per-release detail.
+The hub ships no layouts for older displays, so install the display update with the firmware; no
+panel needs to be reconfigured. What a display build adds is in its
+[release notes](https://github.com/happydasch/nspanel_haui/releases).
 
 ## Supported versions
 
@@ -87,8 +87,9 @@ page lists the integration and firmware versions separately.
 
 ## Update settings
 
-Settings belong to each device. In the editor, open the device's **Updates** sidebar and change the
-**Update settings** card. Changes save automatically; text fields save after you pause typing.
+Settings belong to each device. In the editor, open the device's **Updates** sidebar: the
+**Update settings** card sits directly under the card with the installed versions and their
+**Install** buttons. Changes save automatically; text fields save after you pause typing.
 
 | Setting | Default | What it does |
 |---------|---------|--------------|
@@ -118,15 +119,19 @@ notification.
 
 Open the **Updates** sidebar, press **Install** beside **Firmware** or **Display**, then choose
 **From local file**: a compiled Nextion `.tft` (up to 16 MiB) or an ESPHome OTA `.bin` (not a factory
-image). The hub validates the file before installing it, and the panel downloads it from Home
+image). The chosen file stays visible with its name and length, so a wrong pick is plain before the
+upload starts, and **Remove** drops it again. The hub validates the file before installing it — the
+Nextion signature and the length the file declares about itself, so an upload that ended early is
+refused instead of blanking the display — and the panel downloads it from Home
 Assistant, so it must reach Home Assistant's own local address — the **Internal URL** under
 **Settings → System → Network**, otherwise the address Home Assistant detects for itself. If no such
 address is known, the install says so instead of starting.
 
 ## If something goes wrong
 
-- **Try again.** Press **Install** beside **Firmware** or **Display (TFT)** and choose an offered
-  update, a release, **From URL** or **From local file**.
+- **Try again.** Press **Install** beside **Firmware** or **Display (TFT)**: the picker opens directly
+  under that row, so choose an offered update, a release, or **From local file** (the firmware also
+  takes **From URL**) where it applies.
 - **Display update fails.** The sidebar, the **HAUI Display** entity and `nspanel_haui.update_tft`
   say why: the panel's own reason or the reason the hub would not start. See
   [TFT upload failures](troubleshooting.md#tft-upload-failures).
@@ -157,6 +162,9 @@ before installing.
 
 | Version | Change |
 |---------|--------|
+| 0.6.2 | The **Weather** and **Clock** panels read the inside and the outside temperature on **cycle cards**, both on by default, and each card has its own **Outside temperature sensor** / **Inside temperature sensor** — empty reads the weather entity's temperature, respectively the NSPanel's own sensor. The reading lines draw an icon and a value only: a stored **Name** on a **Top line** or **Date line** entry is no longer drawn. A panel that showed a temperature on a line adds it there again if it still wants it; a stored **Show temperature** or **Show home temperature** option is ignored, and the air pressure is drawn only where an entry's **Value** asks for it. |
+| 0.6.2 | A **Vacuum** panel has no **Secondary Items**: the two buttons under its four actions are **Rooms** (the areas Home Assistant maps to the vacuum's segments) and **Spot**. The controls move down the page, and a panel that still stores the option draws nothing for it. |
+| 0.6.2 | `date_format_locale` is retired. A stored value folds into `date_format` when the store loads — a weekday layout to `%a`/`%A`, a length to the language's own date — and a stored `date_format` is kept as it is, so a panel's dates look the same after the update. |
 | 0.6.1 | `nspanel_haui.start_camera_stream` takes `quality` (`high`, `mid`, `low`) instead of `fps`, `cell`, `band` and `max_runs`; Home Assistant refuses the old fields as unknown. The closest of the old knobs: `cell: 2` with `max_runs: 2400` is `high`, `cell: 3` with `max_runs: 1200` is `mid`, `cell: 6` with `max_runs: 600` is `low` — and a quality now also sets the dead band (24, 28, 32 a channel) and the frame it aims for (1, 3, 6 a second). |
 | 0.6.0 | An Info panel's `content` option is `pages`, a list of text and picture pages. A stored text is read as one page, and a line starting with `image:` becomes a picture page. |
 | 0.6.0 | The Media page has no favorites widget, shuffle, repeat or body power button: the favorites star is in the title bar, and the volume keeps − / + beside its slider. |

@@ -2,7 +2,7 @@
 """Render what ``nspanel_haui.show_image`` would paint, without a panel.
 
 An image on the panel is not a picture: it is a bounded program of Nextion
-``fill`` rectangles (``haui/utils/image_program.py``), so what matters before a
+``fill`` rectangles (``haui/picture/image_program.py``), so what matters before a
 call is the run count (at most ``runs * COMMAND_SPACING_MS``, the pace the hub
 plans for, while the firmware streams a draw at the display's own rate) and
 whether the result still reads as the logo or icon it came from. This replays the
@@ -41,16 +41,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from custom_components.nspanel_haui.haui.page.media import ICON_RECT  # noqa: E402
-from custom_components.nspanel_haui.haui.utils.color import (  # noqa: E402
-    rgb565_to_rgb,
-    rgb_to_rgb565,
-)
-from custom_components.nspanel_haui.haui.utils.draw_wire import (  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.draw_wire import (  # noqa: E402
     COMMAND_SPACING_MS,
     DRAW_SLICE_CHARS,
     program_slices,
 )
-from custom_components.nspanel_haui.haui.utils.image_program import (  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.image_program import (  # noqa: E402
     COLOUR_TOLERANCE,
     MAX_RECOMMENDED_CELL_PX,
     MIN_RUN_BUDGET,
@@ -62,6 +58,10 @@ from custom_components.nspanel_haui.haui.utils.image_program import (  # noqa: E
     fit_image,
     image_plan,
     program_length,
+)
+from custom_components.nspanel_haui.haui.utils.color import (  # noqa: E402
+    rgb565_to_rgb,
+    rgb_to_rgb565,
 )
 from custom_components.nspanel_haui.hub.media_cover import (  # noqa: E402
     COVER_RUN_BUDGET,

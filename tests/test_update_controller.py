@@ -1737,8 +1737,8 @@ def test_the_panel_starting_the_upload_rearms_the_install_timeout(monkeypatch):
     assert ctrl.get_update_state()["state"] == "installing"
 
 
-def test_the_panels_upload_failure_carries_its_reason(monkeypatch):
-    """The panel names why it could not install; the hub stops waiting for it."""
+def test_the_panels_upload_failure_stops_the_install(monkeypatch):
+    """The stock uploader reports no reason; the hub stops waiting for it."""
     ctrl, app, _ = _updater(monkeypatch, {"yaml_version": "0.4.2", "tft_version": "0.4.2"})
     ctrl.install_tft_url(DEV_TFT_URL)
     timeout = ctrl._install_timeout_timer
@@ -1748,8 +1748,8 @@ def test_the_panels_upload_failure_carries_its_reason(monkeypatch):
 
     state = ctrl.get_update_state()
     assert state["state"] == "error"
-    assert "The panel could not install the TFT" in state["last_error"]
-    assert "HTTP 404" in state["last_error"]
+    assert state["last_error"] == "The panel could not install the TFT"
+    assert "HTTP 404" not in state["last_error"]
     assert ctrl._install_timeout_timer is None
     assert ctrl._install_verify_timer is None
     assert timeout not in app.timers
@@ -3523,7 +3523,8 @@ def test_the_tft_estimate_scales_with_a_slower_display_link(monkeypatch):
 
     expected = _progress(ctrl, "tft")["expected_seconds"]
     assert expected == round(
-        update.TFT_OVERHEAD_SECONDS + update.TFT_REFERENCE_BYTES * update.TFT_BITS_PER_BYTE / 115200
+        update.TFT_REFERENCE_BYTES
+        * (update.TFT_CHUNK_SECONDS_PER_BYTE + update.TFT_BITS_PER_BYTE / 115200)
     )
     assert expected > update.TFT_EXPECTED_SECONDS
 
@@ -3538,8 +3539,8 @@ def test_a_display_reporting_no_link_rate_keeps_the_yardstick(monkeypatch):
     assert _progress(ctrl, "tft")["expected_seconds"] == update.TFT_EXPECTED_SECONDS
 
 
-def test_a_smaller_file_shortens_only_its_wire_time(monkeypatch):
-    """A repair or custom TFT is its own size on the wire; the chunk writes stay."""
+def test_a_smaller_file_shortens_the_whole_estimate(monkeypatch):
+    """A repair or custom TFT is seconds, not the shipped file's chunk writes too."""
     url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
     ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
 
@@ -3547,13 +3548,15 @@ def test_a_smaller_file_shortens_only_its_wire_time(monkeypatch):
 
     expected = _progress(ctrl, "tft")["expected_seconds"]
     assert expected == round(
-        update.TFT_OVERHEAD_SECONDS + 465_028 * update.TFT_BITS_PER_BYTE / update.TFT_REFERENCE_BAUD
+        465_028
+        * (update.TFT_CHUNK_SECONDS_PER_BYTE + update.TFT_BITS_PER_BYTE / update.TFT_REFERENCE_BAUD)
     )
+    assert expected < 60
     assert expected < update.TFT_EXPECTED_SECONDS
 
 
-def test_the_file_and_the_link_rate_together_give_the_wire_time(monkeypatch):
-    """A small file on an old TFT's slow link: both halves of the wire time count."""
+def test_the_file_and_the_link_rate_together_give_the_estimate(monkeypatch):
+    """A small file on an old TFT's slow link: both halves of the estimate count."""
     url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
     ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
     _at_link_rate(app, 115200)
@@ -3562,8 +3565,9 @@ def test_the_file_and_the_link_rate_together_give_the_wire_time(monkeypatch):
 
     expected = _progress(ctrl, "tft")["expected_seconds"]
     assert expected == round(
-        update.TFT_OVERHEAD_SECONDS + 465_028 * update.TFT_BITS_PER_BYTE / 115200
+        465_028 * (update.TFT_CHUNK_SECONDS_PER_BYTE + update.TFT_BITS_PER_BYTE / 115200)
     )
+    assert 60 < expected < update.TFT_EXPECTED_SECONDS
 
 
 def test_a_file_reporting_no_size_keeps_the_yardstick(monkeypatch):
@@ -3574,6 +3578,17 @@ def test_a_file_reporting_no_size_keeps_the_yardstick(monkeypatch):
 
     assert app.heads == ["https://dl/tft/0.4.0/nspanel_haui.tft"]
     assert _progress(ctrl, "tft")["expected_seconds"] == update.TFT_EXPECTED_SECONDS
+
+
+def test_a_local_upload_estimates_from_the_length_it_was_handed(monkeypatch):
+    """The view staged the bytes, so the estimate never reads the URL back."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft_url("http://ha.local/api/nspanel_haui/update_artifact/tok", size=465_028)
+
+    expected = _progress(ctrl, "tft")["expected_seconds"]
+
+    assert expected < 60
+    assert app.heads == []
 
 
 def test_the_size_is_read_off_the_worker(monkeypatch):
@@ -3613,6 +3628,29 @@ def test_a_started_upload_keeps_the_size_it_started_with(monkeypatch):
     app.sizes[url] = update.TFT_REFERENCE_BYTES
 
     assert _progress(ctrl, "tft")["expected_seconds"] == small
+
+
+# --- the estimate's countdown ------------------------------------------------
+
+
+def test_a_display_install_has_no_countdown(monkeypatch):
+    """The display cannot report its position: its yardstick is not a countdown."""
+    ctrl, app, _ = _outdated_tft(monkeypatch)
+    ctrl.install_tft("0.4.0")
+
+    progress = _progress(ctrl, "tft")
+    assert progress["countdown"] is False
+    assert progress["expected_seconds"] == update.TFT_EXPECTED_SECONDS
+
+
+def test_a_firmware_install_counts_down(monkeypatch):
+    """The OTA has a known duration, so the editor can count it down."""
+    ctrl, app, _ = _auto_firmware(monkeypatch)
+    ctrl._start_firmware_install("https://dl/0.4.2.bin", "md5", "0.4.2", manual=False)
+
+    progress = _progress(ctrl, "firmware")
+    assert progress["countdown"] is True
+    assert progress["expected_seconds"] == update.FIRMWARE_EXPECTED_SECONDS
 
 
 def test_the_install_timeout_follows_a_slower_display_link(monkeypatch):

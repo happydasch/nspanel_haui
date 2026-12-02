@@ -20,7 +20,9 @@ class VacuumFeatures:
     FAN_SPEED = 32
     BATTERY = 64
     LOCATE = 512
+    CLEAN_SPOT = 1024
     START = 8192
+    CLEAN_AREA = 16384
 
 
 class ClimateFeatures:
@@ -36,3 +38,17 @@ class CoverFeatures:
     CLOSE = 2
     SET_POSITION = 4
     STOP = 8
+    # the tilt bits, in the order Home Assistant's CoverEntityFeature declares them
+    OPEN_TILT = 16
+    CLOSE_TILT = 32
+    STOP_TILT = 64
+    SET_TILT_POSITION = 128
+
+
+class FanFeatures:
+    SET_SPEED = 1
+    OSCILLATE = 2
+    DIRECTION = 4
+    PRESET_MODE = 8
+    TURN_ON = 16
+    TURN_OFF = 32

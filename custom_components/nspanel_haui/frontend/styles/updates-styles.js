@@ -20,9 +20,13 @@ export const updatesStyles = css`  /* ── Updates sidebar ──────�
   }
   .haui-update-sidebar > * { flex: 0 0 auto; }
 
-  /* One surface for the status, check action and installed versions; it sizes
-     its own labels, as the sidebar is resizable and full-screen on a phone. */
-  .haui-update-overview { overflow: hidden; container: haui-update-overview / inline-size; }
+  /* One surface for the status, the check action, the installed versions and
+     everything an install reports — its picker, its retries, its failures; it
+     sizes its own labels, as the sidebar is resizable and full-screen on a phone.
+     Not clipped: a floating field hint of the install picker may hang over its
+     bottom edge. A running install's progress sits under the install rows, above
+     the check row. */
+  .haui-update-overview { overflow: visible; container: haui-update-overview / inline-size; }
   .haui-update-label-narrow, .haui-update-version-label-narrow { display: none; }
   @container haui-update-overview (max-width: 440px) {
     .haui-update-label-wide, .haui-update-version-label-wide { display: none; }
@@ -30,8 +34,9 @@ export const updatesStyles = css`  /* ── Updates sidebar ──────�
     /* The version alone; the label stays for screen readers and in the tooltip. */
     .haui-update-integration-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
-  .haui-update-summary { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
-  .haui-update-summary-status { --update-tone: var(--secondary-text-color, #666); display: flex; min-width: 0; flex: 1 1 auto; align-items: center; gap: 8px; }
+  /* The status headline: the state line alone, with the versions below its rule. */
+  .haui-update-summary { display: grid; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
+  .haui-update-summary-status { --update-tone: var(--secondary-text-color, #666); display: flex; min-width: 0; align-items: center; gap: 8px; }
   .haui-update-status-success { --update-tone: var(--haui-good); }
   .haui-update-status-warning { --update-tone: var(--haui-warn); }
   .haui-update-status-danger { --update-tone: var(--haui-bad); }
@@ -51,11 +56,13 @@ export const updatesStyles = css`  /* ── Updates sidebar ──────�
   @keyframes haui-update-spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .haui-update-status-busy .haui-update-status-icon ha-icon { animation: none; } }
 
-  /* Installed versions and their optional per-component update actions. */
+  /* Installed versions and their optional per-component update actions. One entry
+     per component: its row, then the picker its Install button opened, so the
+     choice is made under the button that applies it. */
   .haui-update-versions { margin: 0; padding: 0; }
+  .haui-update-entry + .haui-update-entry { border-top: 1px solid var(--divider-color, #e0e0e0); }
   /* The name keeps room for its words: the version and its action wrap under it before they squeeze it. */
-  .haui-update-version { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; padding: 8px 12px; }
-  .haui-update-version + .haui-update-version { border-top: 1px solid var(--divider-color, #e0e0e0); }
+  .haui-update-version { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 8px; margin: 0; padding: 8px 12px; }
   .haui-update-version dt { display: grid; min-width: 0; flex: 1 1 160px; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 8px; }
   .haui-update-version-icon { display: grid; width: 24px; height: 24px; place-items: center; color: var(--secondary-text-color); --mdc-icon-size: 20px; }
   /* Name and badges wrap as words, so a badge that moves to the next line starts at the name's edge. */
@@ -67,8 +74,9 @@ export const updatesStyles = css`  /* ── Updates sidebar ──────�
   .haui-update-version-badge { font-family: var(--haui-mono); white-space: nowrap; }
   .haui-update-version ha-button { flex: 0 0 auto; }
   .haui-update-stale { margin: 8px 0 0; padding: 0 12px 8px; color: var(--secondary-text-color); font-size: var(--haui-text-caption); line-height: var(--haui-line-height-copy); }
-  .haui-update-sidebar > .haui-update-error {
-    margin: 0;
+  /* A failed check is a banner inside the card, not a note under a field. */
+  .haui-update-overview > .haui-update-error {
+    margin: 0 16px 12px;
     padding: 8px 12px;
     border-radius: var(--haui-radius-control);
     background: var(--haui-bad-soft);
@@ -78,7 +86,8 @@ export const updatesStyles = css`  /* ── Updates sidebar ──────�
     overflow-wrap: anywhere;
   }
 
-  /* Update settings: a heading with the master switch, the decisions, then the folded rest. */
+  /* Update settings: its own section under the install one — a heading with the
+     master switch, the decisions, then the folded rest. */
   .haui-update-settings-icon { display: grid; width: 36px; height: 36px; flex: 0 0 auto; place-items: center; border-radius: var(--haui-radius-control); background: var(--haui-surface-soft); color: var(--primary-color, #03a9f4); --mdc-icon-size: 20px; }
   .haui-update-header { padding: 12px 16px; border-bottom: 1px solid var(--divider-color, #e0e0e0); }
   /* The copy fills the row between the icon and the switch, which keeps the right edge. */
@@ -115,9 +124,15 @@ export const updatesStyles = css`  /* ── Updates sidebar ──────�
   .haui-update-advanced-body { display: grid; gap: 12px; padding-top: 12px; }
   .haui-update-retry { margin: 0; padding: 8px 16px; color: var(--secondary-text-color); font-size: var(--haui-text-caption); }
   .haui-update-retry.is-stopped { color: var(--haui-bad-text); }
-  .haui-update-scheduled { display: grid; gap: 8px; padding: 12px 16px; }
+  /* A block of the install section, under the check row: the same inset as the
+     rows, one rule above it, so it reads as part of that card. */
+  .haui-update-scheduled { display: grid; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--divider-color, #e0e0e0); }
   .haui-update-scheduled p { margin: 0; font-size: var(--haui-text-label); }
   .haui-update-scheduled-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* A running install's progress sits under the install rows and above the check
+     row: it reports on the rows above it, so it keeps their inset and lets the
+     check row's own rule close the block. */
+  .haui-update-overview > .haui-update-progress { padding: 4px 12px 12px; }
   .haui-update-progress { display: grid; gap: 8px; padding: 12px 16px; }
   .haui-update-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: var(--haui-text-caption); color: var(--secondary-text-color); }
   .haui-update-steps li.is-current { color: var(--primary-text-color); font-weight: 500; }
@@ -125,6 +140,15 @@ export const updatesStyles = css`  /* ── Updates sidebar ──────�
   .haui-update-progress-bar span { display: block; height: 100%; width: var(--haui-update-progress, 0%); background: var(--primary-color, #03a9f4); }
   .haui-update-progress-time { margin: 0; font-size: var(--haui-text-caption); color: var(--secondary-text-color); }
   .haui-update-progress.is-failed .haui-update-progress-time { color: var(--haui-bad-text); }
-  /* The install picker takes the card look of the sidebar it opens in. */
-  .haui-update-sidebar .haui-update-picker { padding: 12px; border: 1px solid var(--divider-color, #e0e0e0); border-radius: var(--haui-card-radius); background: var(--haui-card-background); }
+  /* The install picker opens under the version row whose Install button opened it:
+     the card look of the sidebar, inset to the row's own text edge. */
+  .haui-update-sidebar .haui-update-picker { margin: 0 12px 12px; padding: 12px; border: 1px solid var(--divider-color, #e0e0e0); border-radius: var(--haui-card-radius); background: var(--haui-card-background); }
+  /* The file the picker will upload: its name stays in place, with the length
+     that tells a full display file from a repair one and a control to drop it. */
+  .haui-update-file { display: flex; flex-wrap: wrap; align-items: center; gap: var(--haui-space-2); margin-top: var(--haui-space-1); padding: var(--haui-space-2); border-radius: var(--haui-radius-control); background: var(--haui-surface-soft); font-size: var(--haui-text-label); }
+  .haui-update-file-name { min-width: 0; flex: 1 1 auto; font-weight: 500; overflow-wrap: anywhere; }
+  .haui-update-file-size { flex: 0 0 auto; color: var(--secondary-text-color); font-family: var(--haui-mono); font-size: var(--haui-text-caption); }
+  .haui-update-file ha-button { flex: 0 0 auto; }
+  .haui-update-file ha-icon { --mdc-icon-size: 18px; }
+  .haui-update-file.is-busy { color: var(--secondary-text-color); }
 `;

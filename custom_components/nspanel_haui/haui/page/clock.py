@@ -7,16 +7,23 @@ from ..abstract.component import Component, ComponentRegistry
 from ..abstract.haui_item import HAUIItem
 from ..abstract.haui_page import HAUIPage
 from ..abstract.haui_panel import HAUIPanel
-from ..abstract.mixins.cycle_cards_mixin import CARD_OPTIONS, Card, CardBox, CycleCardsMixin
+from ..abstract.mixins.cycle_cards_mixin import (
+    CARD_OPTIONS,
+    Card,
+    CardBox,
+    CycleCardsMixin,
+)
 from ..mapping.background import background_fill
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_MESSAGE
-from ..utils.icon import parse_icon
 from ..utils.text import TextBox
-from ..utils.value import format_number
 from .clock_common import (
+    LineBox,
     background_commands,
     background_option,
+    date_line,
+    entry_line,
+    entry_option,
     readable_foreground_color,
     release_ticks,
     set_background_mode,
@@ -40,7 +47,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                 key="item",
                 kind="item",
                 domain="weather",
-                description=_("Weather entity to display temperature, pressure and weather icon."),
+                description=_("Weather entity to display its icon and temperature."),
                 section=_("Weather"),
             ),
             PageOption(
@@ -48,32 +55,8 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                 kind="bool",
                 default=True,
                 label=_("Show weather"),
-                description=_("Show weather icon and temperature on the clock screen."),
+                description=_("Show the weather icon on the clock screen."),
                 section=_("Weather"),
-            ),
-            PageOption(
-                key="show_temp",
-                kind="bool",
-                default=True,
-                label=_("Show temperature"),
-                description=_("Show temperature value text on the clock screen."),
-                section=_("Weather"),
-            ),
-            PageOption(
-                key="show_home_temp",
-                kind="bool",
-                default=False,
-                label=_("Show home temperature"),
-                description=_("Show internal NSPanel temperature alongside weather temperature."),
-                section=_("Weather"),
-            ),
-            PageOption(
-                key="inside_temp_item",
-                kind="item",
-                domain="sensor",
-                label=_("Inside temperature sensor"),
-                description=_("Leave empty to use the NSPanel's internal temperature sensor."),
-                section=_("Temperature"),
             ),
             PageOption(
                 key="weather_icons",
@@ -92,6 +75,16 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                 description=_("Items to display at the bottom (6 max)."),
                 section=_("Items"),
             ),
+            entry_option(
+                "info_items",
+                _("Top line"),
+                _("Up to 2 entries on the line above the date, each an icon and a value."),
+            ),
+            entry_option(
+                "date_items",
+                _("Date line"),
+                _("Up to 2 entries before the date, each an icon and a value."),
+            ),
             PageOption(
                 key="show_notifications",
                 kind="bool",
@@ -109,15 +102,25 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     COMPONENTS = ComponentRegistry(
         t_time=Component(2, "tTime"),
         t_date=Component(3, "tDate"),
-        t_main_icon=Component(4, "tMainIcon"),
-        t_main_text=Component(5, "tMainText"),
-        t_sub_text=Component(6, "tSubText"),
-        btn_entity_1=Component(7, "bEntity1"),
-        btn_entity_2=Component(8, "bEntity2"),
-        btn_entity_3=Component(9, "bEntity3"),
-        btn_entity_4=Component(10, "bEntity4"),
-        btn_entity_5=Component(11, "bEntity5"),
-        btn_entity_6=Component(12, "bEntity6"),
+        t_icon=Component(4, "tIcon"),
+        t_top=Component(5, "tTop"),
+        btn_entity_1=Component(6, "bEntity1"),
+        btn_entity_2=Component(7, "bEntity2"),
+        btn_entity_3=Component(8, "bEntity3"),
+        btn_entity_4=Component(9, "bEntity4"),
+        btn_entity_5=Component(10, "bEntity5"),
+        btn_entity_6=Component(11, "bEntity6"),
+    )
+
+    # The weather icon the cycle cards refresh once their text is drawn.
+    ICON_COMPONENT = "t_icon"
+    # tTop holds the panel's own entries (font 2), as both HMIs define it.
+    TOP_LINE = LineBox(
+        {"landscape": 2, "portrait": 2},
+        {
+            "landscape": TextBox(340, 48, 2, 40),
+            "portrait": TextBox(210, 48, 2, 40),
+        },
     )
 
     NUM_ENTITIES = 6
@@ -125,11 +128,11 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     # tTime and tDate per orientation (w, h, borderw, txt_maxl; font), as in the HMIs
     CARD_BOXES = {
         "landscape": {
-            "tTime": CardBox(TextBox(450, 140, 2, 10), 7),
+            "tTime": CardBox(TextBox(450, 164, 2, 10), 7),
             "tDate": CardBox(TextBox(450, 32, 2, 40), 1),
         },
         "portrait": {
-            "tTime": CardBox(TextBox(320, 140, 2, 10), 6),
+            "tTime": CardBox(TextBox(320, 118, 2, 10), 6),
             "tDate": CardBox(TextBox(320, 32, 2, 40), 1),
         },
     }
@@ -138,13 +141,13 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     def prepare(self) -> None:
         self._show_notifications = True
         self._show_weather = True
-        self._show_temp = True
-        self._show_home_temp = False
         self._temp_unit = "°C"
         self._weather_icons_mode = "color"
         self._light_background = False
         self._weather_item: HAUIItem | None = None
         self._items: list[HAUIItem] = []
+        self._info_items: list[HAUIItem] = []
+        self._date_items: list[HAUIItem] = []
         self._init_cards()
 
     def page_load_commands(self, panel: HAUIPanel) -> list[str]:
@@ -153,7 +156,9 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     def start_panel(self, panel: HAUIPanel) -> None:
         set_background_mode(self, panel)
         subscribe_ticks(self)
-        for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date):
+        # Every reading on the page shares one colour: the theme's body text, painted
+        # before any of their text so their first frame is already in it.
+        for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date, self.COMPONENTS.t_top):
             self.set_component_text_color(component, self.get_color("text"))
         # weather item listeners
         weather_item = self._get_weather_item(panel)
@@ -169,14 +174,10 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         # setting: show_weather
         self._show_weather = self.option(panel, "show_weather")
         self.set_function_component(
-            self.COMPONENTS.t_main_icon,
-            self.COMPONENTS.t_main_icon.name,
+            self.COMPONENTS.t_icon,
+            self.COMPONENTS.t_icon.name,
             visible=self._show_weather,
         )
-        # setting: show_temp
-        self._show_temp = self.option(panel, "show_temp")
-        # setting: show_home_temp
-        self._show_home_temp = self.option(panel, "show_home_temp")
         # setting: weather_icons
         self._weather_icons_mode = self.option(panel, "weather_icons")
         self._start_cards(panel, has_weather=weather_item is not None)
@@ -184,18 +185,20 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         self.on_release(
             {self.COMPONENTS.t_time: self._advance_card},
         )
-        # setting: show_temp (header text only, not the Time cards)
+        # The two reading lines: the entries above the date, and the ones after it. Both
+        # are painted in the theme's body text colour above, which the function component
+        # must not overwrite with its own default colour.
         self.set_function_component(
-            self.COMPONENTS.t_main_text,
-            self.COMPONENTS.t_main_text.name,
-            visible=self._show_temp,
+            self.COMPONENTS.t_top,
+            self.COMPONENTS.t_top.name,
+            visible=False,
+            no_color=True,
         )
-        self.set_function_component(
-            self.COMPONENTS.t_sub_text,
-            self.COMPONENTS.t_sub_text.name,
-            visible=self._show_temp,
-        )
-        # notification (shares t_main_icon with the weather icon)
+        self._info_items = self._build_items_from_panel(panel, "info_items")
+        self.listen_items(self._info_items, self.render_top_line)
+        self._date_items = self._build_items_from_panel(panel, "date_items")
+        self.listen_items(self._date_items, self._render_cycle_card)
+        # notification (shares t_icon with the weather icon)
         self._show_notifications = self.option(panel, "show_notifications")
         # Pre-register the item buttons so config_panel wires their callbacks;
         # update_items() sets their state. The page's ground is a picture, so the
@@ -223,8 +226,11 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     # misc
 
     def update_main_weather(self) -> None:
+        # The top line belongs to the panel, not to the weather entity: its entries draw
+        # with or without one.
+        self.render_top_line()
         if self._weather_item is None:
-            self.update_function_component(self.COMPONENTS.t_main_icon.name, visible=False)
+            self.update_function_component(self.COMPONENTS.t_icon.name, visible=False)
             return
 
         # set up main weather details
@@ -234,57 +240,28 @@ class ClockPage(CycleCardsMixin, HAUIPage):
             self._light_background,
             self.get_color("text"),
         )
-        try:
-            temp_outside_str = self._weather_item.get_item_attr("temperature", "")
-            # compare against empty values: 0 °C is falsy but a real temperature
-            temp_outside = (
-                None
-                if temp_outside_str in (None, "")
-                else round(float(temp_outside_str), self.TEMP_PRECISION)
-            )
-        except ValueError, TypeError:
-            temp_outside = None
-        msg = ""
-        if self._show_home_temp:
-            inside_temp_id = self.get_inside_temp_entity_id(self.panel)
-            temp_inside_state = (
-                self.app.get_item(inside_temp_id).get_state()
-                if inside_temp_id is not None
-                else None
-            )
-            if temp_inside_state not in (None, "", "unavailable", "unknown"):
-                try:
-                    temp_inside: float | int | None = round(
-                        float(temp_inside_state), self.TEMP_PRECISION
-                    )
-                except ValueError, TypeError:
-                    temp_inside = None
-                if temp_inside is not None:
-                    if not self.TEMP_PRECISION:
-                        temp_inside = int(temp_inside)
-                    msg = f"{parse_icon('mdi:home-thermometer')}{temp_inside}{self._temp_unit}  "
-        if temp_outside is not None:
-            if not self.TEMP_PRECISION:
-                temp_outside = int(temp_outside)
-            msg = f"{msg}{parse_icon('mdi:thermometer')}{temp_outside}{self._temp_unit}"
-        msg_sub = self._weather_item.get_item_attr("pressure", "")
-        if msg_sub:
-            pressure_unit = self._weather_item.get_item_attr("pressure_unit")
-            msg_sub = f"{format_number(msg_sub)}{pressure_unit}"
-        # Hide the text only when empty; the weather icon stays visible.
-        has_text = bool(msg or msg_sub)
         self.update_function_component(
-            self.COMPONENTS.t_main_text.name, text=msg, visible=self._show_temp and has_text
-        )
-        self.update_function_component(
-            self.COMPONENTS.t_sub_text.name, text=msg_sub, visible=self._show_temp and has_text
-        )
-        self.update_function_component(
-            self.COMPONENTS.t_main_icon.name,
+            self.COMPONENTS.t_icon.name,
             icon=icon,
             color=None if self._weather_icons_mode == "monochrome" else color,
             visible=self._show_weather,
         )
+
+    def render_top_line(self) -> None:
+        """Draw the panel's entries on the line above the date."""
+        text = entry_line(self, self.TOP_LINE, self._info_items)
+        self.update_function_component(self.COMPONENTS.t_top.name, text=text, visible=bool(text))
+
+    def _sub_line(self, text: str, card_box: CardBox) -> str:
+        """The date line: the panel's date entries, then the card's own text."""
+        return date_line(self, text, card_box, self._date_items)
+
+    def entity_map_components(self) -> list[tuple[Component, HAUIItem]]:
+        """The entries of both reading lines and the widgets that show them."""
+        return [
+            *((self.COMPONENTS.t_top, item) for item in self._info_items),
+            *((self.COMPONENTS.t_date, item) for item in self._date_items),
+        ]
 
     def _get_weather_item(self, panel: HAUIPanel) -> HAUIItem | None:
         return next(
@@ -310,6 +287,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
             visible = False
             icon = ""
             color = self.get_color("text")
+            item: HAUIItem | None = None
             if i < total_items:
                 item = self._items[i]
                 icon = item.get_icon()
@@ -318,15 +296,14 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                     self._light_background,
                     self.get_color("text"),
                 )
-                visible = True
-            else:
-                item = None
+                # A skip entry reserves its button and draws nothing.
+                visible = not item.is_skip()
             component = getattr(self.COMPONENTS, f"btn_entity_{i + 1}")
             self.set_function_component(
                 component,
                 component.name,
                 "item",
-                item=item,
+                item=item if visible else None,
                 icon=icon,
                 color=color,
                 visible=visible,
@@ -334,7 +311,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
             self.update_function_component(component.name)
 
     def _refresh_notif(self) -> None:
-        """Show the notification bell on t_main_icon, or fall back to the weather icon."""
+        """Show the notification bell on t_icon, or fall back to the weather icon."""
         if not self._show_notifications:
             return
         notification = self.app.controller["notification"]
@@ -349,7 +326,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         with self.rec_cmd:
             if show_bell:
                 self.update_function_component(
-                    self.COMPONENTS.t_main_icon.name,
+                    self.COMPONENTS.t_icon.name,
                     icon=ICO_MESSAGE,
                     visible=True,
                     color=color,
@@ -377,7 +354,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
 
     def callback_function_component(self, fnc_id: str, fnc_name: str) -> None:
         notification = self.app.controller["notification"]
-        if fnc_id == self.COMPONENTS.t_main_icon.name and notification.has_notifications():
+        if fnc_id == self.COMPONENTS.t_icon.name and notification.has_notifications():
             notification.open_notifications()
         elif fnc_name == "item":
             item = self._fnc_items[fnc_id]["fnc_args"].get("item")

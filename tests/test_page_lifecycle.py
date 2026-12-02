@@ -279,6 +279,20 @@ def test_alarm_item_opens_alarm_popup_with_its_entity() -> None:
     assert not item.executed
 
 
+def test_a_fan_item_opens_the_fan_popup_with_its_entity() -> None:
+    """A fan tile opens the fan page on top of the panel that shows it (#130)."""
+    page, nav = _executing_page()
+    item = _Item("fan.ceiling")
+
+    page.execute_item(item)
+
+    assert [key for key, _ in nav.opened] == ["popup_fan"]
+    kwargs = nav.opened[0][1]
+    assert kwargs["item"] == "fan.ceiling"
+    assert kwargs["item_id"] == "fan.ceiling"
+    assert not item.executed
+
+
 def test_camera_item_opens_the_camera_popup_with_its_entity() -> None:
     """A camera tile opens the camera page on top of the panel that shows the tile."""
     page, nav = _executing_page()

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.storage import Store
 
-from ..haui.device_config import DEVICE_CONFIG, find_store_device
+from ..haui.device_config import DEVICE_CONFIG, find_store_device, migrate_legacy_formats
 from ..haui.mapping.color import BUILTIN_THEMES, active_tile_color
 from ..haui.mapping.const import GESTURES
 from ..haui.utils.color import parse_color_value
@@ -44,7 +44,7 @@ REMOVED_DEVICE_CONFIG_KEYS = ("theme_variant",)
 
 def migrate_device_config_keys(device_config: dict[str, Any]) -> bool:
     """Rename legacy device-config keys in place and convert the old gesture settings."""
-    modified = False
+    modified = migrate_legacy_formats(device_config)
     for old_key, new_key in DEVICE_CONFIG_KEY_RENAMES.items():
         if old_key not in device_config:
             continue

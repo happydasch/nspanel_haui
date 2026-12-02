@@ -181,6 +181,28 @@
  * @property {string|null} [last_disconnect_reason]
  * @property {string|null} [disconnected_since]
  * @property {IdlePageStatus|null} [idle_page]
+ * @property {ScheduleStatus|null} [schedule]
+ */
+
+/**
+ * A device's schedule resolved onto today's clock by the hub, in minutes of the
+ * local day: `windows`, one per stored entry in its order (`start` above `end`
+ * runs past midnight, both null where a sun event does not happen today),
+ * `applying` the index the device uses now, and `next` the coming boundary
+ * (`at` above 1440 when it is tomorrow).
+ *
+ * @typedef {Object} ScheduleStatus
+ * @property {number} now
+ * @property {ScheduleWindow[]} windows
+ * @property {number|null} applying
+ * @property {{ at: number, window: number, starts: boolean }|null} next
+ */
+
+/**
+ * @typedef {Object} ScheduleWindow
+ * @property {number|null} start
+ * @property {number|null} end
+ * @property {boolean} holds
  */
 
 /**

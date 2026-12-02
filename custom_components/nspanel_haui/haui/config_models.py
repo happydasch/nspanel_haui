@@ -10,7 +10,12 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from .device_config import DEVICE_CONFIG, LOG_LEVEL_OPTIONS
+from .device_config import (
+    DEVICE_CONFIG,
+    LOCALE_OPTIONS,
+    LOG_LEVEL_OPTIONS,
+    validate_format,
+)
 from .mapping.const import GESTURES
 from .schedule import SUN_EVENTS, parse_boundary
 
@@ -59,13 +64,16 @@ def _ensure_models() -> None:
         """One entry of the ``schedule`` device setting.
 
         A value left out (``None``) is not set by the entry: the device setting
-        of the same name applies.
+        of the same name applies.  ``sound``, ``display_off`` and
+        ``auto_dimming`` are always explicit: the entry decides them, and while
+        a schedule has entries the hub writes the two switches from them.
         """
 
         model_config = ConfigDict(extra="forbid")
         start: str
         end: str
         sound: bool
+        auto_dimming: bool = True
         brightness: int | None = Field(None, ge=0, le=100)
         brightness_dim: int | None = Field(None, ge=0, le=100)
         display_off: bool
@@ -118,7 +126,6 @@ def _ensure_models() -> None:
         display_model: str = "eu"
         time_format: str = ""
         date_format: str = ""
-        date_format_locale: str = ""
         button_left_entity: str = ""
         button_right_entity: str = ""
         home_panel: str = ""
@@ -172,11 +179,37 @@ def _ensure_models() -> None:
                 )
             return self
 
+        @field_validator("locale")
+        @classmethod
+        def _known_locale(cls, v: Any) -> str:
+            """The date and time defaults are looked up by locale, so it must be one.
+
+            Every lookup in ``haui/utils/locale_data.py`` is strict; catching a
+            language this build does not know here names the setting instead of
+            failing inside a display tick.
+            """
+            if v not in {locale for locale, _label in LOCALE_OPTIONS}:
+                raise ValueError(
+                    f"unsupported locale {v!r}; use one of "
+                    f"{[locale for locale, _label in LOCALE_OPTIONS]}"
+                )
+            return v
+
         @field_validator("display_model", mode="before")
         @classmethod
         def _named_display_model(cls, v: Any) -> str:
             """A device that names no model is the landscape panel, never undefined."""
             return str(v or DEVICE_CONFIG["display_model"])
+
+        @field_validator("time_format", "date_format")
+        @classmethod
+        def _usable_format(cls, v: Any) -> str:
+            """A stored format must be empty (default) or a pattern that can render."""
+            if not isinstance(v, str) or not validate_format(v):
+                raise ValueError(
+                    f"expected a strftime pattern with at least one % directive, got {v!r}"
+                )
+            return v
 
         @field_validator("log_level")
         @classmethod

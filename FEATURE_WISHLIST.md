@@ -32,11 +32,14 @@ discussion it came from when there is one.
 
 Content and everyday use, opened by **0.6.0**: pictures on the panel — an image the panel
 draws by itself, a media panel that shows its cover and a camera page that keeps its
-snapshot current, plus an info panel of pages you write or upload. What the rest of the
-cycle carries: the pages themselves — a fan, a graph, templated text, cover tilt, water
-heater and humidifier, an energy view, the spare climate slots — and the idle and
-disconnected-page behaviour, plus the options that make a panel feel finished. Other
-candidates remain in the open pool until selected for it.
+snapshot current, plus an info panel of pages you write or upload — carried on by
+**0.6.1** with pictures in a notification and a refreshed background set, and by **0.6.2**
+with the Fan panel, a value button beside every slider, the tilt on a cover's own slider and
+the vacuum page's rooms. What the rest of the cycle carries: the pages themselves — a graph,
+templated text, a cover's position and tilt on two sliders at once, water heater and humidifier,
+an energy view, the spare climate slots — and a navigable idle page beside the disconnected-page
+behaviour, plus the options that make a panel feel finished. Other candidates remain in the open
+pool until selected for it.
 
 ### Panels
 
@@ -47,34 +50,27 @@ experiences.
   Home Assistant history — house power, temperature, humidity, solar — with
   min/max and a colour per panel. The number on a tile says little without its
   shape.
-- **Templated text on the info panel** — The Info panel shows one static text; let
-  its lines be templates so the agenda, the todo list or the notice updates by
-  itself. Nothing on the page follows an entity today.
-- **Fan panel** — Off/low/medium/high as buttons when the fan has three speeds or
-  fewer, a percentage slider when it supports `set_percentage`, and a preset-mode
-  picker otherwise; show the active preset and an oscillation toggle when
-  supported. A `fan` entity is only a tile today; light, climate, cover, media
-  and vacuum all have a detail popup. Done: a `fan` item opens a detail page that
-  switches the fan and sets its speed, percentage or preset on both display
-  models, the active state is visible without opening the picker, and an entity
-  that supports none of the three controls still offers on/off and its current
-  state. A cheaper first step: render a `fan` item as a speed slider in the row
-  panel when the entity supports `set_speed`, which the row already does for
-  `number` / `input_number`.
+- **Templated text on the info panel** — Each entry of the Info panel's *Pages*
+  option is a text written in the editor; let those lines be templates so the
+  agenda, the todo list or the notice updates by itself. Nothing on the page
+  follows an entity today.
 - **Diagnostics page** — A read-only page of panel facts for someone standing at the
   wall: uptime, Wi-Fi signal, free heap, connection state and the last command
   error, with the versions the About panel already carries. The editor's
-  diagnostics card covers this on screen today (see *Already possible*); the gap
-  is the on-device view, reached from the settings panel, and the firmware
-  already publishes every reading. Done: the page shows those readings, they
-  follow changes while it is open, and a reading the firmware does not report
-  reads unknown instead of zero. (The shipped **Info** panel is different: it shows
-  a text or a picture you write yourself.)
-- **Cover tilt and battery** — A second slider beside position so position *and*
-  tilt are visible and settable at once, plus a battery level when the cover or
-  a configured sensor reports one. `cover.py` handles `current_position` only —
-  `set_cover_tilt_position` is never called, so tilt-only blinds cannot be aimed
-  from the panel.
+  diagnostics card covers this on screen today
+  ([Diagnostics card](docs/user/editor/README.md#diagnostics)); the gap is the
+  on-device view, reached from the settings panel, and the firmware already
+  publishes every reading. Done: the page shows those readings, they follow
+  changes while it is open, and a reading the firmware does not report reads
+  unknown instead of zero. (The shipped **Info** panel is different: it shows a
+  text or a picture you write yourself.)
+- **Cover tilt beside position, and battery** — A second slider beside the position
+  one, so a blind's position *and* tilt are visible and settable at the same time.
+  The tilt itself already reaches the panel: the header's secondary right button
+  switches the one slider between the two, lit while it sets the tilt
+  ([Cover panel](docs/user/panels/entities.md#cover)). What is missing is both at
+  once, plus a battery level when the cover or a configured sensor reports one —
+  no cover page reads one today.
 - **Water heater / humidifier panel** — A detail page for `water_heater` and
   `humidifier` entities: current and target temperature or humidity, a slider,
   and the supported operation modes. Both domains get a popup like climate and
@@ -130,15 +126,6 @@ panel covers the case where the picture is the content.
   [Images on the panel](docs/user/actions.md#images-on-the-panel)): it draws
   over the page instead of replacing an item's icon, and stays a mosaic at
   icon size, so crisp per-item assets are still wanted.
-- **A picture in a notification** — Let `send_notification` and the notify
-  entities carry an image — a URL, a file in the `www` folder or a camera entity
-  — drawn in the popup beside the message instead of its icon, with the text
-  fitted around it. The queue is the hard part: the picture has to be drawn again
-  when a queued notification's turn comes and cleared when it is dismissed, and
-  it may never delay the message itself, which the notification contract does not
-  allow. Done: a notification with an image shows it on both display models, a
-  queued one draws its picture when it is shown, dismissing clears it, and an
-  image that cannot be loaded shows the notification without one.
 
 ### Backgrounds
 
@@ -146,13 +133,6 @@ The pictures behind Clock, Clock Two and Weather are compiled into the TFTs, so
 a change to them is HMI and TFT work; the docs show the result
 ([Background pages](docs/user/editor/themes.md#background-pages)).
 
-- **Update and refresh the background set** — The decorative pictures have
-  barely changed since the first releases, and their dimmed crop is the look
-  users see most. Rework them — a new source where a picture no longer fits, a
-  fresh crop and dim pass where it does — while keeping every key and its
-  contrast variant. Done: both orientations carry the refreshed set, each key
-  keeps its palette, and the docs gallery and card renders show the same
-  pictures.
 - **Show the backgrounds in the docs** — The Background pages section lists
   the pictures as a table, so nobody can see what **Modern**, **Spring** or
   **Cat** looks like before choosing one. Add a gallery of every picture in
@@ -160,12 +140,19 @@ a change to them is HMI and TFT work; the docs show the result
   same tiles the TFTs carry so it cannot drift from the display. Done: the
   themes page shows every background, and the normal generated-asset check
   fails while the gallery is stale.
-- **More background pictures** — Grow the set beyond the seasons and the pets
-  with a new batch — for example sea, forest, city or abstract art. Include at
-  least one light picture, since **Light Color** is the only choice for a
-  light palette today, and give each a portrait crop and a `BACKGROUND_VARIANTS`
-  entry. Done: both HMIs and TFTs carry the pictures, the **Background** list
-  offers them, and the docs gallery shows them.
+- **Refresh the pet pictures** — **Modern**, the four seasons and the three glow
+  tiles were redrawn in 0.6.1, but **Dog 1**, **Dog 2** and **Cat** still carry
+  their first-release crop and dim pass, though they are the look a panel with one
+  of them shows most. Rework them — a new source where the picture no longer
+  fits, a fresh crop and dim where it does — keeping every key and its palette.
+  Done: both orientations carry the refreshed pictures, the **Background** list
+  names the same keys, and the card renders show them.
+- **A background for the light palette** — Every picture beyond **Light Color**
+  carries a dark palette, so a light theme has one flat fill to choose from. Add
+  at least one picture drawn for a light palette, with its dim pass, a portrait
+  crop and a `BACKGROUND_VARIANTS` entry. Done: both HMIs and TFTs carry the
+  picture, the **Background** list offers it under a light palette, and the themes
+  table names it.
 
 ### Panel options and interaction polish
 
@@ -200,15 +187,14 @@ a change to them is HMI and TFT work; the docs show the result
   so a navigation tile can show "two lights on in the kitchen" while still
   navigating there. Internal `navigate` items have no entity today, so `state`,
   `color` and `icon` cannot follow one.
-- **Decimals per item** — A per-item format so a verbose reading prints as `20.1`
-  instead of overflowing the tile, and a small unit keeps the digits it needs.
 - **Say so when an icon is unknown** — Log a warning, and mark the tile, when a
   template or override produces an icon the display does not know, instead of
   silently drawing the generic fallback glyph.
 - **Section headings** — Let a `text` item render as a heading, larger and dimmer,
   to group the rows of a long page without adding a widget type.
-- **Volume step** — A configurable media volume step that the buttons move by and
-  the slider snaps to, instead of the integration's own default.
+- **Volume slider snapping** — The media panel's volume slider keeps its 1 % precision, so a drag can
+  land between the two levels the − / + pair steps by. A slider that snaps to the panel's
+  **Volume step** would keep both on one grid, the buttons still moving it by one step.
 - **Media mute** — A mute/unmute control on the media panel when the player
   supports volume mute, with the button state following `is_volume_muted`.
 - **Stop at the last page** — An option to stop paging at the last page instead of
@@ -366,21 +352,20 @@ capacity allows, not tied to a horizon.
 ### Firmware and dependencies
 
 - **Remove the vendored Nextion patch** — ESPHome 2026.11.0 (released
-  2026-11-18) carries two of the fixes this patch used to add: the
-  numeric-response delivery
-  ([esphome#17744](https://github.com/esphome/esphome/pull/17744)) and the TFT
+  2026-11-18) carries the numeric-response delivery
+  ([esphome#17744](https://github.com/esphome/esphome/pull/17744)), the TFT
   upload buffer option
-  ([esphome#21435](https://github.com/esphome/esphome/pull/21435)), both verified
-  in the tag's own `nextion` sources. Two local changes are left: the TFT upload
-  retry (`upload_first_chunk_sent_` is never reset upstream) and the per-upload
-  detail 0.5.4 and 0.5.7 report — the named `tft_upload_error_` reasons and the
-  `tft_upload_display_fault()` flag that decides whether a failure is worth
-  retrying at 115200 bps. The flag is worth filing upstream with the retry, since
-  a lower rate is a caller's decision; the error strings are ours either way.
-  Left open by the v0.5 cycle, since no released ESPHome carries the retry yet;
-  after one does: bump `min_version` and `requirements-esphome.txt` together,
-  delete the directory and its `external_components` blocks and re-validate the
-  firmware config and a compile. *Area: Dependencies.*
+  ([esphome#21435](https://github.com/esphome/esphome/pull/21435)) and the
+  command pacer as stock. One local change is left: the TFT upload first-chunk
+  reset (`upload_first_chunk_sent_` is never reset upstream). The named
+  `tft_upload_error_` reasons and the `tft_upload_display_fault()` flag were
+  removed; the 115200-bps retry now lives in `prepare_tft_upload`, which
+  power-cycles the display and calls the stock `upload_tft(115200)`, so the
+  firmware publishes a generic failure event only when that also fails. File the
+  reset upstream; after a released ESPHome carries it, bump `min_version` and
+  `requirements-esphome.txt` together, delete the directory and its
+  `external_components` blocks, and re-validate the firmware config and a
+  compile. *Area: Dependencies.*
 
 ### Release tooling
 
@@ -405,72 +390,6 @@ universal image are tracked with the release risks in
 - **Multiple hub entries** — One hub entry discovers and manages every eligible
   NSPanel, with settings scoped per device. No separate multi-hub use case is
   established yet, so the single-instance flow stands until one appears.
-
-## Already possible — do not re-request
-
-These are covered today; the linked docs show how.
-
-- Per-item **name / icon / value / state / colour** overrides, including one value
-  per state and template colours —
-  [Item configuration](docs/user/editor/items.md).
-- **Paged lists** for pickers with more than eight options (light effects, fan
-  presets, `select`).
-- **Climate presets, fan mode, swing mode**, and hvac-mode buttons trimmed to what
-  the entity actually supports —
-  [Climate panel](docs/user/panels/entities.md#climate).
-- **Light effects** and per-light `rgb_color` colouring.
-- **Media panel** with multi-room grouping, Sonos favourites, shuffle and repeat,
-  and a source picker.
-- **Detail popups** for alarm, climate, cover, light, media player, select,
-  timer and vacuum, each overridable per item with `popup_key`.
-- **Notification queue** with `icon_color`, `sound`, `timeout`, `force_show`,
-  persistent looping, and a queue view in the editor —
-  [Notifications](docs/user/actions.md).
-- **Per-message notification text size** — `text_size` on the action, the notify
-  entities, the popup panel and the ESPHome action, as `auto` (the largest font
-  that fits) or a font id — [Notifications](docs/user/actions.md).
-- **Quiet hours, and a panel that stays dark** — A schedule entry with `sound`
-  off silences notifications inside its window while they still queue, and its
-  `display_off`/`brightness` keep the panel dark; nothing is dropped, delayed or
-  hidden — [Device settings](docs/user/editor/device.md).
-- **Notification readability** — `text_size` sets the size per message, a
-  per-panel theme sets the contrast (the theme library's light and dark
-  palettes), and `persistent: true` keeps a message on screen until it is
-  dismissed — [Notifications](docs/user/actions.md).
-- **Images on a page** — `nspanel_haui.show_image` draws a picture from a URL or
-  from a file in the `www` folder into a rectangle on whatever page the panel is
-  showing, `clear_image` removes it, and the editor preview and the card render
-  replay the draw — [Images on the panel](docs/user/actions.md#images-on-the-panel).
-- **Themes** with light/dark icon palettes, a shared library and per-panel themes.
-- **Schedules**, **gestures**, the **idle page** with carousel, **snapshot
-  restore** and **auto-navigate home** — [Device settings](docs/user/editor/device.md).
-- **A fast display link, without a second TFT** — every released TFT boots the
-  Nextion at 921600 bps and the firmware starts its UART there, so there is no
-  faster build to install and no slow one to replace: one file per display model
-  carries the rate, and a fallback to 115200 bps is the same file installed
-  again, not a different one.
-- **Local relay toggling without Home Assistant**, encrypted OTA, TFT retry on
-  upload, per-device update channels and one-at-a-time fleet rollouts.
-- **Custom RTTTL melodies** through the firmware's `play_rtttl` action.
-- **One place for the versions** — the editor's device row shows the firmware
-  and TFT versions side by side with a **Mismatch** badge, and the diagnostics
-  card lists integration, firmware and TFT versions (plus the required TFT)
-  and puts them in **Copy report**.
-- **A TFT install only counts as done when the panel confirms it** — an
-  unconfirmed upload is marked failed and is not reinstalled in a loop,
-  instead of reporting the file the panel never took.
-- **A version mismatch is reported, not enforced** — the editor flags it for the
-  device; only an incompatible firmware *build variant* is refused, with the
-  reason and the one manual flash it needs.
-- **A diagnostics view of the device** — the editor's diagnostics card shows
-  uptime, Wi-Fi signal, connection state and drops, update state with its error,
-  recent log warnings and a **Copy report**; Home Assistant's *Download
-  diagnostics* gives the same snapshot as JSON.
-- **Forecast highs above lows** — the daily forecast pairs the day's temperature
-  with its `templow` underneath, and the icon follows the condition (including
-  `clear-night`) rather than a daytime default.
-- The **editor**: live preview, hub-rendered panel cards, REST API, per-device
-  YAML export, backups.
 
 ---
 

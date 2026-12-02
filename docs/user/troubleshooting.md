@@ -52,32 +52,33 @@ upload at once. Install again, one panel at a time; the ESPHome log shows the er
 `[E][nextion.upload]` lines ending in `Upload failed`. The display may be blank or half-drawn until an
 upload succeeds.
 
-### The install fails at once and names a reason
+### The install fails at once
 
-Firmware that reports upload failures shows the panel's own reason instead of waiting 20 minutes, and
-the ESPHome log repeats it as `TFT upload failed: …`:
+The hub checks the URL before it asks the panel to install, so most reasons come from the hub rather
+than the display. The panel itself reports only that the upload failed; its ESPHome log has the cause:
 
-| Reason | Cause | Fix |
-|--------|-------|-----|
-| `the server answered HTTP 404` (or another `4xx`/`5xx`) | The `url` does not serve a file to the panel | Check the address from another device; it must be reachable from the panel, not only from your browser |
-| `the server does not support range requests` | The host answers the whole file to every request; the panel downloads in ranges | Serve the file from Home Assistant's `www` folder (`/local/…`) or another host that supports ranges |
-| `the file size … is out of range` | Smaller than 4 KiB or bigger than 128 MiB — usually an HTML error page instead of a `.tft` | Point `url` at the `.tft` file itself |
-| `the panel has no network connection` | The panel lost Wi-Fi before the download started | Check its Wi-Fi and try again |
-| `the display refused the upload` | The display is half-finished uploading, or the firmware runs against a display carrying another program. The panel has power-cycled the display and retried at 115200 bps | Power-cycle the panel and install again; if it refuses at once every time, see below |
-| `an upload is already running` | A second request arrived while the first transfer was running | Wait for it, or power-cycle the panel if it never finishes |
+| What you see | Cause | Fix |
+|--------------|-------|-----|
+| `The TFT URL answered HTTP 404` (or another `4xx`/`5xx`) | The `url` does not serve a file to the panel | Check the address from another device; it must be reachable from the panel, not only from your browser |
+| `The server ignores range requests and answers the whole file` | The host answers the whole file to every request; the panel downloads in ranges | Serve the file from Home Assistant's `www` folder (`/local/…`) or another host that supports ranges |
+| `The TFT file is … bytes; the display can take at most …` | Smaller than 4 KiB or bigger than 128 MiB — usually an HTML error page instead of a `.tft` | Point `url` at the `.tft` file itself |
+| `The panel could not install the TFT` (no reason) | The stock uploader could not finish the transfer; the panel's ESPHome log has `[E][nextion.upload]` lines with the cause | Power-cycle the panel and install again; if it fails at once every time, see below |
 | `A TFT install started at … is still running` | The hub refused a second install because one is in flight | Wait, or power-cycle the panel to clear an upload that never finishes |
 
-A `url` that Home Assistant cannot read is not one of these: the hub warns and starts the install
-anyway, because the panel's network can differ from Home Assistant's.
+The install retries a failed high-speed transfer once at 115200 bps automatically, so a slow display
+should still receive the file; a failure after that retry is the one reported. A `url` that Home
+Assistant cannot read is not one of these: the hub warns and starts the install anyway, because the
+panel's network can differ from Home Assistant's.
 
 ### The panel refuses every TFT upload
 
 The display is not answering the hub at all. The tell is a combination, not one line:
 `Checking installed version: required=0.4.5 installed=` (the display never delivered
 `system.tftVersion`), `Page event not received within timeout` (it never acknowledged a page change
-either, and this appears *before* the install starts), and `the display refused the upload
-(power-cycle it to recover)` on every attempt. Together they mean the display is not running the HAUI
-TFT — typically a panel still on the stock Sonoff firmware — or it is wedged in upload mode.
+either, and this appears *before* the install starts), and `[E][nextion.upload] Upload failed` on
+every attempt while the hub shows `The panel could not install the TFT`. Together they mean the
+display is not running the HAUI TFT — typically a panel still on the stock Sonoff firmware — or it is
+wedged in upload mode.
 
 1. **Cut power** to the panel for a few seconds. An ESPHome restart does not clear the display's upload
    state; only its own power cycle does.
@@ -96,7 +97,7 @@ Open the Device screen, press **Updates** below the side cards, and press **Repa
 installed versions: it installs a small repair screen for your display model and then the display file
 this firmware needs, in one go. See [repair display](editor/device.md#updates). The button only appears
 when the release you follow ships a repair screen for your model; otherwise install the `.tft` by hand
-— **Install** on the **Display (TFT)** row, then **From URL** or **From local file**, or
+— **Install** on the **Display (TFT)** row, then **From local file**, or
 `nspanel_haui.update_tft` with a `url`.
 
 ### "Reading from UART timed out at byte 0!" or "Upgrade response is 0"
@@ -119,15 +120,15 @@ You may see entries like these (the line numbers differ between versions):
 You can ignore them. The display answers at a moment the ESPHome display component does not expect;
 nothing is broken, and it does not appear during normal dimming.
 
-### The panel stays on "Waiting for Initialization" after a firmware update
+### The panel stays on "Waiting for Initialization"
 
-Firmware 0.5.7 starts the display link at 921600, so a panel still on the older 0.4.5 TFT power-cycles
-the display and scans the supported rates: about 15 seconds when the scan finds the rate, about 35
-seconds when it finds none and falls back to 115200. The same happens once after the TFT update
-switches to 921600. Leave the panel powered — a firmware update brings a panel that stays there back,
-because the upload reboots the ESP with a fresh scan. If it stays after a few minutes, power-cycle it
-once and report the ESPHome log lines starting with `Display baud`, `Display detected` or
-`Display did not answer`.
+The display link starts at 921600 bps, so a panel whose TFT still answers at 115200 makes the firmware
+power-cycle the display and scan the supported rates on its first boot: about 15 seconds when the scan
+finds the rate, about 35 seconds when it finds none and falls back to 115200. The display update then
+switches the panel to 921600 and the boot after it scans again. Leave the panel powered — a firmware
+update brings a panel that stays there back, because the upload reboots the ESP with a fresh scan. If
+it stays after a few minutes, power-cycle it once and report the ESPHome log lines starting with
+`Display baud`, `Display detected` or `Display did not answer`.
 
 ### The brightness should change over the day
 
@@ -135,7 +136,7 @@ Use the schedule in the **Screen** group of the device settings: add an entry pe
 time, sunrise or sunset (with an offset in minutes), and set its brightness. Outside the entries,
 **Brightness full** and **Brightness dimmed** apply. See [schedule](editor/device.md#schedule).
 Without a schedule and without a **Brightness full** value the brightness stays manual, and an
-automation that sets `number.<device>_brightness_full` / `_brightness_dimmed` works as before.
+automation that sets `number.<device>_brightness_full` / `_brightness_dimmed` keeps working.
 
 ### The display should turn off completely only at night
 
@@ -170,10 +171,10 @@ often the connection dropped in the last 24 hours — then the power supply, the
 
 The panel still follows the stable channel: development builds belong to the *next* release
 (`0.4.5.dev123` while `0.4.4` is stable) and are published only on the dev channel. Set **Update
-channel** to **Development** in the **Updates** sidebar and leave **Custom manifest URL** empty. Two
-older builds need one manual install first — a version like `dev-3-f243f33`, or a build like
-`0.4.5.dev16+g778f2ce` published before 2026-11-04 — because the hub cannot compare those versions and
-never offers them an update.
+channel** to **Development** in the **Updates** sidebar and leave **Custom manifest URL** empty. A
+build whose version the hub cannot compare — one tagged outside the release scheme, like
+`dev-3-f243f33`, or one carrying a `+g<sha>` segment — needs one manual install first, because no
+update is ever offered for it.
 
 ## Firmware Build Problems
 

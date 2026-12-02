@@ -182,6 +182,9 @@ class PreviewWorkspace extends LitElement {
       canInteract: Boolean(session?.canInteract),
       sandboxChanged: Boolean(session?.sandboxChanged),
       connected: session?.physical?.connected ?? null,
+      // The camera stream this app draws; the panel's own app reports its numbers
+      // in the polled status instead.
+      cameraStream: session?.cameraStream || null,
     };
     const key = JSON.stringify(detail);
     if (key === this.__previewStateKey) return;

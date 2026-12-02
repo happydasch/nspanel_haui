@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 from ..abstract.haui_base import HAUIBase
 from ..abstract.haui_event import HAUIEvent
 from ..mapping.const import ALL_CMD, ALL_RECV, ESP_NS_EVENT, ESPAction
-from ..utils.draw_wire import (
+from ..picture.draw_wire import (
     DRAW_FORMAT_PACKED,
     LEGACY_SLICE_RUNS,
     RUN_MS_CEILING,
@@ -23,7 +23,7 @@ from ..utils.draw_wire import (
     program_slices,
     run_packer,
 )
-from ..utils.image_program import Rect
+from ..picture.image_program import Rect
 
 #: Seconds a slice gets on top of its own drawing time before the hub sends the
 #: next one without a report: a fence lost to a busy event loop must not wedge
@@ -338,11 +338,10 @@ class HAUIESPHomeController(HAUIBase):
     def _trim_replay(self) -> None:
         """Keep the replay the size of a picture, not of a whole stream.
 
-        A camera streams for hours without ever painting its rectangle whole
-        again (``refresh_every`` is 0 on a camera page: a full paint is a pass of
-        slices, and every cell of it), so every distinct fill rectangle a moving
-        scene produces would stay in the replay for the length of the stream - and
-        a late viewer is sent all of it in one message. The oldest fills go first,
+        A camera's normal frames are deltas; a full paint is a pass of slices,
+        covering the rectangle, so every distinct fill rectangle a moving scene
+        produces would stay in the replay for the length of the stream - and a
+        late viewer is sent all of it in one message. The oldest fills go first,
         which is what a picture needs least.
         """
         overflow = len(self._fills) - REPLAY_FILLS
@@ -649,11 +648,14 @@ class HAUIESPHomeController(HAUIBase):
     def _pipelining(self) -> bool:
         """Whether this pass may be sent one program ahead (``draw_pipeline``).
 
-        Only a camera frame: a stream hands over an ``on_done`` callback and drops
-        a frame that arrives mid-pass, so its rate waits on the fence of every
-        program. A still image keeps the one-at-a-time path - its slices are
-        seconds apart and nothing polls them - and a firmware that reports neither
-        the packed format nor the queue is never sent one ahead.
+        Only a pass whose owner waits for its fence: a camera frame hands over an
+        ``on_done`` and drops a frame that arrives mid-pass, so its rate waits on
+        the fence of every program, and a page's picture hands one over too - it is
+        how the page knows the pass it is painting has ended, which is what lets it
+        cut that pass when its content goes (``InfoPage._drop_picture``). A pass
+        nobody waits for - a service image - keeps the one-at-a-time path: its
+        slices are seconds apart and nothing polls them. A firmware that reports
+        neither the packed format nor the queue is never sent one ahead.
         """
         if self._draw_done is None or self._draw_format() < DRAW_FORMAT_PACKED:
             return False

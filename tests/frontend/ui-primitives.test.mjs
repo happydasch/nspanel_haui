@@ -10,7 +10,7 @@ import { choiceList } from '../../custom_components/nspanel_haui/frontend/ui/cho
 import { searchField } from '../../custom_components/nspanel_haui/frontend/ui/search-field.js';
 import { emptyState } from '../../custom_components/nspanel_haui/frontend/ui/empty-state.js';
 import { popover, menuItem } from '../../custom_components/nspanel_haui/frontend/ui/popover.js';
-import { valueTile } from '../../custom_components/nspanel_haui/frontend/ui/info-tile.js';
+import { hoverCardPlacement, infoTile, valueTile } from '../../custom_components/nspanel_haui/frontend/ui/info-tile.js';
 import { settingsTile } from '../../custom_components/nspanel_haui/frontend/ui/settings-tile.js';
 import { panelRoleMarker } from '../../custom_components/nspanel_haui/frontend/ui/panel-role.js';
 import { html } from '../../custom_components/nspanel_haui/frontend/lit-import.js';
@@ -253,3 +253,46 @@ test('a settings tile is one button naming its group and what the group holds', 
   // No nested control: the whole tile is the button.
   assert.equal(root.querySelector('button button, button a, button [role="button"]'), null);
 });
+test('a hover card opens under its trigger, above it when there is no room, or inside the window', () => {
+  const card = { height: 300 };
+  // Room below the trigger: the card opens under it, as its own style says.
+  assert.deepEqual(hoverCardPlacement({ top: 100, bottom: 140 }, card, { height: 700 }),
+    { top: 146, maxHeight: null });
+  // No room below but room above: it flips over the trigger.
+  assert.deepEqual(hoverCardPlacement({ top: 500, bottom: 540 }, card, { height: 700 }),
+    { top: 194, maxHeight: null });
+  // Neither side has room: it sits inside the window and keeps its whole content.
+  assert.deepEqual(hoverCardPlacement({ top: 300, bottom: 340 }, card, { height: 420 }),
+    { top: 108, maxHeight: null });
+  // A card taller than the window is capped to it, so it scrolls instead of hanging off.
+  assert.deepEqual(hoverCardPlacement({ top: 300, bottom: 340 }, { height: 900 }, { height: 420 }),
+    { top: 12, maxHeight: 396 });
+});
+
+test('a tile places its card before it shows, on a hover and on a tap', () => {
+  const root = render(infoTile({
+    key: 'stream', label: 'Camera stream', value: '0.9 of 1 fps',
+    facts: [['Camera', 'gate']], note: 'Dropped frames count too.',
+  }));
+  const wrap = root.querySelector('.haui-tile-info');
+  const card = root.querySelector('.haui-tile-card');
+  const trigger = root.querySelector('button');
+  // A tile low in the window: its card has no room below, so it opens upwards.
+  const box = () => ({ top: 500, bottom: 540, left: 0, right: 100, width: 100, height: 40 });
+  trigger.getBoundingClientRect = box;
+  wrap.getBoundingClientRect = box;
+  Object.defineProperty(card, 'offsetHeight', { value: 300, configurable: true });
+  Object.defineProperty(card, 'offsetParent', { value: wrap, configurable: true });
+
+  wrap.dispatchEvent(new PointerEvent('pointerenter'));
+  assert.equal(card.style.top, '-306px');
+
+  // A second tap, without a fresh hover, places the card again.
+  card.style.top = '';
+  trigger.click();
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  assert.equal(card.style.top, '-306px');
+  trigger.dispatchEvent(new Event('blur'));
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+});
+

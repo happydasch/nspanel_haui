@@ -2,7 +2,7 @@
 
 A Nextion has no framebuffer and no video path: a picture is a program of ``fill``
 rectangles written straight to the display, so a stream is the hub's job - fetch a
-snapshot, work out what moved, send only that (``haui/utils/image_stream.py``).
+snapshot, work out what moved, send only that (``haui/picture/image_stream.py``).
 This module is the loop around it: one ``asyncio`` task per streamed panel that
 fetches and plans on the event loop and the executor, and hands each frame to the
 panel's worker, which owns every display command.
@@ -48,20 +48,20 @@ diagnostics (``stream_snapshot``).
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import Callable
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final
 
 from ..haui.controller.esphome import DRAW_SLICE_GRACE
-from ..haui.utils.image_program import ImageProgramError, Rect, decode_image
-from ..haui.utils.image_stream import (
+from ..haui.picture.image_program import ImageProgramError, Rect, decode_image
+from ..haui.picture.image_stream import (
     DEAD_BAND,
     DEFAULT_CELL_PX,
     DEFAULT_FRAME_RUNS,
     FIRST_FRAME_RUNS,
     MAX_FPS,
     MIN_FPS,
-    REFRESH_EVERY,
     DeltaPlanner,
     ImageStreamError,
     PictureQuality,
@@ -190,17 +190,19 @@ class _Stats:
     stream has done since it started (``averages``, ``counters``). Nothing is reset,
     so no reader can clear a number another one still needs.
 
-    Two threads write here - the loop counts snapshots, plans and frames, the worker
-    counts confirmed draws and refused ones - and the diagnostics read it from a
-    third. Each field is one number and every reader takes a copy, so no side holds a
-    lock and none of them waits for a half-written value.
+    Two threads write here - the loop counts snapshots, plans and accepted frames,
+    the worker counts confirmed draws and refused ones - and the diagnostics read it
+    from a third. A counter increment is a read-modify-write, so every write and
+    every read takes one lock: no count is lost and no reader sees half a total.
     """
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         #: When the last window opened, on the loop's clock; ``None`` until one exists.
         self.since: float | None = None
-        #: Frames that went out, draws the panel confirmed, and frames that had
-        #: nothing to paint.
+        #: Frames the panel accepted, draws it confirmed, and frames that had
+        #: nothing to paint. An accepted frame may still be in flight, so it is not
+        #: a draw until ``completed`` counts it; a still one draws nothing.
         self.frames = 0
         self.completed = 0
         self.unchanged = 0
@@ -217,10 +219,10 @@ class _Stats:
         #: Frames the stream did not paint, by why (``note_lost``).
         self.lost: dict[str, int] = dict.fromkeys(LOST_OUTCOMES, 0)
         #: Every total as it was when the last window was taken (``window``).
-        self._taken: dict[str, float] = self._totals()
+        self._taken: dict[str, float] = self._totals_locked()
 
-    def _totals(self) -> dict[str, float]:
-        """Every total, by the name a window reports it under."""
+    def _totals_locked(self) -> dict[str, float]:
+        """Every total, by the name a window reports it under; the lock is held."""
         return {
             "frames": self.frames,
             "fills": self.fills,
@@ -235,22 +237,42 @@ class _Stats:
 
     def note_snapshot(self, seconds: float) -> None:
         """Count one snapshot and how long the camera took for it."""
-        self.snapshots += 1
-        self.snapshot_ms += seconds * 1000.0
+        with self._lock:
+            self.snapshots += 1
+            self.snapshot_ms += seconds * 1000.0
 
     def note_plan(self, seconds: float) -> None:
         """Count one frame's planning, which runs in the executor."""
-        self.plans += 1
-        self.plan_ms += seconds * 1000.0
+        with self._lock:
+            self.plans += 1
+            self.plan_ms += seconds * 1000.0
 
-    def note_frame(self, fills: int) -> None:
-        """Count a frame that went to the panel, and the fills it carried."""
-        self.fills += fills
+    def note_accepted(self, fills: int) -> None:
+        """Count a frame the panel accepted, and the fills it carries.
 
-    def note_ack(self, seconds: float) -> None:
-        """Record a completed draw, from submit to fence (worker)."""
-        self.acks += 1
-        self.ack_ms += seconds * 1000.0
+        Acceptance is not a draw: the frame may still be in flight, and one with
+        no fills (``unchanged``) paints nothing.
+        """
+        with self._lock:
+            self.frames += 1
+            self.fills += fills
+
+    def note_unchanged(self) -> None:
+        """Count a frame that found nothing to paint."""
+        with self._lock:
+            self.unchanged += 1
+
+    def note_completed(self, seconds: float) -> bool:
+        """Record a completed draw, from submit to fence (worker).
+
+        Returns:
+            Whether this was the stream's first completed draw.
+        """
+        with self._lock:
+            self.completed += 1
+            self.acks += 1
+            self.ack_ms += seconds * 1000.0
+            return self.completed == 1
 
     def note_lost(self, outcome: str) -> None:
         """Count a frame the stream did not paint, by the outcome that says why.
@@ -262,7 +284,8 @@ class _Stats:
         Args:
             outcome: One of ``LOST_OUTCOMES``.
         """
-        self.lost[outcome] += 1
+        with self._lock:
+            self.lost[outcome] += 1
 
     def averages(self) -> dict[str, float]:
         """What one frame costs this stream: its fills, the camera, the plan, the fence.
@@ -275,12 +298,23 @@ class _Stats:
             ``fills`` a frame (the mean of the runs sent), ``snapshot_ms``,
             ``plan_ms`` and ``ack_ms``, each 0 before its first sample.
         """
-        return {
-            "fills": round(_average(self.fills, self.completed)),
-            "snapshot_ms": round(_average(self.snapshot_ms, self.snapshots)),
-            "plan_ms": round(_average(self.plan_ms, self.plans)),
-            "ack_ms": round(_average(self.ack_ms, self.acks)),
-        }
+        with self._lock:
+            return {
+                "fills": round(_average(self.fills, self.completed)),
+                "snapshot_ms": round(_average(self.snapshot_ms, self.snapshots)),
+                "plan_ms": round(_average(self.plan_ms, self.plans)),
+                "ack_ms": round(_average(self.ack_ms, self.acks)),
+            }
+
+    def counters(self) -> dict[str, int]:
+        """Frames accepted, confirmed and still, plus every way a frame was lost."""
+        with self._lock:
+            return {
+                "frames": self.frames,
+                "completed": self.completed,
+                "unchanged": self.unchanged,
+                **self.lost,
+            }
 
     def window(self) -> dict[str, float]:
         """Every total since the last window, and the baseline that follows it.
@@ -291,8 +325,9 @@ class _Stats:
         Returns:
             Each total since the previous call.
         """
-        totals = self._totals()
-        taken, self._taken = self._taken, totals
+        with self._lock:
+            totals = self._totals_locked()
+            taken, self._taken = self._taken, totals
         return {name: total - taken[name] for name, total in totals.items()}
 
 
@@ -311,7 +346,6 @@ class CameraStream:
         band: int = DEAD_BAND,
         max_runs: int = DEFAULT_FRAME_RUNS,
         first_runs: int = FIRST_FRAME_RUNS,
-        refresh_every: int = REFRESH_EVERY,
         cover: bool = False,
         progressive: bool = False,
         external: bool = True,
@@ -330,13 +364,12 @@ class CameraStream:
             max_runs: Runs one update may cost.
             first_runs: Runs a full paint may cost; the detail of the picture is
                 decided by the paint that shows it, not by the updates.
-            refresh_every: Frames between two full repaints, so the dead band
-                cannot accumulate error; 0 disables them.
             cover: Crop each frame to ``rect`` instead of letterboxing it.
             progressive: Start with bounded coarse passes before the normal grid.
             external: This is a service overlay, not the camera page’s own draw.
-            on_first_frame: Hide the placeholder just before submitting the first
-                draw, so the widget never repaints over the picture.
+            on_first_frame: Called just before the first draw is submitted, so a
+                page can record that its picture is up without writing to the
+                display - a widget write would repaint over the pass.
         """
         self.hass = hass
         self.app = app
@@ -349,7 +382,6 @@ class CameraStream:
             band=band,
             max_runs=max_runs,
             first_runs=first_runs,
-            refresh_every=refresh_every,
             cover=cover,
             progressive=progressive,
         )
@@ -432,7 +464,6 @@ class CameraStream:
             self.planner.band,
             self._external,
             self._progressive,
-            self.planner.refresh_every,
             self.cell,
             self.planner.max_runs,
             self.planner.first_runs,
@@ -515,8 +546,8 @@ class CameraStream:
         """Run the frame loop, and tear the stream down however it ends.
 
         A stream is the only thing that knows the panel's picture area is empty:
-        a task that dies quietly leaves the page on its placeholder for ever and
-        says nothing about why, so an unexpected error is logged with its
+        a task that dies quietly leaves that area empty for ever and says nothing
+        about why, so an unexpected error is logged with its
         traceback and the stream is still removed.
         """
         try:
@@ -632,8 +663,7 @@ class CameraStream:
             if verdict != "ok":
                 self._stats.note_lost(verdict)
             else:
-                self._stats.frames += 1
-                self._stats.note_frame(len(runs))
+                self._stats.note_accepted(len(runs))
                 if painted is not None and await self._painted(painted):
                     startup_frame = frame
                     continue
@@ -649,8 +679,8 @@ class CameraStream:
         The per-slice timer ends a pass on a real panel, and the virtual firmware
         answers too, but nothing here may depend on that: a controller replaced
         mid-pass, or a transport that swallows a draw, would leave the loop
-        awaiting a future nobody will resolve - mid-startup, with the placeholder
-        already gone. A timeout is a pass the panel never took, which is a failed
+        awaiting a future nobody will resolve - mid-startup, with the page's own
+        widgets already out of the way. A timeout is a pass the panel never took, which is a failed
         draw like any other.
         """
         try:
@@ -715,12 +745,7 @@ class CameraStream:
             ``frames``, ``completed``, ``unchanged`` and one entry per
             ``LOST_OUTCOMES``.
         """
-        return {
-            "frames": self._stats.frames,
-            "completed": self._stats.completed,
-            "unchanged": self._stats.unchanged,
-            **self._stats.lost,
-        }
+        return self._stats.counters()
 
     def _note_calm(self, runs: list[str]) -> None:
         """Count a frame as calm: nothing to paint, or next to nothing.
@@ -740,9 +765,9 @@ class CameraStream:
         ``camera.async_get_image`` hands back the picture's *bytes* - the JPEG or
         PNG the camera produced, scaled by the camera when it can - not pixels,
         so decoding belongs to the stream's own CPU step (``_plan``) and never to
-        the event loop. It is asked for ``snapshot_size`` - twice the rectangle -
-        so the grain of a frame the size of the rectangle never reaches the
-        planner one display pixel at a time.
+        the event loop. It is asked for ``snapshot_size`` - three times the
+        rectangle - so the grain of a frame the size of the rectangle never reaches
+        the planner one display pixel at a time.
 
         A snapshot is shared with the hub's other streams of the same camera at the
         same size (``_SNAPSHOTS``): two panels drawing one camera asked it for a
@@ -977,7 +1002,7 @@ class CameraStream:
             # A page repaint may have landed during planning.
             return "stale"
         if not runs:
-            self._stats.unchanged += 1
+            self._stats.note_unchanged()
             if planner is not None:
                 self.planner = planner
             self._refine_if_calm()
@@ -1018,11 +1043,10 @@ class CameraStream:
                 return
             if planner is not None:
                 self.planner = planner
-            self._stats.completed += 1
             # Where the frame's time went, for the stream's summary line: the same
             # number as the first draw's own line, for every draw after it.
-            self._stats.note_ack(monotonic() - submitted_at)
-            if self._stats.completed == 1 and snapshot_ready is not None:
+            first = self._stats.note_completed(monotonic() - submitted_at)
+            if first and snapshot_ready is not None:
                 # The first completed draw is the only one whose timing says
                 # anything about the stream: it is the one that put the picture
                 # up. The completed count already says so, hence no second flag.
@@ -1112,7 +1136,7 @@ class CameraStream:
         A dashboard card renders the page and needs the fills the panel received;
         the replay cannot describe the area once the stream's oldest fills were
         trimmed (``picture_commands``), so the stream paints it whole and the next
-        render carries a picture instead of the page's placeholder.
+        render carries a picture instead of an empty area.
 
         Coalesced twice, because a card renders on a schedule and this costs a full
         pass: a request never stacks on one already pending, and no two of them
@@ -1181,10 +1205,10 @@ def stream_snapshot(app: NSPanelHAUI) -> dict[str, Any] | None:
         app: The panel's app.
 
     Returns:
-        The camera it draws, the rectangle, the rate the page asked for against
-        the one it achieves, the cell size the display is at against the one the
-        page gave it, what a frame costs (``averages``) and every frame it counted
-        (``counters``).
+        The camera it draws, the rectangle, the rate the page asked for against the
+        one it achieved as confirmed draws, the cell size the display is at against
+        the one the page gave it, what a frame costs (``averages``) and every frame
+        it counted (``counters``).
     """
     stream = stream_for(app)
     if stream is None:
@@ -1196,9 +1220,11 @@ def stream_snapshot(app: NSPanelHAUI) -> dict[str, Any] | None:
         "entity": stream.entity_id,
         "rect": {"x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h},
         # A page asks for a rate and a cell size; a busy scene is what makes the
-        # panel miss the first and coarsen the second.
+        # panel miss the first and coarsen the second. The rate is the draws the
+        # panel confirmed: an accepted frame may still be painting, and a still
+        # one (`unchanged`) paints nothing and must not count as a frame achieved.
         "fps": stream.fps,
-        "rate": round(counters["frames"] / age, 2) if age > 0 else 0.0,
+        "rate": round(counters["completed"] / age, 2) if age > 0 else 0.0,
         "age": round(age, 1),
         "cell": stream.planner.cell,
         "requested_cell": stream.cell,
@@ -1232,7 +1258,7 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
     Raises:
         ImageStreamError: When the bytes are not a decodable image, or the picture
             has no pixels. To a caller that means the same thing: this card has no
-            picture and keeps the page's placeholder.
+            picture and leaves the area empty.
     """
     planner = DeltaPlanner(
         rect,
@@ -1240,7 +1266,6 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
         band=quality.band,
         max_runs=quality.max_runs,
         first_runs=quality.first_runs,
-        refresh_every=0,
         cover=True,
     )
     try:
@@ -1333,13 +1358,12 @@ def start_page_stream(
             # The page hands over an area, not a presentation, so the two things
             # its picture is are settled here. Every frame is cropped to the
             # area: a camera's 16:9 image letterboxed into the portrait text
-            # area would use a third of it and show the rest as bands. And the
-            # area is painted whole exactly once, when the picture first
-            # appears: a periodic full repaint is a visible flash of the
-            # rectangle, and the dead band cannot drift, because a cell further
-            # than ``band`` from what the panel shows is repainted on its own.
+            # area would use a third of it and show the rest as bands. The first
+            # frame paints whole; later whole paints repair an invalidated baseline
+            # or replace a delta that exceeds its budget. There is no periodic
+            # repaint: each cell is compared with what the panel last painted, so
+            # small changes eventually cross the dead band.
             cover=True,
-            refresh_every=0,
             progressive=True,
             external=False,
             on_first_frame=on_first_frame,

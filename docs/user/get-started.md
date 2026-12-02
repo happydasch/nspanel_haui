@@ -48,10 +48,10 @@ and a banner names a required entity that is missing. **Theme** sets the device 
 
 | Configuration | What it sets up |
 | --- | --- |
-| **Room panel** | A grid of one area's controls, with optional pages for its lights, blind, thermostat and media, and a clock when idle. |
-| **Home overview** | A whole-home grid, row pages for lights and switches, and an optional vacuum page. |
+| **Room panel** | A grid of one area's controls, with optional pages for its lights, blind, fan, thermostat and media, and a clock when idle. |
+| **Home overview** | A whole-home grid, row pages for lights and switches, and optional vacuum, camera and info pages. |
 | **Status board** | Read-only rows for temperature, humidity, power and battery, with an optional weather screen. |
-| **Entry & alarm** | An alarm keypad and a row page for covers and locks. Needs an alarm entity. |
+| **Entry & alarm** | An alarm keypad and a row page for covers and locks, with an optional camera page. Needs an alarm entity. |
 | **Kitchen timer** | A countdown with a finish notification and an optional clock. No entities needed. |
 | **Guest Wi-Fi** | A full-size QR code for your guest network; enter its name and password here. |
 

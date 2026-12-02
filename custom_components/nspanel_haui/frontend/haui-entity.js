@@ -17,6 +17,7 @@ export const ENTITY_OVERRIDE_FIELDS = [
   'icon',
   'color',
   'value',
+  'precision',
   'state',
   'popup_key',
   'service_data',

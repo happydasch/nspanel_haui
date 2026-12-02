@@ -2,9 +2,10 @@
  * NSPanel HAUI - the firmware/display update surface.
  *
  * The Updates sidebar's body; it owns every update concern: version rows, the
- * check action, the install picker (release / URL / local file) and the
- * device's update settings. The sidebar frame carries the title and the close
- * control. Device facts and diagnostics live in the Device side stack.
+ * check action, the install picker (the offered release, or a local file — the
+ * display takes a release or a file the user holds, the firmware also a URL)
+ * and the device's update settings. The sidebar frame carries the title and the
+ * close control. Device facts and diagnostics live in the Device side stack.
  */
 import { html, nothing } from '../lit-import.js';
 import { HauiDialog } from './haui-dialog.js';
@@ -18,7 +19,7 @@ import {
 } from '../form-fields.js';
 import { badge } from '../ui/badge.js';
 import { button } from '../ui/button.js';
-import { durationLabel, relativeTime, updateOfferLabel, versionLabel } from '../ui/format.js';
+import { durationLabel, fileSizeLabel, relativeTime, updateOfferLabel, versionLabel } from '../ui/format.js';
 import { updateProgress } from '../ui/update-progress.js';
 import { icon } from '../ui/icon.js';
 import { sectionHeading } from '../ui/surface.js';
@@ -118,12 +119,11 @@ function versionValue(version, offered, target) {
     : versionLabel(version), 'warning', 'haui-update-version-badge')}</span>`;
 }
 
-/** One row of the version list: what is installed, and what the release has for it. */
+/** The term and description of one version row; `_renderVersions` wraps them in its `dl`. */
 function versionRow({
   iconName, label, compactLabel, version, target, note, offered, skipped = false, disabled, onInstall,
 }) {
-  return html`<div class="haui-update-version">
-    <dt>
+  return html`<dt>
       <span class="haui-update-version-icon">${icon(iconName)}</span>
       <span class="haui-update-version-name"><span class="haui-update-version-label-wide">${label}</span><span
         class="haui-update-version-label-narrow"
@@ -144,8 +144,7 @@ function versionRow({
         <ha-icon slot="start" icon="mdi:download"></ha-icon>
         <span class="haui-update-label-wide">${t('Install')}</span>
       </ha-button>` : nothing}
-    </dd>
-  </div>`;
+    </dd>`;
 }
 
 /** Read a stored update option; one the device never stored takes its default. */
@@ -296,7 +295,17 @@ class UpdatesSidebar extends HauiDialog {
       updateStatus?.enabled === false || this._actionBusy || updateStatus?.firmware_installing ||
       updateStatus?.state === 'checking' || updateStatus?.state === 'installing'
     ) return;
-    this._picker = { kind, device: name, releases: null, releasesError: '', choice, url: '', file: null, error: '' };
+    this._picker = {
+      kind,
+      device: name,
+      releases: null,
+      releasesError: '',
+      choice,
+      url: '',
+      file: null,
+      error: '',
+      uploading: false,
+    };
     const load = kind === 'tft'
       ? () => this.api.updates.tftReleases(this.entryId, name)
       : () => this.api.updates.firmwareReleases(this.entryId, name);
@@ -311,19 +320,27 @@ class UpdatesSidebar extends HauiDialog {
     }
     // The picker may have been closed or opened for another install meanwhile.
     if (this._picker?.kind !== kind || this._picker.device !== name) return;
-    const releases = result.releases;
+    // A hub that answers without a release list (an older API, an error body of
+    // its own) must not leave the picker on "Loading releases…" for good: the
+    // list becomes empty and the picker says why nothing was read.
+    const responded = Array.isArray(result?.releases);
+    const releases = responded ? result.releases : [];
     const pending = this._picker.choice === null;
-    const required = result.required;
+    const required = typeof result?.required === 'string' ? result.required : null;
     const tftNeedsExplicitChoice = kind === 'tft'
       && this._picker.choice === ''
       && (!required || releases.length === 0);
+    // A display has one other way in: the file the user holds. The firmware
+    // offer also takes a URL.
+    const fallback = kind === 'tft' ? 'file' : 'url';
     const defaultChoice = pending || tftNeedsExplicitChoice
-      ? (releases[0] ?? 'url')
+      ? (releases[0] ?? fallback)
       : this._picker.choice;
     this._picker = {
       ...this._picker,
       releases,
-      releasesError: result.error || '',
+      releasesError: (typeof result?.error === 'string' && result.error)
+        || (responded ? '' : t('The release list could not be read')),
       choice: defaultChoice,
     };
   }
@@ -337,18 +354,40 @@ class UpdatesSidebar extends HauiDialog {
    * same path is chosen again, so after a failed upload (the picker stays open)
    * the file could not be chosen a second time — and a file rebuilt under the
    * same name kept uploading the first contents, which the browser still held.
-   * Clearing the value makes every pick a fresh `change`; the chosen name is
-   * shown in the field hint instead.
+   * Clearing the value makes every pick a fresh `change`; `_renderPicker` shows
+   * the chosen name beside a control that drops it again.
    * @param {HTMLInputElement} input
    */
   _chooseLocalFile(input) {
     const file = input.files?.[0] || null;
     input.value = '';
-    this._updatePicker({ file, error: '' });
+    if (!file) return;
+    const problem = this._localFileProblem(file);
+    this._updatePicker({ file: problem ? null : file, error: problem });
+  }
+
+  /** Why the picker cannot install `file`, or '' when it can. @param {File} file */
+  _localFileProblem(file) {
+    const tft = this._picker?.kind === 'tft';
+    const extension = tft ? '.tft' : '.bin';
+    const name = String(file?.name || '').toLowerCase();
+    if (!name.endsWith(extension)) {
+      return tft
+        ? t('Choose a Nextion TFT file (.tft)')
+        : t('Choose an ESPHome OTA image (.bin)');
+    }
+    return '';
+  }
+
+  /** Drop the chosen file: the picker installs nothing until another one is chosen. */
+  _clearLocalFile() {
+    this._updatePicker({ file: null, error: '' });
   }
 
   _finishLocalUpload(error = '') {
     if (!this._picker?.uploading) return;
+    // A started upload ends the picker; a failed one stays open with its file
+    // still chosen, so the same file or another one can be tried again.
     this._picker = error ? { ...this._picker, uploading: false, error } : null;
   }
 
@@ -358,12 +397,12 @@ class UpdatesSidebar extends HauiDialog {
     if (choice === null) return;
     const event = kind === 'tft' ? 'update-tft' : 'update-firmware';
     if (choice === 'url') {
+      // Only the firmware offer keeps a URL source: a display file is installed
+      // from the release or from a file the user holds.
       const url = this._picker.url.trim();
       if (!/^https?:\/\/\S+$/i.test(url)) {
         this._updatePicker({
-          error: kind === 'tft'
-            ? t('Enter the http(s) URL of a .tft file')
-            : t('Enter the http(s) URL of a firmware OTA image (.bin)'),
+          error: t('Enter the http(s) URL of a firmware OTA image (.bin)'),
         });
         return;
       }
@@ -374,17 +413,20 @@ class UpdatesSidebar extends HauiDialog {
         this._updatePicker({ error: t('Choose a local update file') });
         return;
       }
-      const extension = kind === 'tft' ? '.tft' : '.bin';
-      if (!file.name.toLowerCase().endsWith(extension)) {
-        this._updatePicker({
-          error: kind === 'tft'
-            ? t('Choose a Nextion TFT file (.tft)')
-            : t('Choose an ESPHome OTA image (.bin)'),
-        });
+      const problem = this._localFileProblem(file);
+      if (problem) {
+        this._updatePicker({ error: problem });
         return;
       }
       this._updatePicker({ uploading: true, error: '' });
-      this._emit(event, { name, file });
+      // The upload answers the picker that started it. Handing the callback over
+      // with the event keeps the busy state correct even when a wrapper (not the
+      // element's own listener) handles it.
+      this._emit(event, {
+        name,
+        file,
+        onSettled: (error) => this._finishLocalUpload(error || ''),
+      });
       return;
     } else if (choice) {
       this._emit(event, { name, version: choice });
@@ -414,7 +456,7 @@ class UpdatesSidebar extends HauiDialog {
     const options = [
       ...defaults,
       ...listed.map((tag) => [tag, tag]),
-      ['url', t('From URL')],
+      ...(tft ? [] : [['url', t('From URL')]]),
       ['file', t('From local file')],
     ];
     return html`
@@ -435,7 +477,7 @@ class UpdatesSidebar extends HauiDialog {
         </div>
         ${choice === 'url' ? html`
           <div class="haui-field">
-            <label for="di-install-url">${tft ? t('TFT file URL') : t('Firmware OTA image URL')}</label>
+            <label for="di-install-url">${t('Firmware OTA image URL')}</label>
             <input
               id="di-install-url"
               class="haui-input"
@@ -456,18 +498,32 @@ class UpdatesSidebar extends HauiDialog {
               ?disabled=${uploading}
               @change=${(e) => this._chooseLocalFile(e.target)}
             />
-            <div class="haui-field-hint ${file ? 'is-persistent' : ''}">
-              ${file
-                ? t('Chosen file: {name}').replace('{name}', file.name)
-                : t('The file is uploaded to Home Assistant and must be reachable by the device.')}
-            </div>
           </div>
+          ${file ? html`<div class="haui-update-file" role="status">
+            <span class="haui-update-file-name">${file.name}</span>
+            ${Number.isFinite(file.size) ? html`<span class="haui-update-file-size">${fileSizeLabel(file.size)}</span>` : nothing}
+            <ha-button
+              size="s"
+              appearance="plain"
+              variant="neutral"
+              ?disabled=${uploading}
+              aria-label=${t('Remove the chosen file')}
+              @click=${() => this._clearLocalFile()}
+            >
+              <ha-icon slot="start" icon="mdi:close"></ha-icon>
+              <span class="haui-update-label-wide">${t('Remove')}</span>
+            </ha-button>
+          </div>` : html`<div class="haui-field-hint is-persistent">${tft
+            ? t('The file is uploaded to Home Assistant and downloaded by the panel from its internal address. A partial file leaves the display blank until you repair it.')
+            : t('The file is uploaded to Home Assistant and downloaded by the panel from its internal address.')}</div>`}
         ` : ''}
-        ${uploading ? html`<div class="haui-field-hint">${t('Uploading local update file…')}</div>` : ''}
+        ${uploading ? html`<div class="haui-update-file is-busy" role="status">
+          ${t('Uploading {name}…').replace('{name}', file?.name || '')}
+        </div>` : nothing}
         <div class="haui-field-hint">${tft
-          ? t('Another release, URL or local file stays on the display until the firmware version changes or Home Assistant restarts.')
+          ? t('Another release or local file stays on the display until the firmware version changes or Home Assistant restarts.')
           : t('Another release, URL or local file pauses automatic firmware updates until Home Assistant restarts. Use the OTA image (nspanel_haui_ota.bin), not the factory image.')}</div>
-        ${error ? html`<p class="haui-update-error">${error}</p>` : ''}
+        ${error ? html`<p class="haui-update-error" role="alert">${error}</p>` : ''}
         <div class="haui-update-actions">
           <ha-button
             variant="neutral"
@@ -490,7 +546,12 @@ class UpdatesSidebar extends HauiDialog {
 
   /* ── the sidebar's cards ──────────────────────────────────────────── */
 
-  /** The compact status line above the installed versions. */
+  /**
+   * The compact status line above the installed versions: what the device's
+   * update state reads as, and nothing else.
+   *
+   * @param {{ tone: string, iconName: string, title: string, detail?: string|null }} summary
+   */
   _renderStatus(summary) {
     return html`<div class="haui-update-summary">
       <div class=${`haui-update-summary-status haui-update-status-${summary.tone}`} role="status">
@@ -503,32 +564,63 @@ class UpdatesSidebar extends HauiDialog {
     </div>`;
   }
 
-  /** The installed versions, one row each, with what the release offers. */
+  /**
+   * What a running install reports: the firmware's and the display's progress, in
+   * the install section under the rows whose Install buttons started them and
+   * above the check row, so the block reads as what those installs are doing.
+   *
+   * @param {import('../api/types.js').UpdateState & Record<string, any>} update
+   */
+  _renderProgress(update) {
+    return html`
+      ${updateProgress({ progress: update.firmware_progress, label: t('Firmware update') })}
+      ${updateProgress({ progress: update.tft_progress, label: t('Display update') })}`;
+  }
+
+  /**
+   * The installed versions, one row each, with what the release offers. A row's
+   * Install button opens that row's picker directly beneath it (the display's
+   * under **Display (TFT)**, the firmware's under **Firmware (YAML)**), so the
+   * choice is made where it applies instead of in a block below both rows.
+   */
   _renderVersions({ info, update, requiredTft, updatesEnabled, installDisabled }) {
-    return html`<dl class="haui-update-versions">
-      ${versionRow({
-        iconName: 'chip', label: t('Firmware (YAML)'), compactLabel: t('YAML'), version: info.yaml_version,
-        target: update.firmware_update_version,
-        // An offered release is in the version badge already.
-        note: update.firmware_update_version && !update.firmware_update_available
-          ? t('Latest release: {version}').replace('{version}', update.firmware_update_version) : '',
-        offered: update.firmware_update_available,
-        skipped: Boolean(update.firmware_update_version)
-          && update.firmware_skipped_version === update.firmware_update_version,
-        disabled: installDisabled,
-        onInstall: updatesEnabled
-          ? () => this._openPicker('firmware', this.deviceName, update.firmware_update_available ? '' : null)
-          : null,
-      })}
-      ${versionRow({
-        iconName: 'monitor', label: t('Display (TFT)'), compactLabel: t('TFT'), version: info.tft_version,
-        target: requiredTft,
-        note: requiredTft ? t('The firmware needs {version}').replace('{version}', requiredTft) : '',
-        offered: update.tft_update_available,
-        disabled: installDisabled,
-        onInstall: updatesEnabled ? () => this._openPicker('tft', this.deviceName) : null,
-      })}
-    </dl>`;
+    const picker = (kind) => (this._picker?.kind === kind
+      ? this._renderPicker(this.deviceName, requiredTft, update)
+      : nothing);
+    return html`<div class="haui-update-versions">
+      <div class="haui-update-entry">
+        <dl class="haui-update-version">
+          ${versionRow({
+            iconName: 'chip', label: t('Firmware (YAML)'), compactLabel: t('YAML'), version: info.yaml_version,
+            target: update.firmware_update_version,
+            // An offered release is in the version badge already.
+            note: update.firmware_update_version && !update.firmware_update_available
+              ? t('Latest release: {version}').replace('{version}', update.firmware_update_version) : '',
+            offered: update.firmware_update_available,
+            skipped: Boolean(update.firmware_update_version)
+              && update.firmware_skipped_version === update.firmware_update_version,
+            disabled: installDisabled,
+            onInstall: updatesEnabled
+              ? () => this._openPicker('firmware', this.deviceName, update.firmware_update_available ? '' : null)
+              : null,
+          })}
+        </dl>
+        ${picker('firmware')}
+      </div>
+      <div class="haui-update-entry">
+        <dl class="haui-update-version">
+          ${versionRow({
+            iconName: 'monitor', label: t('Display (TFT)'), compactLabel: t('TFT'), version: info.tft_version,
+            target: requiredTft,
+            note: requiredTft ? t('The firmware needs {version}').replace('{version}', requiredTft) : '',
+            offered: update.tft_update_available,
+            disabled: installDisabled,
+            onInstall: updatesEnabled ? () => this._openPicker('tft', this.deviceName) : null,
+          })}
+        </dl>
+        ${picker('tft')}
+      </div>
+    </div>`;
   }
 
   /**
@@ -695,7 +787,9 @@ class UpdatesSidebar extends HauiDialog {
     if (!scheduled) return nothing;
     const control = (action, seconds) => () => this._emit('update-control',
       seconds === undefined ? { action } : { action, seconds });
-    return html`<section class="haui-surface haui-update-scheduled" role="status">
+    // A block of the install section, not a card of its own: it reports on the
+    // install the versions above offer.
+    return html`<div class="haui-update-scheduled" role="status">
       <p>${t('Firmware {version} installs automatically {when}.')
         .replace('{version}', scheduled.version)
         .replace('{when}', relativeTime(scheduled.starts_at))}</p>
@@ -705,7 +799,7 @@ class UpdatesSidebar extends HauiDialog {
         ${button({ label: t('In 1 day'), iconName: 'calendar', onClick: control('defer', 86400) })}
         ${button({ label: t('Skip this version'), iconName: 'skip-next', variant: 'quiet', onClick: control('skip') })}
       </div>
-    </section>`;
+    </div>`;
   }
 
   /** When the automatic install tries again, or that it stopped trying. */
@@ -730,6 +824,12 @@ class UpdatesSidebar extends HauiDialog {
     });
   }
 
+  /**
+   * The settings that govern the install rows: the master switch, the three
+   * decisions, then the folded rest. It is its own section, directly under the
+   * install section, so a device's policy reads apart from its versions instead
+   * of as a further block inside the same card.
+   */
   _renderSettings() {
     if (!this.config) return nothing;
     const settings = this._settingsDraft || this.config.update || {};
@@ -762,6 +862,11 @@ class UpdatesSidebar extends HauiDialog {
     // The hub installs only on a connected panel, and a status that failed to
     // refresh may describe one that went offline.
     const stale = status.connected !== true || Boolean(this.statusError);
+    // Two sections, nothing loose between them: the install section carries the
+    // status, the versions, their Install buttons (each with its picker under
+    // it), a running install's progress and everything else an install reports
+    // (failures, retries), and the settings section follows it. A block floating
+    // on the sidebar's ground read as a third area.
     return html`<div class="haui-update-sidebar">
       <section class="haui-surface haui-update-overview">
         ${this._renderStatus(updateSummary(update))}
@@ -776,14 +881,12 @@ class UpdatesSidebar extends HauiDialog {
           available: update.repair_available,
           disabled: installing || this._actionBusy || stale,
         }) : nothing}
+        ${this._renderProgress(update)}
         ${this._renderCheckAction(updatesEnabled, status.integration_version)}
+        ${this._renderScheduled(update)}
+        ${this._renderRetry(update)}
+        ${this._checkError ? html`<p class="haui-update-error">${this._checkError}</p>` : nothing}
       </section>
-      ${this._renderScheduled(update)}
-      ${updateProgress({ progress: update.firmware_progress, label: t('Firmware update') })}
-      ${updateProgress({ progress: update.tft_progress, label: t('Display update') })}
-      ${this._renderRetry(update)}
-      ${this._checkError ? html`<p class="haui-update-error">${this._checkError}</p>` : nothing}
-      ${this._picker ? this._renderPicker(this.deviceName, requiredTft, update) : nothing}
       ${this._renderSettings()}
     </div>`;
   }

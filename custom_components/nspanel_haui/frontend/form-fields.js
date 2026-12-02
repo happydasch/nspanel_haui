@@ -3,7 +3,7 @@
  * Renders panel option and item fields for the panel and item edit dialogs.
  */
 
-import { renderListItemsField, renderItemListField, renderItemListRow, renderItemEditFields } from './item-renderers.js';
+import { renderListItemsField, renderPresetValuesField, renderItemListField, renderItemListRow, renderItemEditFields } from './item-renderers.js';
 import { renderContentPagesField } from './content-pages.js';
 import { html, nothing } from './lit-import.js';
 import { t } from './localize.js';
@@ -223,6 +223,11 @@ function renderSelectWithTemplate(host, opt, id, val, set) {
 export function renderOptionField(host, opt, currentValue, feedback = {}) {
   if (opt.kind === "item") return renderItemOption(host, opt, currentValue ?? opt.default, feedback);
   if (opt.kind === "item_list") return renderItemListField(host, opt, currentValue, feedback);
+  // a page's value buttons: one field per slot, in the unit the panel shows
+  if (opt.kind === "list_ints" && opt.presets) {
+    return renderPresetValuesField(
+      host, opt, currentValue ?? opt.default, `fld-${opt.key}`, feedback);
+  }
   return html`${renderOptionControl(host, opt, currentValue)}${fieldMessage(`fld-${opt.key}`, feedback)}`;
 }
 
@@ -259,6 +264,7 @@ function renderOptionControl(host, opt, currentValue) {
       return optionGroup(id, opt, renderSelect(id, val, opt.choices || [], set));
 
     case "list_items":
+    case "list_ints":
       return renderListItemsField(host, opt, val, id);
 
     case "list_entities":

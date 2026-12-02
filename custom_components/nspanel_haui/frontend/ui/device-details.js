@@ -8,7 +8,7 @@ import { surface, sectionHeading } from './surface.js';
 import {
   connectionTiles, deviceDiagnostics, diagnosticsIcon, diagnosticsModel, diagnosticsSubtitle,
 } from './device-diagnostics.js';
-import { infoTile, toggleHoverCard, closeHoverCard } from './info-tile.js';
+import { infoTile, toggleHoverCard, closeHoverCard, revealHoverCard } from './info-tile.js';
 import { rssiBarCount, rssiStrengthClass, fmtRssi } from '../device-info.js';
 import { deviceConnectionState, hasUpdateAvailable } from '../device-status.js';
 
@@ -188,7 +188,8 @@ function connectionStatus({ info, status, tone, stateLabel, recency, stale }) {
   ];
   const label = recency ? `${stateLabel} · ${recency}` : stateLabel;
   // The aria-expanded attribute is static so a status poll never closes an open card.
-  return html`<div class=${`haui-conn-status ${tone}`}>
+  return html`<div class=${`haui-conn-status ${tone}`}
+    @pointerenter=${revealHoverCard} @focusin=${revealHoverCard}>
     <button type="button" class="haui-conn-status-button" aria-label=${label}
       aria-describedby="haui-conn-card" aria-expanded="false"
       @click=${toggleHoverCard} @blur=${closeHoverCard} @keydown=${closeHoverCard}>

@@ -1,5 +1,5 @@
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from datetime import time as dt_time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -94,8 +94,16 @@ class DummyApp:
     def now(self):
         return datetime.now()
 
+    def get_timezone(self):
+        """Home Assistant's time zone, which every drawn timestamp is moved to."""
+        return "UTC"
+
     def item_exists(self, entity_id):
         return False
+
+    def find_entity_id(self, domain, original_name):
+        """The hub resolves a built-in ESPHome entity; this fake knows none."""
+        return None
 
     def log(self, msg, *args, **kwargs):
         pass
@@ -884,11 +892,11 @@ def test_display_model_sync_uses_the_registry_resolved_entity_id() -> None:
     assert select.state == "Portrait"
 
 
-def test_display_model_sync_does_not_guess_a_slug_id_without_a_resolver() -> None:
+def test_display_model_sync_does_not_guess_a_slug_id_without_a_registry_match() -> None:
     """A missing registry match must not guess an ESPHome entity id."""
     select = _Select("Landscape")
     app = _SwitchApp({"select.nspanel_haui_display_model": select})
-    app.find_entity_id = None
+    app.find_entity_id = lambda domain, original_name: None
     device = HAUIDevice(app, {"name": "nspanel_haui", "display_model": "us"})
 
     device._sync_display_model()
@@ -1086,6 +1094,7 @@ def test_touch_start_poller_fallback_when_native_lost() -> None:
 # --- schedule ------------------------------------------------------------------
 
 _SCHEDULE_IDS = {
+    ("switch", "Use Auto-Dimming"): "switch.device_dimming",
     ("switch", "Use Auto Display-Off"): "switch.device_off",
     ("number", "Timeout Dimming"): "number.device_timeout_dim",
     ("number", "Timeout Display-Off"): "number.device_timeout_off",
@@ -1101,6 +1110,7 @@ class _ScheduleApp(_SwitchApp):
     def __init__(self, now: datetime) -> None:
         super().__init__(
             {
+                "switch.device_dimming": _Switch("on"),
                 "switch.device_off": _Switch("on"),
                 "number.device_timeout_dim": _Number("10"),
                 "number.device_timeout_off": _Number("120"),
@@ -1197,6 +1207,26 @@ def test_an_entry_overrides_the_dimming_settings_it_sets() -> None:
     assert app.switches["number.device_duration_dim"].state == 0.5
 
 
+def test_an_entry_with_auto_dimming_off_keeps_the_display_bright() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
+    device = _scheduled(app, _entry("22:00", "06:00", auto_dimming=False))
+
+    device._sync_behavior_config()
+
+    assert app.switches["switch.device_dimming"].state == "off"
+    # The window still sets its brightness: only dimming is switched off.
+    assert app.switches["number.device_brightness_full"].state == 20
+
+
+def test_an_entry_that_dims_writes_the_auto_dimming_switch_on() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
+    device = _scheduled(app, _entry("22:00", "06:00", auto_dimming=True), use_auto_dimming=False)
+
+    device._sync_behavior_config()
+
+    assert app.switches["switch.device_dimming"].state == "on"
+
+
 def test_outside_every_entry_the_device_settings_apply() -> None:
     app = _ScheduleApp(datetime(2026, 1, 1, 12, 0))
     app.switches["switch.device_off"].state = "off"
@@ -1249,17 +1279,19 @@ def test_schedule_entry_without_its_sun_event_is_inactive_and_logged() -> None:
     assert any("No sunset" in msg and level == "WARNING" for msg, level in app.logs)
 
 
-def test_without_a_schedule_brightness_and_the_display_off_switch_are_left_alone() -> None:
+def test_without_a_schedule_brightness_and_the_auto_switches_are_left_alone() -> None:
     app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
     app.switches["switch.device_off"].state = "off"
+    app.switches["switch.device_dimming"].state = "off"
     device = _scheduled(app, brightness=None)
 
     device._sync_behavior_config()
 
     # No brightness setting: the value set on the panel stays.
     assert app.switches["number.device_brightness_full"].state == "50"
-    # The switch belongs to its live state (automations may control it).
+    # The switches belong to their live state (automations may control them).
     assert app.switches["switch.device_off"].state == "off"
+    assert app.switches["switch.device_dimming"].state == "off"
     assert app.switches["number.device_timeout_off"].state == "120"
 
 
@@ -1372,6 +1404,30 @@ def test_a_saved_display_off_setting_applies_outside_every_entry() -> None:
     assert app.switches["switch.device_off"].turn_off_calls == 1
 
 
+def test_a_saved_auto_dimming_setting_leaves_the_active_entry_in_charge() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 23, 0))
+    switch = _LaggingSwitch("on")
+    app.switches["switch.device_dimming"] = switch
+    device = _scheduled(app, _entry("22:00", "06:00", auto_dimming=False))
+
+    device.sync_config_to_device({"use_auto_dimming"})
+    switch.settle()
+
+    assert switch.state == "off"
+    assert switch.turn_on_calls == 0
+
+
+def test_a_saved_auto_dimming_setting_applies_outside_every_entry() -> None:
+    app = _ScheduleApp(datetime(2026, 1, 1, 12, 0))
+    app.switches["switch.device_dimming"].state = "on"
+    device = _scheduled(app, _entry("22:00", "06:00"), use_auto_dimming=False)
+
+    device.sync_config_to_device({"use_auto_dimming"})
+
+    assert app.switches["switch.device_dimming"].state == "off"
+    assert app.switches["switch.device_dimming"].turn_off_calls == 1
+
+
 def test_stopping_the_device_cancels_the_schedule_timer() -> None:
     app = _ScheduleApp(datetime(2026, 1, 1, 21, 30))
     device = _scheduled(app, _entry("22:00", "06:00"))
@@ -1396,9 +1452,8 @@ def test_a_malformed_schedule_entry_raises_instead_of_being_skipped():
 # --- time and date formats ----------------------------------------------------
 
 _FORMATS = [
-    ("time_format", "get_time_format", "%I:%M %p"),
-    ("date_format", "get_date_format", "%m/%d/%Y"),
-    ("date_format_locale", "get_date_format_locale", "short"),
+    ("time_format", "%I:%M %p"),
+    ("date_format", "%A, %d. %B %Y"),
 ]
 
 
@@ -1408,24 +1463,47 @@ def _format_device(device_cfg, hub_cfg):
     return HAUIDevice(app, device_cfg)
 
 
-@pytest.mark.parametrize(("key", "getter", "value"), _FORMATS)
-def test_a_format_the_device_leaves_empty_takes_the_hub_default(key, getter, value):
+def _pattern(device, key: str) -> str:
+    """The pattern a format key resolves to on *device*."""
+    return device.get_time_format() if key == "time_format" else device.get_date_format()
+
+
+@pytest.mark.parametrize(("key", "value"), _FORMATS)
+def test_a_format_the_device_leaves_empty_takes_the_hub_default(key, value):
     device = _format_device({}, {key: value})
 
-    assert getattr(device, getter)() == value
+    assert _pattern(device, key) == value
 
 
-@pytest.mark.parametrize(("key", "getter", "value"), _FORMATS)
-def test_a_format_set_on_the_device_overrides_the_hub_default(key, getter, value):
+@pytest.mark.parametrize(("key", "value"), _FORMATS)
+def test_a_format_set_on_the_device_overrides_the_hub_default(key, value):
     device = _format_device({key: value}, {key: "hub default"})
 
-    assert getattr(device, getter)() == value
+    assert _pattern(device, key) == value
 
 
-def test_a_date_format_set_on_the_device_replaces_the_locale_date_layout():
-    device = _format_device({"date_format": "%m/%d/%Y"}, {"date_format_locale": "full"})
+def test_a_format_left_empty_everywhere_follows_the_language():
+    """Default is a 24-hour clock and the numeric date the language writes."""
+    from custom_components.nspanel_haui.haui.utils.locale_data import (
+        DEFAULT_TIME_FORMAT,
+        date_default,
+    )
 
-    assert device.get_date_format_locale() == ""
+    for locale in ("en_US", "de_DE", "sk_SK"):
+        device = _format_device({"locale": locale}, {})
+
+        assert device.get_time_format() == DEFAULT_TIME_FORMAT == "%H:%M"
+        assert device.get_date_format() == date_default(locale)
+
+
+def test_one_date_format_draws_every_date_the_display_shows():
+    """The clock line, a card and an entity state share the one pattern."""
+    device = _format_device({"locale": "de_DE", "date_format": "%d.%m.%Y"}, {})
+    when = datetime(2026, 11, 12, 14, 30, tzinfo=UTC)
+
+    assert device.format_date(when.date()) == "12.11.2026"
+    assert device.format_time(when) == "14:30"
+    assert device.format_state("2026-11-12T14:30:00+00:00") == "12.11.2026 14:30"
 
 
 def test_a_display_state_the_panel_never_reported_is_not_off():

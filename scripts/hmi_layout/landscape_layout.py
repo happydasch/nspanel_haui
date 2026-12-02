@@ -11,9 +11,9 @@ Rules:
 - 12 px side margins; the EU bezel hides x >= 450, so content ends at x 438.
 - 8 px gutters between controls, 50 px header.
 - Grid tiles and sliders keep their compact design, which reads better on the
-  device: 140 px tiles with 4 px gaps, slim 30 px tracks with a small 10 px knob,
-  and flat fill bars without a knob on the light, cover and row pages
-  (``ATTRS`` sets the cursor size; the hub colours the knob at render time).
+  device: 140 px tiles with 4 px gaps and slim 30 px tracks whose cursor is a 1 px
+  line across the track, as wide as a vertical track and as tall as a horizontal
+  one (``ATTRS`` sets the cursor size; the hub colours it at render time).
 """
 
 from __future__ import annotations
@@ -31,11 +31,12 @@ CONTENT_W = RIGHT - MARGIN  # 426
 HMI_NAME = "nspanel_haui.HMI"
 PARTIAL = True
 
-# Slider cursor attributes: ``pco`` is the compiled fallback knob colour, which the
-# hub overrides at render time; a 0 x 0 cursor draws no knob (a plain fill bar).
-_H_SLIDER = {"wid": 10, "hig": 30, "pco": 15416}
-_V_SLIDER = {"wid": 0, "hig": 0, "pco": 12678}
-_ROW_SLIDER = {"wid": 0, "hig": 0, "pco": 19773}
+# Slider cursor attributes as the project compiles them: a 1 px line across the track,
+# as wide as a vertical track and as tall as a horizontal one, in the track's own
+# colour; the hub overrides the colour at render time with the slider's.
+_H_SLIDER = {"wid": 1, "hig": 30, "pco": 12678}
+_V_SLIDER = {"wid": 90, "hig": 1, "pco": 12678}
+_ROW_SLIDER = {"wid": 1, "hig": 40, "pco": 12678}
 
 # Six 50 px buttons across the content width: 12, 87, 162, 237, 313, 388.
 _SIX_ACROSS = [MARGIN + round(i * (CONTENT_W - 50) / 5) for i in range(6)]
@@ -61,12 +62,21 @@ def _grid() -> dict[str, Rect]:
     return layout
 
 
+def _value_buttons() -> dict[str, Rect]:
+    """The five value buttons down the right edge, ``bAdd1`` … ``bAdd5``.
+
+    They run as one 200 px column of 40 px buttons, ending where the reading's
+    text starts.
+    """
+    return {f"bAdd{n + 1}": (298, 70 + 40 * n, 140, 40) for n in range(5)}
+
+
 def _info() -> dict[str, Rect]:
     # The text area spans the content width above one row of six buttons; ``InfoPage``
     # draws its text and its pictures into ``tText`` (``PICTURE_RECT``/``_TEXT_BOXES``
     # in ``haui/page/info.py``) and shows the panel's shortcuts on the row.
-    layout: dict[str, Rect] = {"tText": (MARGIN, 65, CONTENT_W, 190)}
-    layout.update(_six_buttons("bEntity", 259))
+    layout: dict[str, Rect] = {"tText": (MARGIN, 60, CONTENT_W, 190)}
+    layout.update(_six_buttons("bEntity", 260))
     return layout
 
 
@@ -75,10 +85,10 @@ def _camera() -> dict[str, Rect]:
     # buttons. ``CameraPage`` paints ``tView`` as its picture
     # (``PICTURE_RECT`` in ``haui/page/camera.py``: the widget's own rectangle),
     # so the columns stay clear of it.
-    layout: dict[str, Rect] = {"tView": (65, 68, 320, 240)}
+    layout: dict[str, Rect] = {"tView": (65, 65, 320, 240)}
     for n in range(3):
-        layout[f"bEntity{n + 1}"] = (MARGIN, 68 + 95 * n, 50, 50)
-        layout[f"bEntity{n + 4}"] = (388, 68 + 95 * n, 50, 50)
+        layout[f"bEntity{n + 1}"] = (MARGIN, 65 + 95 * n, 50, 50)
+        layout[f"bEntity{n + 4}"] = (388, 65 + 95 * n, 50, 50)
     return layout
 
 
@@ -120,16 +130,14 @@ def _alarm() -> dict[str, Rect]:
 
 
 def _weather() -> dict[str, Rect]:
+    # The condition icon on the left, the reading line beside it, the date and time along
+    # the right edge. Both right-hand widgets end at the page's right edge: the date line
+    # takes 220 px above the wider time block, so its date and entries fit one line.
     layout: dict[str, Rect] = {
-        "tMainText": (MARGIN, 8, 136, 32),
-        "tSubText": (MARGIN, 40, 136, 24),
-        "tDate": (150, 8, RIGHT - 150, 32),
-        "tTime": (176, 37, RIGHT - 176, 118),
-        "tMainIcon": (MARGIN, 80, 72, 72),
-        "d1Icon": (90, 93, 24, 24),
-        "d2Icon": (90, 117, 24, 24),
-        "d1Val": (118, 92, 56, 24),
-        "d2Val": (118, 117, 56, 24),
+        "tTop": (MARGIN, 8, 200, 32),
+        "tDate": (RIGHT - 220, 8, 220, 32),
+        "tTime": (RIGHT - 262, 37, 262, 128),
+        "tIcon": (MARGIN, 56, 96, 96),
     }
     for i in range(5):
         x = MARGIN + 86 * i  # 82 px columns, 4 px apart, ending at 438
@@ -161,66 +169,107 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "hBrghtDim": (78, 170, 295, 30),
         "tBrghtDimPct": (378, 165, 60, 40),
     },
+    # The light page keeps the cover/fan control block: the two vertical sliders in the
+    # middle, the four function buttons down the left edge, the reading along the bottom.
     "light": {
         "btLightFnc1": (MARGIN, 75, 50, 50),
         "btLightFnc2": (MARGIN, 133, 50, 50),
         "btLightFnc3": (MARGIN, 191, 50, 50),
         "btLightFnc4": (MARGIN, 249, 50, 50),
-        "hBrightness": (180, 75, 95, 200),
-        "hColorTemp": (180, 75, 95, 200),
-        "tInfo": (280, 150, RIGHT - 280, 32),
+        # The colour wheel sits under the sliders; ``LightPage.PIC_COLOR_RECT_POS``
+        # mirrors its origin, so a move here is also a code change.
+        "pColorWheel": (125, 70, 200, 200),
+        "hBrightness": (180, 70, 90, 200),
+        "hColorTemp": (180, 70, 90, 200),
+        "tInfo": (145, 278, 160, 32),
+        # The five value buttons down the right edge, beside the slider.
+        **_value_buttons(),
     },
     "cover": {
-        "hVertPos": (180, 75, 95, 200),
-        "tInfo": (280, 150, RIGHT - 280, 32),
+        "hPos": (180, 70, 90, 200),
+        "tInfo": (145, 278, 160, 32),
+        **_value_buttons(),
+    },
+    # The fan page mirrors the cover page's controls: two steppers around the
+    # middle button, the vertical slider beside them, the reading below it.
+    "fan": {
+        "bUp": (60, 75, 60, 60),
+        "bSet": (60, 145, 60, 60),
+        "bDown": (60, 215, 60, 60),
+        "hSpeed": (180, 70, 90, 200),
+        "tInfo": (145, 278, 160, 32),
+        "bPower": (172, 120, 105, 95),
+        **_value_buttons(),
     },
     "media": {
         # A 170 px sleeve at the left under the header, with the track rail beside it:
-        # the title and artist across the rail's top, the progress bar under them, and
-        # the transport trio below; the volume slider between its −/+ pair sits under the
-        # sleeve. The cover art is drawn into exactly the sleeve's rectangle
-        # (``haui/page/media.py`` ``ICON_RECT``), so its size is the sleeve's.
-        "tIcon": (12, 76, 170, 170),
-        "tMTitle": (196, 76, 242, 30),
-        "tMInterpret": (196, 107, 242, 24),
-        "jProgress": (196, 134, 242, 12),
-        "bPrev": (225, 170, 50, 50),
-        "bPlay": (290, 170, 50, 50),
-        "bNext": (355, 170, 50, 50),
-        "bVolDown": (12, 260, 50, 50),
-        "hVolume": (70, 272, 310, 30),
-        "bVolUp": (388, 260, 50, 50),
+        # the title and artist across the rail's top and the transport trio below; the
+        # volume slider between its −/+ pair sits under the sleeve, and the progress bar
+        # is the full visible width in the strip along the bottom edge. The cover art is
+        # drawn into exactly the sleeve's rectangle (``haui/page/media.py``
+        # ``ICON_RECT``), so its size is the sleeve's.
+        "tIcon": (12, 65, 170, 170),
+        "tMTitle": (196, 65, 242, 40),
+        "tMInterpret": (196, 107, 242, 32),
+        "jProgress": (0, 310, VISIBLE_W, 10),
+        "bPrev": (225, 160, 50, 50),
+        "bPlay": (290, 160, 50, 50),
+        "bNext": (355, 160, 50, 50),
+        "bVolDown": (12, 246, 50, 50),
+        "hVolume": (70, 258, 310, 30),
+        "bVolUp": (388, 246, 50, 50),
     },
     "row": _row(),
     "grid": _grid(),
     "select": _select(),
     "alarm": _alarm(),
     "climate": {
-        "bFan": (MARGIN, 75, 50, 50),
-        "bPreset": (MARGIN, 133, 50, 50),
+        "bFan": (MARGIN, 79, 50, 50),
+        "bPreset": (MARGIN, 135, 50, 50),
         "bSwing": (MARGIN, 191, 50, 50),
-        **_six_buttons("btMode", 259),
+        # Three set-point faces share the page; only the one the entity supports shows.
+        # Single set-point: the number in the middle, up and down to its right.
+        "tTemp": (184, 65, 120, 40),
+        "xSet": (105, 115, 224, 112),
+        "tUnit": (331, 126, 32, 32),
+        "bUp": (377, 105, 60, 60),
+        "bDown": (377, 165, 60, 60),
+        # Dual set-point: two side-by-side blocks, each with up above and down below.
+        "xSet1": (61, 108, 150, 96),
+        "tUnit1": (211, 120, 32, 32),
+        "bUp1": (116, 58, 60, 50),
+        "bDown1": (116, 204, 60, 50),
+        "xSet2": (256, 108, 150, 96),
+        "tUnit2": (406, 120, 32, 32),
+        "bUp2": (311, 58, 60, 50),
+        "bDown2": (311, 204, 60, 50),
+        **_six_buttons("btMode", 260),
     },
     "timer": {
         "bStart": (165, 250, 60, 60),
         "bStop": (235, 250, 60, 60),
     },
     "vacuum": {
-        "bFan": (MARGIN, 100, 60, 60),
-        "bAction": (134, 100, 60, 60),
-        "bHome": (256, 100, 60, 60),
-        "bLocate": (378, 100, 60, 60),
-        **_six_buttons("bEntity", 259),
+        # The status line under the header, the four actions in a row beneath it and the
+        # extra buttons (rooms, spot) at the foot. The HMI hides the extra buttons in its
+        # Preinitialize event; only a vacuum that offers what they do shows them.
+        "tStatus": (MARGIN, 90, CONTENT_W, 40),
+        "bFan": (MARGIN, 145, 60, 60),
+        "bAction": (134, 145, 60, 60),
+        "bHome": (256, 145, 60, 60),
+        "bLocate": (378, 145, 60, 60),
+        "bAdd1": (11, 220, 210, 50),
+        "bAdd2": (230, 220, 210, 50),
     },
-    "clock": _six_buttons("bEntity", 259),
+    "clock": _six_buttons("bEntity", 260),
     "weather": _weather(),
     "qr": {"qrCode": (MARGIN, 85, 180, 180)},
     "notify": {
-        "tTextFull": (MARGIN, 70, CONTENT_W, 170),
-        "tIcon": (MARGIN, 70, 134, 170),
-        "tText": (154, 70, RIGHT - 154, 170),
-        "bBtnLeft": (MARGIN, 253, 209, 55),
-        "bBtnRight": (229, 253, 209, 55),
+        "tTextFull": (MARGIN, 60, CONTENT_W, 185),
+        "tIcon": (MARGIN, 60, 134, 185),
+        "tText": (154, 60, RIGHT - 154, 185),
+        "bBtnLeft": (MARGIN, 255, 209, 55),
+        "bBtnRight": (229, 255, 209, 55),
     },
     "about": {
         "tAbout1": (MARGIN, 64, CONTENT_W, 32),
@@ -248,13 +297,20 @@ ATTRS: dict[str, dict[str, dict[str, int]]] = with_theme(
     {
         "settings": {"hBrght": _H_SLIDER, "hBrghtDim": _H_SLIDER},
         "light": {"hBrightness": _V_SLIDER, "hColorTemp": _V_SLIDER},
-        "cover": {"hVertPos": _V_SLIDER},
+        "cover": {"hPos": _V_SLIDER},
+        "fan": {"hSpeed": _V_SLIDER},
         "media": {
             "hVolume": _H_SLIDER,
-            "tMTitle": {"xcen": 0, "font": 1},
-            "tMInterpret": {"xcen": 0, "font": 0},
+            # The landscape rail hangs beside the sleeve; its two lines are centred in
+            # it, the way the near full-width portrait ones are. The rail ends with the
+            # volume row at 437.
+            "tMTitle": {"xcen": 1, "font": 1},
+            "tMInterpret": {"xcen": 1, "font": 0},
         },
         "row": {f"r{i + 1}Slider": _ROW_SLIDER for i in range(5)},
+        # The top line's storage matches ``WeatherPage.TOP_LINE``: 40 bytes over 196 px at
+        # font 1, so a two-entry line is cut by the width it is shown in, not by its storage.
+        "weather": {"tTop": {"txt_maxl": 40}},
         # Send Component ID 2 (on press): tapping the time advances the clock's
         # cards. The portrait HMI copies it from this project (SIBLING_HMI).
         "clock": {"tTime": {"sendkey": 2}},

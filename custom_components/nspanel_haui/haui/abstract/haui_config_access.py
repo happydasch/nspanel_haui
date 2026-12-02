@@ -211,8 +211,7 @@ class HAUIConfigAccess:
         Returns:
             str: rendered template string
         """
-        # Bare {{ ... }} / {% ... %} templates are rendered directly; the
-        # legacy "template:" prefix is not recognized as a template marker.
+        # Bare {{ ... }} / {% ... %} templates are rendered directly.
         if "{{" in template or "{%" in template:
             splitted_string = template.rpartition("}")
             # ATT: there seems to be an encoding problem if the template is too short

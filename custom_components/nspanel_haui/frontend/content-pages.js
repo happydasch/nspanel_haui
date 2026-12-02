@@ -3,20 +3,19 @@
  *
  * A page is a text or a picture, the display shows one at a time and the header's
  * inner right button turns them (`haui/page/info.py`). The stored value is a list of
- * entries - `{type: "text", text}` and `{type: "image", image}` - and a panel saved
- * before the option was a list holds text instead, which reads as the one page it
- * used to be. `parse_pages` in Python reads the same two shapes, so this module's
- * `contentPages` must keep answering what that one does.
+ * entries - `{type: "text", text, size}` and `{type: "image", image}` - which Python's
+ * `parse_pages` reads, so this module's `contentPages` must keep answering what that
+ * one does.
  */
 import { html, nothing } from './lit-import.js';
 import { t } from './localize.js';
 import { addButton, iconButton } from './ui/button.js';
+import { renderSelect } from './form-field-controls.js';
 
 const TEXT = 'text';
 const IMAGE = 'image';
-/** `image:` and `text:` mark the kind of a line saved before the option was a list. */
-const PICTURE_PREFIX = /^image\s*:/i;
-const TEXT_PREFIX = /^text\s*:/i;
+/** The size a page pins when it names none: the automatic one. */
+const DEFAULT_SIZE = 'auto';
 
 /**
  * Whether a stored entry is one of the option's pages.
@@ -30,20 +29,14 @@ export function isContentPage(value) {
 }
 
 /**
- * The pages a stored value holds, each `{type: 'text', text}` or
+ * The pages a stored value holds, each `{type: 'text', text, size}` or
  * `{type: 'image', image}`, empty ones dropped.
  * @param {any} value
- * @returns {Array<{type: string, text?: string, image?: string}>}
+ * @returns {Array<{type: string, text?: string, image?: string, size?: string}>}
  */
 export function contentPages(value) {
-  if (Array.isArray(value) && value.some(isContentPage)) {
-    return value.filter(isContentPage).map(pageFromEntry).filter(Boolean);
-  }
-  const entries = savedLines(value).map(savedPage).filter(Boolean);
-  if (entries.some((entry) => entry.type === IMAGE)) return entries;
-  // A panel without a picture keeps showing all its lines as the one text it fitted.
-  const text = entries.map((entry) => entry.text).join('\n');
-  return text ? [{ type: TEXT, text }] : [];
+  if (!Array.isArray(value)) return [];
+  return value.filter(isContentPage).map(pageFromEntry).filter(Boolean);
 }
 
 /** One stored entry as a page, or null when it holds nothing to show. */
@@ -53,30 +46,11 @@ function pageFromEntry(value) {
     return image ? { type: IMAGE, image } : null;
   }
   const text = String(value.text || '').trim();
-  return text ? { type: TEXT, text } : null;
-}
-
-/** The lines an older content option holds: a textarea keeps one per line. */
-function savedLines(value) {
-  if (typeof value === 'string') return value.split('\n');
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((entry) =>
-    String(typeof entry === 'string' ? entry : entry?.item || '').split('\n'),
-  );
-}
-
-/** One saved line as a page, with its `image:`/`text:` marker read. */
-function savedPage(line) {
-  const stripped = String(line).trim();
-  if (!stripped) return null;
-  const picture = stripped.match(PICTURE_PREFIX);
-  if (picture) {
-    const image = stripped.slice(picture[0].length).trim();
-    return image ? { type: IMAGE, image } : null;
-  }
-  const text = stripped.match(TEXT_PREFIX);
-  const body = text ? stripped.slice(text[0].length).trim() : stripped;
-  return body ? { type: TEXT, text: body } : null;
+  if (!text) return null;
+  const size = String(value.size || '').trim().toLowerCase();
+  return size && size !== DEFAULT_SIZE
+    ? { type: TEXT, text, size }
+    : { type: TEXT, text };
 }
 
 /** The heading of a page, `Page 2 (picture)`. */
@@ -189,16 +163,41 @@ export function renderContentPagesField(host, opt, currentValue) {
     `;
   };
 
-  const renderText = (entry, index, fieldId) => html`
+  const renderText = (entry, index, fieldId) => {
+    // A size no longer offered (an older build's, a hand-written value) reads as the
+    // automatic one instead of leaving the select blank.
+    const sizes = opt.choices || [];
+    const size = sizes.some((choice) => choice.value === entry.size)
+      ? entry.size
+      : DEFAULT_SIZE;
+    return html`
     <textarea
       id=${fieldId}
       .value=${entry.text || ''}
-      @input=${(e) =>
+      @input=${(e) => {
+        const text = e.target.value;
+        // The size a page pinned stays with it while its text changes.
         mutate((list) => {
-          list[index] = { type: TEXT, text: e.target.value };
-        })}
+          list[index] = { ...list[index], type: TEXT, text };
+        });
+      }}
     ></textarea>
+    <div class="haui-field">
+      <label for=${`${fieldId}-size`}>${t('Text size')}</label>
+      ${renderSelect(`${fieldId}-size`, size, sizes, (chosen) => {
+        mutate((list) => {
+          const page = { ...list[index], type: TEXT };
+          if (chosen === DEFAULT_SIZE) delete page.size;
+          else page.size = chosen;
+          list[index] = page;
+        });
+      })}
+      <div class="haui-field-hint">
+        ${t('Auto gives the page the largest of three fonts its text fits in.')}
+      </div>
+    </div>
   `;
+  };
 
   return html`
     <div class="haui-field" id=${id}>

@@ -17,8 +17,9 @@ _BG = {"bco": PAGE_BACKGROUND}
 # the HMIs compile it): the hub repaints it with ``component_background``, so the value
 # is only the stand-in the editor and the pre-render page show.
 _CARD = {"bco": 12678}
-# The hub writes the clock and weather pages' readings in ``header_text``.
-_HEADER_TEXT = {"pco": 65535}
+# The clock and weather pages' three reading lines, compiled white: the hub paints them
+# in the panel's own theme ``text`` colour before their first frame.
+_READING_TEXT = {"pco": 65535}
 _FLAT = {"bco": PAGE_BACKGROUND, "bco2": PAGE_BACKGROUND}  # pressed state stays flat
 
 
@@ -34,10 +35,12 @@ def _numbered(template: str, count: int) -> list[str]:
 THEME_ATTRS: Attrs = {
     "blank": _on_page("blank"),
     "light": {
-        **_on_page("light", *_numbered("btLightFnc{n}", 4), "tInfo"),
+        **_on_page(
+            "light", *_numbered("btLightFnc{n}", 4), *map(str, _numbered("bAdd{n}", 4)), "tInfo"
+        ),
         "bPower": _FLAT,
     },
-    "cover": _on_page("cover", "bUp", "bStop", "bDown", "tInfo"),
+    "cover": _on_page("cover", "bUp", "bStop", "bDown", "tInfo", *_numbered("bAdd{n}", 4)),
     "media": {
         # The sleeve is a card, not a hole in the page: it is compiled in the card
         # colour (the same stand-in a slider's rail uses) and the hub keeps it the
@@ -62,9 +65,7 @@ THEME_ATTRS: Attrs = {
     "qr": _on_page(
         "qr", *[f"q{n}{part}" for n in (1, 2) for part in ("Icon", "Title", "Text", "TextAdd")]
     ),
-    "vacuum": _on_page(
-        "vacuum", "bFan", "bAction", "bHome", "bLocate", "tStatus", *_numbered("bEntity{n}", 6)
-    ),
+    "vacuum": _on_page("vacuum", "bFan", "bAction", "bHome", "bLocate", "tStatus"),
     "climate": _on_page(
         "climate",
         "tTemp",
@@ -105,8 +106,8 @@ THEME_ATTRS: Attrs = {
             for part in ("Icon", "Name", "BtnUp", "BtnStop", "BtnDown", "SliderTxt", "BtnText")
         ],
     ),
-    "clock": {"tMainText": _HEADER_TEXT, "tSubText": _HEADER_TEXT},
-    "weather": {"tMainText": _HEADER_TEXT, "tSubText": _HEADER_TEXT},
+    "clock": {"tTop": _READING_TEXT},
+    "weather": {"tTop": _READING_TEXT},
 }
 
 

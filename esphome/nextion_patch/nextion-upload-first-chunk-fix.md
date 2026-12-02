@@ -1,9 +1,14 @@
 # Nextion TFT upload retry fix (`upload_first_chunk_sent_`) — plan
 
-Status 2026-11-20: the fix is committed in the vendored component, which is now
+Status 2026-12-02: the fix is committed in the vendored component, which is now
 rebased on ESPHome 2026.11.0 with only this fix (the release carries #17744 and
-#21435). The firmware compiles against 2026.11.0 (ESP-IDF), tests, lint and the
-docs build pass. Not tested on hardware yet, and nothing is filed upstream yet.
+#21435). The firmware no longer uses the patch-only upload APIs: the error
+reasons, display-fault flag and progress callback were removed. The 115200-bps
+retry now lives in `prepare_tft_upload`, using the stock `upload_tft(115200)`
+after power-cycling the display and re-enabling `bkcmd=3`; only the reset is in
+the patch. The firmware compiles against 2026.11.0 (ESP-IDF), tests, lint and
+the docs build pass. Not tested on hardware yet, and nothing is filed upstream
+yet.
 
 ## The bug
 

@@ -28,7 +28,7 @@ panel and the idle panels. Search by title, key or type, and select a row to see
   it. Extended popups stay with the source device.
 - **Reorder** a row by its grip, also between Navigation and Hidden.
 
-A panel whose saved options no longer fit its type shows **Check settings**. The fixed panels
+A panel whose saved options do not fit its type shows **Check settings**. The fixed panels
 **System**, **Blank**, **Settings** and **About** cannot be changed and are not listed.
 
 === "Light"
@@ -81,8 +81,8 @@ A panel with **Show in navigation** off opens *on top of* the current panel; clo
 where you came from. Any panel type can be used this way, which suits detail views and sub-pages.
 
 The built-in popups open the same way: the entity popups (`popup_light`, `popup_media_player`,
-`popup_vacuum`, `popup_climate`, `popup_cover`, `popup_timer`, `popup_alarm`, `popup_camera`),
-`popup_notify`, `popup_select` and `popup_unlock`, plus Settings and About.
+`popup_vacuum`, `popup_climate`, `popup_cover`, `popup_fan`, `popup_timer`, `popup_alarm`,
+`popup_camera`), `popup_notify`, `popup_select` and `popup_unlock`, plus Settings and About.
 
 ### Header buttons
 

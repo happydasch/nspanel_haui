@@ -81,8 +81,11 @@ export function latestEvents(events, limit = Infinity) {
   return [...latest.values()];
 }
 
+// Filled glyphs, one shape per level: in the badge an outline triangle smeared into the tint and
+// a warning read as a broken circle, and a shape of its own keeps an error from being amber's
+// only cue. `icon()` takes the `mdi:` form for a glyph the shared map does not name.
 const LEVEL_ICONS = Object.freeze({
-  error: 'alert', warning: 'alert', warn: 'alert', debug: 'bug-outline',
+  error: 'mdi:alert-octagon', warning: 'mdi:alert', warn: 'mdi:alert', debug: 'bug-outline',
 });
 
 /** The level a screen reader says first; sighted users read it from the icon's colour. */

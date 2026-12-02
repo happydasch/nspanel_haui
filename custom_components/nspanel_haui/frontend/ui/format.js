@@ -79,3 +79,18 @@ export function durationLabel(seconds) {
   const minutes = Math.round(seconds / 60);
   return minutes === 1 ? t('1 minute') : t('{count} minutes').replace('{count}', String(minutes));
 }
+
+/**
+ * A file's length as the editor names it: `46 KB`, `11.8 MB`. It sizes the
+ * update file the user just chose, so a wrong pick (a repair file for a full
+ * one) is visible before anything is uploaded.
+ * @param {number} bytes
+ */
+export function fileSizeLabel(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return t('Unknown');
+  if (bytes < 1024) return t('{size} B').replace('{size}', String(Math.round(bytes)));
+  if (bytes < 1024 * 1024) {
+    return t('{size} KB').replace('{size}', String(Math.round(bytes / 1024)));
+  }
+  return t('{size} MB').replace('{size}', (bytes / (1024 * 1024)).toFixed(1));
+}

@@ -35,10 +35,11 @@ DEVICE_CONFIG: dict[str, Any] = {
     "esphome_device_id": "",  # ESPHome device ID when matched to an existing ESPHome device
     "enabled": True,  # device can be disabled to hide from runtime without deleting config
     "locale": "en_US",
-    # time/date formatting (empty = inherit the hub-level default from DEFAULT_CONFIG)
+    # Time and date formatting: empty inherits the hub default, then the locale
+    # default from ``haui/utils/locale_data.py``.  One pattern each, drawn
+    # everywhere; a panel that has no room for it uses its own compact form.
     "time_format": "",
     "date_format": "",
-    "date_format_locale": "",
     # hardware buttons
     "button_left_entity": "",
     "button_right_entity": "",
@@ -94,10 +95,10 @@ DEVICE_CONFIG: dict[str, Any] = {
     "brightness_dim": None,
     # Schedule windows override sound, brightness, dimming and display-off; the
     # first entry containing now applies. Entry: {"start": "21:00", "end":
-    # "sunrise", "end_offset": -30, "sound": False, "brightness": 20,
-    # "brightness_dim": 5, "display_off": True, "timeout_dimming": 10,
-    # "timeout_display_off": 30}; a None value falls back to the device setting.
-    # Offsets are minutes, -720..720.
+    # "sunrise", "end_offset": -30, "sound": False, "auto_dimming": False,
+    # "brightness": 20, "brightness_dim": 5, "display_off": True,
+    # "timeout_dimming": 10, "timeout_display_off": 30}; a None value falls back
+    # to the device setting. Offsets are minutes, -720..720.
     "schedule": [],
     "sound_on_startup": False,
     # Active semantic colour definitions (built-ins or saved themes).
@@ -105,35 +106,15 @@ DEVICE_CONFIG: dict[str, Any] = {
     "theme_id": "dark",
     "sound_on_notification": False,
     "persistent_sound_interval": 5,  # seconds between repeats for persistent notifications
-    # Display model: EU landscape or US portrait/landscape; selects the TFT asset.
+    # Display model: EU landscape or US portrait/landscape; selects the layout.
+    # The firmware's Display Model select mirrors it, and the TFT asset comes
+    # from the release manifest's per-model assets.
     "display_model": "eu",
 }
 
-# TFT asset per display model: only the US portrait mount needs the rotated one.
-DISPLAY_MODEL_TFT_FILENAME: dict[str, str] = {
-    "eu": "nspanel_haui.tft",
-    "us": "nspanel_haui_portrait.tft",
-}
-
-
-def tft_filename_for_model(display_model: str | None, default: str = "nspanel_haui.tft") -> str:
-    """Return the TFT asset filename the given display model needs.
-
-    Args:
-        display_model: The device's ``display_model`` value.  Unknown or empty
-            values (e.g. a fresh config before the option ships) fall back to
-            the landscape TFT so existing installs keep updating.
-        default: Filename to return for unknown models.
-
-    Returns:
-        str: TFT filename, e.g. ``nspanel_haui_portrait.tft`` for ``us``.
-    """
-    return DISPLAY_MODEL_TFT_FILENAME.get(str(display_model or "").lower(), default)
-
-
-def is_portrait_model(display_model: str | None) -> bool:
-    """Return whether ``display_model`` runs the rotated portrait TFT layout."""
-    return tft_filename_for_model(display_model) == DISPLAY_MODEL_TFT_FILENAME["us"]
+# Display models that mount the panel portrait and run the rotated TFT layout.
+# Mirrors ``PORTRAIT_MODELS`` in ``frontend/constants.js``.
+PORTRAIT_MODELS: tuple[str, ...] = ("us",)
 
 
 # Fields synced from the store, minus meta-fields handled elsewhere.
@@ -141,10 +122,97 @@ DEVICE_CONFIG_FIELDS: list[str] = [
     k for k in DEVICE_CONFIG if k not in ("name", "panels", "esphome_device_id")
 ]
 
+# A longer strftime pattern is a paste accident, not a format.
+MAX_FORMAT_LENGTH = 64
+
+# The settings that hold a strftime pattern: the clock and the date.
+FORMAT_OPTION_KEYS: tuple[str, ...] = ("time_format", "date_format")
+
+# The presets a format field offers; the editor adds its "Default" and
+# "Custom..." entries.  ``frontend/constants.js`` mirrors them, and
+# ``tests/fixtures/format_presets.json`` keeps the two honest.
+FORMAT_PRESETS: dict[str, tuple[str, ...]] = {
+    "date": ("%d.%m.", "%d.%m.%Y", "%m/%d/%Y", "%b %d, %Y", "%d %B %Y", "%A, %d. %B %Y"),
+    "time": ("%H:%M", "%I:%M %p", "%I:%M"),
+}
+
 # Hub-scoped display defaults: the config entry's ``options`` keys that every
 # panel inherits when its own value is empty, and that are editable outside the
 # editor's per-device settings.  They overlay the root of the config dict.
-HUB_OPTION_KEYS: tuple[str, ...] = ("time_format", "date_format", "date_format_locale")
+HUB_OPTION_KEYS: tuple[str, ...] = FORMAT_OPTION_KEYS
+
+# The retired ``date_format_locale`` setting: it named a layout of the date that
+# applied only while no exact pattern was stored.
+LEGACY_DATE_LAYOUT_KEY = "date_format_locale"
+
+# The retired layouts that named a weekday and nothing else, the pre-rename
+# ``E``/``EEEE`` included.  A weekday is a pattern in every language, so these
+# need no locale.
+LEGACY_WEEKDAY_LAYOUTS: dict[str, str] = {
+    "weekday_full": "%A",
+    "weekday_short": "%a",
+    "EEEE": "%A",
+    "E": "%a",
+}
+
+# The retired layouts that named only a length of the date.  The one date format
+# has no lengths: each stands for the language's own date.
+LEGACY_LAYOUT_LENGTHS: frozenset[str] = frozenset({"full", "long", "medium", "short"})
+
+
+def is_portrait_model(display_model: str | None) -> bool:
+    """Return whether ``display_model`` runs the rotated portrait TFT layout."""
+    return str(display_model or "").lower() in PORTRAIT_MODELS
+
+
+def validate_format(value: str) -> bool:
+    """Whether *value* can be stored as a display pattern.
+
+    An empty value means "default", so it is always valid; anything else has to
+    be a strftime pattern with at least one directive.
+
+    Args:
+        value: The pattern a user typed or picked.
+
+    Returns:
+        bool: True when the value may be stored.
+    """
+    return not value or ("%" in value and len(value) <= MAX_FORMAT_LENGTH)
+
+
+def migrate_legacy_formats(cfg: dict[str, Any]) -> bool:
+    """Fold the retired date layout into the one date format.
+
+    ``date_format_locale`` named a layout that applied only while no exact
+    pattern was stored, so it is read only when ``date_format`` is empty: a
+    weekday layout becomes ``%A``/``%a``, a length the language's own date.  The
+    key is deleted either way.
+
+    Args:
+        cfg: A device config or a hub options dict, modified in place.
+
+    Returns:
+        bool: Whether anything changed.
+    """
+    if LEGACY_DATE_LAYOUT_KEY not in cfg:
+        return False
+    layout = str(cfg.pop(LEGACY_DATE_LAYOUT_KEY) or "").strip()
+    if not layout or str(cfg.get("date_format") or "").strip():
+        return True
+    locale = str(cfg.get("locale") or "").strip()
+    if layout in LEGACY_WEEKDAY_LAYOUTS:
+        cfg["date_format"] = LEGACY_WEEKDAY_LAYOUTS[layout]
+    elif layout in LEGACY_LAYOUT_LENGTHS:
+        # A length named the language's date, which is what an empty value means
+        # anyway; only a config with a language of its own pins that date, so a
+        # hub's options leave each panel its own.
+        if locale:
+            from .utils.locale_data import date_default
+
+            cfg["date_format"] = date_default(locale)
+    else:
+        _LOGGER.warning("Dropped the retired date layout %r: the date format replaces it", layout)
+    return True
 
 
 def hub_options(options: Mapping[str, Any] | None) -> dict[str, str]:
@@ -152,7 +220,8 @@ def hub_options(options: Mapping[str, Any] | None) -> dict[str, str]:
 
     An absent or blank option means "keep the built-in default from
     ``DEFAULT_CONFIG``", so a stored options dict can never leave a root key
-    empty or invalid.
+    empty or invalid.  The retired date layout is folded into ``date_format``
+    first, so a hub saved before it keeps the date it showed.
 
     Args:
         options: The config entry's ``options`` mapping, or ``None``.
@@ -160,9 +229,11 @@ def hub_options(options: Mapping[str, Any] | None) -> dict[str, str]:
     Returns:
         dict[str, str]: Known option keys with a non-blank string value.
     """
+    migrated: dict[str, Any] = dict(options or {})
+    migrate_legacy_formats(migrated)
     resolved: dict[str, str] = {}
     for key in HUB_OPTION_KEYS:
-        value = (options or {}).get(key)
+        value = migrated.get(key)
         if isinstance(value, str) and value.strip():
             resolved[key] = value
     return resolved

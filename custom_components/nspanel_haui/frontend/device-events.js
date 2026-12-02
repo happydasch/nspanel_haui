@@ -69,12 +69,12 @@ export async function addDevices(host, devices) {
   return added;
 }
 
-/** Install a TFT the update surface chose (release, URL or local file). */
+/** Install a TFT the update surface chose: the release version, or a local file. */
 export async function installTft(host, e) {
   const name = e.detail?.name;
   if (!name) return;
+  let uploadError = '';
   try {
-    if (e.detail.file) host._showToast(t("Uploading local TFT file…"), "success");
     const result = e.detail.file
       ? await host.api.updates.upload(host.entryId, name, "tft", e.detail.file)
       : await host.api.updates.installTft(host.entryId, name, e.detail.version, e.detail.url);
@@ -85,7 +85,7 @@ export async function installTft(host, e) {
     const update = result.update;
     if (update?.state === "error") {
       const message = update.last_error || t("TFT update failed");
-      if (e.detail.file) e.target?._finishLocalUpload?.(message);
+      uploadError = message;
       host._showToast(message, "error");
       return;
     }
@@ -93,7 +93,7 @@ export async function installTft(host, e) {
     const count = result.devices_updated?.length || 0;
     if (failed.length) {
       const firstError = failed[0]?.error || t("TFT update failed");
-      if (e.detail.file) e.target?._finishLocalUpload?.(firstError);
+      uploadError = firstError;
       host._showToast(
         t('TFT update failed for {count} device(s): {error}')
           .replace('{count}', failed.length)
@@ -102,7 +102,6 @@ export async function installTft(host, e) {
       );
       return;
     }
-    if (e.detail.file) e.target?._finishLocalUpload?.();
     // A start is not a success: the panel only answers with the outcome later
     // (the update entity and the row show it), so this stays informational.
     if (name === "*") {
@@ -111,11 +110,29 @@ export async function installTft(host, e) {
       host._showToast(t('Install started on "{name}"').replace('{name}', _friendlyName(host, name)), "info");
     }
   } catch (err) {
-    if (e.detail.file) {
-      e.target?._finishLocalUpload?.(err.message || t("Failed to install the TFT"));
-    }
-    host._showToast(err.message || t("Failed to install the TFT"), "error");
+    uploadError = err.message || t("Failed to install the TFT");
+    host._showToast(uploadError, "error");
+  } finally {
+    settleLocalUpload(e, uploadError);
   }
+}
+
+/**
+ * End a local upload on the picker that started it.
+ *
+ * The picker hands this over with the event (`onSettled`), which survives being
+ * handled by a wrapper; the element that dispatched it is the fallback for a
+ * listener that emits the event itself.
+ * @param {{ detail?: any, target?: any }} e
+ * @param {string} error
+ */
+function settleLocalUpload(e, error) {
+  if (!e.detail?.file) return;
+  if (typeof e.detail.onSettled === "function") {
+    e.detail.onSettled(error);
+    return;
+  }
+  e.target?._finishLocalUpload?.(error);
 }
 
 /**
@@ -149,26 +166,25 @@ export async function repairDisplay(host, e) {
 export async function installFirmware(host, e) {
   const name = e.detail?.name;
   if (!name) return;
+  let uploadError = '';
   try {
-    if (e.detail.file) host._showToast(t("Uploading local firmware file…"), "success");
     const result = e.detail.file
       ? await host.api.updates.upload(host.entryId, name, "firmware", e.detail.file)
       : await host.api.updates.installFirmware(host.entryId, name, e.detail.version, e.detail.url);
     const update = result.update;
     if (update?.firmware_install_error) {
-      if (e.detail.file) e.target?._finishLocalUpload?.(update.firmware_install_error);
-      host._showToast(update.firmware_install_error, "error");
+      uploadError = update.firmware_install_error;
+      host._showToast(uploadError, "error");
       return;
     }
-    if (e.detail.file) e.target?._finishLocalUpload?.();
     host._showToast(
       t('Firmware update started for "{name}"').replace('{name}', _friendlyName(host, name)),
       "success",
     );
   } catch (err) {
-    if (e.detail.file) {
-      e.target?._finishLocalUpload?.(err.message || t("Failed to install firmware"));
-    }
-    host._showToast(err.message || t("Failed to install firmware"), "error");
+    uploadError = err.message || t("Failed to install firmware");
+    host._showToast(uploadError, "error");
+  } finally {
+    settleLocalUpload(e, uploadError);
   }
 }

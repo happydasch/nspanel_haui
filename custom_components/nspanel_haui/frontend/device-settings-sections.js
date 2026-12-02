@@ -121,7 +121,7 @@ function hardwareSummary(cfg) {
 function advancedSummary(cfg) {
   return [
     t('Log level: {level}').replace('{level}', String(cfg.log_level ?? '')),
-    t('page settle {seconds} s').replace('{seconds}', String(cfg.page_settle_delay ?? 0)),
+    t('page settle {seconds} s').replace('{seconds}', String(cfg.page_settle_delay)),
   ].join(' · ');
 }
 

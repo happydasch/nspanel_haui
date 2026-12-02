@@ -359,6 +359,19 @@ test("Forward into a device closes Fleet's Logs sidebar", () => {
   assert.deepEqual(editor._store.getState().ui.overlays, []);
 });
 
+test("Forward into a device closes the settings a schedule row opened on Fleet", () => {
+  const editor = routedEditor(TWO_DEVICES);
+  editor._store.actions.setRoute({ view: 'fleet' });
+  editor._store.actions.pushOverlay({
+    kind: 'device-settings', anchorKey: 'device-settings', subject: 'kitchen', draft: null,
+  });
+
+  editor._store.actions.setRoute({ view: 'device', device: 'hall', panelView: 'preview' });
+  editor._store.actions.setStatusPolling(null);
+
+  assert.deepEqual(editor._store.getState().ui.overlays, []);
+});
+
 test('an editor stops polling when detached and resumes when reattached', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const editor = document.createElement('nspanel-haui-editor');
@@ -391,20 +404,25 @@ test('an editor stops polling when detached and resumes when reattached', async 
   assert.ok(statusRequests() > before);
 });
 
-test('Settings opened from Fleet add a history entry, so Back returns to Fleet', async () => {
+test('Settings opened from Fleet stay on Fleet, and leaving closes them', async () => {
   const editor = routedEditor(TWO_DEVICES);
   editor._store.actions.setRoute({ view: 'fleet' });
   editor._store.actions.selectDevice('hall');
   editor._store.actions.setStatusPolling(null);
 
   editor.api.devices.settings = async () => ({ config: {} });
-  editor._openSettings();
+  editor._openSettings(['screen']);
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.deepEqual(editor.navigations, ['hall']);
-  assert.deepEqual(editor.replaced, [false]);
-  assert.equal(editor._store.getState().ui.overlays.at(-1)?.kind, 'device-settings');
+  // The sidebar is the whole of it: no device page behind it, so no history entry either.
+  assert.deepEqual(editor.navigations, []);
+  assert.deepEqual(editor._store.getState().ui.route.view, 'fleet');
+  assert.deepEqual(editor._store.getState().ui.overlays.map(({ kind, subject }) => [kind, subject]),
+    [['device-settings', 'hall']]);
+  assert.equal(editor._deviceSettingsSection, 'screen');
 
-  editor._store.actions.setRoute({ view: 'fleet' });
+  // Leaving Fleet still closes it, as any other sidebar of the device left.
+  editor._navigateToDevice('hall');
+  assert.deepEqual(editor.navigations, ['hall']);
   assert.deepEqual(editor._store.getState().ui.overlays, []);
 });

@@ -43,29 +43,17 @@
         "data": {
           "name": "Hub-Name",
           "time_format": "Standard-Zeitformat",
-          "date_format": "Standard-Datumsformat",
-          "date_format_locale": "Standard-Datumslayout je Sprache"
+          "date_format": "Standard-Datumsformat"
         },
         "data_description": {
-          "date_format_locale": "Wird verwendet, wenn das Datumsformat eines Panels auf Standard steht."
+          "time_format": "Jede Uhr und jeder Zeitstempel. Leer behält die Zeit der Sprache; ein strftime-Muster wie %H:%M oder %I:%M %p.",
+          "date_format": "Jedes Datum auf dem Display, auch die Zeile unter der Uhr. Leer behält das Datum der Sprache; ein strftime-Muster wie %d.%m.%Y."
         }
       }
     },
     "error": {
       "empty_name": "Gib dem Hub einen Namen.",
       "invalid_format": "Verwende ein strftime-Muster mit mindestens einer %-Direktive (zum Beispiel %H:%M)."
-    }
-  },
-  "selector": {
-    "date_format_locale": {
-      "options": {
-        "full": "Voll",
-        "long": "Lang",
-        "medium": "Mittel",
-        "short": "Kurz",
-        "weekday_short": "Wochentag (kurz)",
-        "weekday_full": "Wochentag (lang)"
-      }
     }
   },
   "services": {

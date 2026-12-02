@@ -187,8 +187,8 @@ bool Nextion::upload_tft(uint32_t baud_rate, bool exit_reparse) {
   }
 
   this->connection_state_.is_updating_ = true;
-  // A failed upload leaves this set (a successful one reboots); clear it so a
-  // retry in the same boot requests the 4 KB first chunk, not the whole file.
+  // A failed upload leaves this set; the next attempt in the same boot must
+  // ask for the 4 KB first range again.
   this->upload_first_chunk_sent_ = false;
 
   if (exit_reparse) {

@@ -21,12 +21,13 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
+from time import monotonic
 from typing import Any
 
 from ...haui.controller.update import HAUIUpdateController
 from ...haui.device import HAUIDevice
 from ...haui.mapping.const import ESP_NS_EVENT, ESPEvent, ESPResponse, ServerRequest
-from ...haui.utils.draw_wire import DRAW_FORMAT_PACKED, DRAW_PIPELINE, decode_program
+from ...haui.picture.draw_wire import DRAW_FORMAT_PACKED, DRAW_PIPELINE, decode_program
 from ...hub.adapter import ItemProxy
 from ...hub.app import NSPanelHAUI
 from .button_entities import (
@@ -45,6 +46,12 @@ Sink = Callable[[dict[str, Any]], None]
 
 # Same value as the firmware's ``$heartbeat_interval`` substitution.
 HEARTBEAT_INTERVAL = 5
+
+# A camera stream's numbers move with every frame it paints, and the editor draws
+# the Diagnostics card again for each report of them: one a second is what a
+# reader can follow, and it matches the status poll the panel's own numbers come
+# with.
+STREAM_REPORT_INTERVAL = 1.0
 
 # Firmware actions forwarded to the browser as ``{"type": "action", ...}``.
 _FORWARDED_ACTIONS = frozenset(
@@ -115,6 +122,8 @@ class InertUpdateController(HAUIUpdateController):
         version: str | None,
         url: str | None,
         on_complete: Callable[[dict[str, Any]], None],
+        *,
+        size: int | None = None,
     ) -> None:
         on_complete(self.install_tft(version))
 
@@ -137,7 +146,7 @@ class InertUpdateController(HAUIUpdateController):
     def install_tft(self, version: str | None = None) -> dict[str, Any]:
         return {"state": "error", "version": version, "last_error": "virtual panel"}
 
-    def install_tft_url(self, url: str) -> dict[str, Any]:
+    def install_tft_url(self, url: str, size: int | None = None) -> dict[str, Any]:
         return {"state": "error", "version": None, "last_error": "virtual panel"}
 
 
@@ -178,6 +187,10 @@ class VirtualESPHomeProxy:
         self._draw_pending: tuple[int, list[str]] | None = None
         #: The timer that reports the streaming program's fence.
         self._draw_timer: str | None = None
+        #: The camera stream's numbers as last reported, and when (throttled to
+        #: ``STREAM_REPORT_INTERVAL``): they move with every frame.
+        self._stream_reported: dict[str, Any] | None = None
+        self._stream_report_at = 0.0
         # Debug switch: the next slice is drawn and then refused, so the preview
         # can be put through the failure path a real panel has (#: see publish).
         self.refuse_next_slice = False
@@ -221,7 +234,7 @@ class VirtualESPHomeProxy:
             self._stream_program(self._program_runs(value), seq=0)
         elif name == "draw_queue":
             # The hub sends one slice, packed for this firmware's ``draw_format``
-            # (``haui/utils/draw_wire.py``), numbered so its fence can name it;
+            # (``haui/picture/draw_wire.py``), numbered so its fence can name it;
             # the browser paints display commands, exactly as the panel decodes
             # them.
             queued = value if isinstance(value, dict) else {"program": value}
@@ -263,6 +276,7 @@ class VirtualESPHomeProxy:
             _LOGGER.debug("Virtual panel ignored '%s'", name)
         self._report_idle()
         self._report_entities()
+        self._report_camera_stream()
         return True
 
     def publish_detached(self, name: str, value: Any = "") -> None:
@@ -291,6 +305,34 @@ class VirtualESPHomeProxy:
         if idle != self._idle:
             self._idle = idle
             self._sink({"type": "idle", "active": idle})
+
+    def _report_camera_stream(self) -> None:
+        """Tell the browser what this app's camera stream is doing, if anything.
+
+        The Diagnostics card reads a camera stream's numbers from the status of
+        the app it describes, and the panel's own app answers that poll. A
+        Simulated preview runs its stream on this app, on a virtual display, so
+        the numbers it draws with are reported here instead - the same
+        ``stream_snapshot`` the panel's status carries.
+
+        A stream that paints nothing (a still scene) and one that stopped leave
+        no display output behind, so the heartbeat tick reports them too; the
+        report is held back to one a second, and to a change, because the editor
+        draws the card again for each one it receives.
+        """
+        now = monotonic()
+        if now - self._stream_report_at < STREAM_REPORT_INTERVAL:
+            return
+        # The stream registry lives with the hub's camera stream, which a preview
+        # only touches once a page hands its picture area over.
+        from ...hub.camera_stream import stream_snapshot  # noqa: PLC0415
+
+        snapshot = stream_snapshot(self._app)
+        if snapshot == self._stream_reported:
+            return
+        self._stream_reported = snapshot
+        self._stream_report_at = now
+        self._sink({"type": "camera_stream", "stream": snapshot})
 
     # firmware side
 
@@ -394,10 +436,20 @@ class VirtualESPHomeProxy:
     def _start_heartbeat(self) -> None:
         if self._heartbeat_handle is None:
             self._heartbeat_handle = self._app.run_every(
-                lambda _kwargs: self.emit(ServerRequest.HEARTBEAT),
+                self._beat,
                 f"now+{HEARTBEAT_INTERVAL}",
                 HEARTBEAT_INTERVAL,
             )
+
+    def _beat(self, _kwargs: Any = None) -> None:
+        """The hub→device beat, and the camera stream's slower readings with it.
+
+        A stream that paints nothing new still has numbers worth watching (its
+        rate, what a frame cost, what it dropped), and its own frames are the
+        only other thing that would report them.
+        """
+        self.emit(ServerRequest.HEARTBEAT)
+        self._report_camera_stream()
 
     def _device_state(self) -> dict[str, Any]:
         return {

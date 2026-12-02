@@ -31,8 +31,8 @@ from .adapter import HAAdapter
 from .media_cover import CoverPrograms
 
 if TYPE_CHECKING:
-    from ..haui.utils.image_program import Rect
-    from ..haui.utils.image_stream import PictureQuality
+    from ..haui.picture.image_program import Rect
+    from ..haui.picture.image_stream import PictureQuality
 
 
 class ControllerDict(TypedDict, total=True):
@@ -241,7 +241,8 @@ class NSPanelHAUI(HAAdapter):
                 key for key in auto_settings if self.device.get(key) != device_cfg[key]
             }
             if self.device.get("schedule") and not device_cfg["schedule"]:
-                # The schedule set the display-off switch; hand it back to the setting.
+                # The schedule set both automatic switches; hand them back to the settings.
+                changed_auto_settings.add("use_auto_dimming")
                 changed_auto_settings.add("use_auto_display_off")
             for field in DEVICE_CONFIG_FIELDS:
                 self.device.config[field] = device_cfg[field]
@@ -357,7 +358,7 @@ class NSPanelHAUI(HAAdapter):
         """Have the camera stream paint its whole rectangle again (worker).
 
         A page that is drawn again puts its own widgets where the picture goes -
-        the placeholder, the theme's foregrounds - and only a whole paint of the
+        its view widget, the theme's foregrounds - and only a whole paint of the
         rectangle restores it. The stream does that itself
         (``camera_stream.repaint_page_stream``) rather than the page replaying the
         frame it remembers: replaying it would be a second paint path, can be cut
@@ -375,7 +376,7 @@ class NSPanelHAUI(HAAdapter):
         A card render replays the fills the panel received
         (``camera_page_frame``); once the stream has run long enough for its
         oldest fills to be trimmed, that replay cannot describe the area and the
-        card would show the page's placeholder for ever. It asks here instead, and
+        card would show an empty area for ever. It asks here instead, and
         the next render carries the picture - coalesced, because a card renders on
         a schedule and a whole paint is not free (``CameraStream.repaint_for_viewer``).
         """
@@ -472,19 +473,27 @@ class NSPanelHAUI(HAAdapter):
         )
 
     async def async_install_tft(
-        self, version: str | None = None, url: str | None = None
+        self, version: str | None = None, url: str | None = None, size: int | None = None
     ) -> dict[str, Any]:
-        """Install TFT after resolving its manifest off-worker."""
-        return await self._async_update_request("start_async_tft_install", version=version, url=url)
+        """Install TFT after resolving its manifest off-worker.
+
+        ``size`` is the length of a file the caller already holds — a local
+        upload — so the install's estimate needs no reading of the URL.
+        """
+        return await self._async_update_request(
+            "start_async_tft_install", version=version, url=url, size=size
+        )
 
     def start_async_tft_install(
         self,
         version: str | None,
         url: str | None,
         on_complete: Callable[[dict[str, Any]], None],
+        *,
+        size: int | None = None,
     ) -> None:
         """Queue a TFT install from app-worker code without blocking it."""
-        self.controller["update"].start_async_tft_install(version, url, on_complete)
+        self.controller["update"].start_async_tft_install(version, url, on_complete, size=size)
 
     async def async_repair_display(self) -> dict[str, Any]:
         """Repair the display: the release's repair TFT, then the one it needs."""
@@ -620,11 +629,14 @@ class NSPanelHAUI(HAAdapter):
         }
         result["idle_page"] = nav.idle_status() if nav is not None else None
         result["connection_health"] = conn.health() if conn else None
+        # Today's schedule windows, resolved on the worker: a sun boundary needs
+        # the app's own sun lookup, which waits on Home Assistant's event loop.
+        result["schedule"] = self.device.schedule_status() if self.device else None
 
         # Active state listeners on the current page
         active_listeners = []
         if nav is not None and nav.page is not None:
-            meta = getattr(nav.page, "_listener_meta", {})
+            meta = nav.page._listener_meta
             for handle, entry in meta.items():
                 active_listeners.append(
                     {

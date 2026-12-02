@@ -161,3 +161,28 @@ def test_power_button_sends_a_service_the_domain_provides(
     getattr(page, method)(HAUIItem(app, {"item": entity_id}))
 
     assert [call[0] for call in entity.calls] == [service]
+
+
+def test_a_skipped_item_leaves_its_tile_empty_and_later_items_in_place() -> None:
+    """A skip entry keeps its tile, so the tile after it stays where it is."""
+    app = PageApp(
+        {
+            "light.lamp": Entity("off", {"friendly_name": "Lamp"}),
+            "switch.fan": Entity("off", {"friendly_name": "Fan"}),
+        }
+    )
+    page = GridPage(app, {"page_id": 9})
+    page.set_panel(
+        HAUIPanel(
+            app,
+            {
+                "type": "grid",
+                "items": [{"item": "light.lamp"}, {"item": "skip"}, {"item": "switch.fan"}],
+            },
+        )
+    )
+
+    assert "vis g1Btn,1" in app.cmds
+    assert "vis g2Btn,0" in app.cmds
+    assert "vis g3Btn,1" in app.cmds
+    assert 'g3Name.txt="Fan"' in app.cmds

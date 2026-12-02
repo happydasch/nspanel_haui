@@ -235,3 +235,25 @@ test('opening the edit dialog resets the dialog session state', () => {
   assert.equal(host._editingPanel.data.key, 'clock_1');
   assert.equal(host._dialogVersion, 6);
 });
+
+test('a value slot left empty keeps its place, and trailing ones are dropped', () => {
+  const descriptor = {
+    options: [
+      { key: 'preset_count', kind: 'select' },
+      { key: 'position_presets', kind: 'list_ints' },
+    ],
+  };
+  const panel = {
+    type: 'cover',
+    key: 'cover_0',
+    preset_count: '3',
+    position_presets: [10, null, '80'],
+  };
+
+  const saved = Crud.buildPanelConfig(panel, descriptor);
+
+  assert.deepEqual(saved.position_presets, [10, null, 80]);
+
+  const cleared = Crud.buildPanelConfig({ ...panel, position_presets: [null, null, null] }, descriptor);
+  assert.equal(Object.hasOwn(cleared, 'position_presets'), false);
+});

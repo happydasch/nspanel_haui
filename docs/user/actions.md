@@ -146,8 +146,8 @@ Paints an image's rectangle back to the page's background colour, with the same 
 
 `nspanel_haui.start_camera_stream` keeps a camera's picture on the panel: it takes a snapshot a few
 times a second, works out which parts changed and draws only those. A still scene costs nothing and one
-person walking across a room costs a handful of rectangles per frame. It is a slow, soft picture, not
-video — the display has no framebuffer and no refresh control.
+person walking across a room costs a handful of rectangles per frame. It is a picture, not video —
+the display has no framebuffer and no refresh control.
 
 ### `nspanel_haui.start_camera_stream`
 
@@ -164,7 +164,7 @@ when the camera belongs to an automation rather than to a page.
 
 | Quality | Drawn in | Tries for | Best for |
 |---------|----------|-----------|----------|
-| `high` | 1-pixel blocks — the display's own pixels | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| `high` | 1-pixel target; detailed pictures may use 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
 | `mid` | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
 | `low` | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
@@ -180,13 +180,15 @@ data:
   quality: mid
 ```
 
-Detail and frames are one budget: a 480x268 rectangle is 480x268 blocks at `high` — one per display
-pixel, the finest the panel gets — against 160x90 at `mid`, so a face is recognisable and a number
-plate usually is not. The panel paints about 650 blocks a second, so a whole picture may cost a few
-seconds and no more (six at `high`, four at `mid`, three at `low`): a picture it cannot afford that fast
-is drawn a block coarser rather than late, and it is never smoothed to fit — the snapshot the camera
-sends is finer than the rectangle, which is where a photograph's grain goes. A scene that calms down
-asks for the blocks the coarse picture left out, a few seconds later.
+Quality sets target detail and update cadence; separate fill budgets limit frame updates and
+whole-picture passes. `high` targets the display's own pixels, while a detailed picture may
+settle on two-pixel blocks if one-pixel cells would take too many fills; `mid` uses 3-pixel blocks
+and `low` uses 6. The panel paints about 650 blocks a second. A High picture pass may spend up to
+ten seconds, with its coarse-to-fine startup layers adding up to about 1.7 seconds; simpler scenes
+finish faster. A moving scene can still be drawn coarser to keep the update within its separate
+budget, then adds the missing detail back after it calms. The 3x snapshot request gives each
+display pixel source pixels to average, and the fills use the panel's RGB565 colour rather than
+every RGB888 source shade.
 
 ### `nspanel_haui.stop_camera_stream`
 
@@ -281,21 +283,35 @@ data:
 A notification can carry **one** picture: a still `image` or a live `camera`. Give one or the other, not
 both; an empty field means none, so a script can pass either one unconditionally.
 
+The doorbell is the usual case: the bell opens the live camera over whatever the panel is showing,
+and the notification's `timeout` closes it again.
+
 ```yaml
-action: nspanel_haui.send_notification
-data:
-  title: Doorbell
-  icon: mdi:doorbell
-  camera: camera.front_door
-  sound: alert
-  timeout: 30
+# Show who is at the door while the bell rings.
+automation:
+  - alias: Show the doorbell on the panel
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.doorbell
+        to: "on"
+    actions:
+      - action: nspanel_haui.send_notification
+        data:
+          device: "abc123..."
+          title: Doorbell
+          message: Someone is at the front door
+          icon: mdi:doorbell
+          camera: camera.front_door
+          sound: alert
+          force_show: true
+          timeout: 30
 ```
 
 - The picture takes the popup's body area: beside the icon when the notification sets one, over the
   wider area when it does not. Title, buttons and **Dismiss** are untouched, and a picture has no
   pages — a long message is not paged while the picture is shown.
 - The message is drawn until the picture is on the display, then replaced by it. A notification
-  without a message says *Waiting for the camera* or names the picture's file meanwhile.
+  without a message shows an empty body: the picture's name and the camera's are not written there.
 - A live camera streams while its popup is open and stops when the popup closes, expires or you
   navigate away; a persistent notification re-opens every 60 seconds, so its picture starts fresh
   each time.
@@ -307,6 +323,9 @@ data:
 - A card render of the popup draws a still: a still `image` shows its picture's name (a card has
   nothing to fetch), and a `camera` popup a snapshot the hub plans for it. Live mode replays what the
   panel itself painted, camera frames included.
+
+To paint a camera into a rectangle of the current page without a popup, use
+[`start_camera_stream`](#a-camera-on-the-panel) instead.
 
 #### On the panel
 
@@ -417,8 +436,8 @@ data:
   display can hold or a server that ignores range requests is refused before the panel is asked to
   download. If Home Assistant itself cannot reach the address, the install still starts.
 - **Progress** goes from *checking* to *installing* to *done*, or to *error* with the reason, in the
-  **Updates** sidebar, **Diagnostics** and on the **HAUI Display** entity. Firmware from this release
-  reports a failed upload itself within seconds instead of after the 20-minute timeout.
+  **Updates** sidebar, **Diagnostics** and on the **HAUI Display** entity. A firmware that reports
+  its own upload events shows a failed upload within seconds, instead of after the 20-minute timeout.
 - **A file from a URL stays** until the firmware version changes or Home Assistant restarts. It has no
   version the hub can check: the install counts as done when the panel restarts after the upload, and
   an upload without a restart is reported as failed
@@ -482,9 +501,7 @@ the install and report failures.
 
 The firmware's own `esphome.<device>_upload_tft_url` action still uploads a file, but only the ESPHome
 log shows how it ended — prefer `update_tft` with `url`, which checks the address, tracks the install
-and reports the panel's failure. **From local file** in the **Updates** sidebar takes the same path. The
-former `esphome.<device>_upload_tft` action and the **Update Display** button no longer exist, see
-[upgrading](../develop/upgrading.md#045).
+and reports the panel's failure. **From local file** in the **Updates** sidebar takes the same path.
 
 ## Current Page Sensor
 

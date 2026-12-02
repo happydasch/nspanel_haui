@@ -5,7 +5,7 @@ without a panel, so a rectangle and a `quality` budget can be judged before an
 action is called.
 
 An image on the panel is not a picture: the hub reduces it to a bounded program
-of Nextion `fill` rectangles (`custom_components/nspanel_haui/haui/utils/image_program.py`)
+of Nextion `fill` rectangles (`custom_components/nspanel_haui/haui/picture/image_program.py`)
 and the firmware streams that to the display. A pass is one `fill` in the
 picture's own most common colour — its canvas, so a flat field and the margins of
 a fitted image cost nothing — followed by the blocks that differ from it. The run

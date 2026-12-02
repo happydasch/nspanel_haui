@@ -10,7 +10,7 @@ description: The popups that open over a panel and the panels that are always th
 Popups open on top of the current panel and close again. They are built in; you do not add them, and
 any of them can be changed for a device with **Add panel → Extend a popup**.
 
-The entity popups — `popup_light`, `popup_media_player`, `popup_vacuum`, `popup_cover`,
+The entity popups — `popup_light`, `popup_media_player`, `popup_vacuum`, `popup_cover`, `popup_fan`,
 `popup_climate`, `popup_alarm`, `popup_camera` — show one entity's controls in the panel of its type;
 see [entity panels](entities.md). Tapping such an entity on a grid, row or other panel opens its popup,
 and a timer item opens `popup_timer`.

@@ -10,9 +10,8 @@ from ..mapping.icon_mapping import (
     SIMPLE_TYPE_MAPPING,
 )
 from .color import rgb565_to_rgb, rgb_brightness, rgb_to_rgb565
-from .datetime import format_state_datetime
 from .icon import get_icon, get_icon_name_by_state
-from .value import format_number
+from .value import format_number, round_reading
 
 _ColorGetter = Callable[[str], int]
 
@@ -321,7 +320,10 @@ def _value_weather(entity: Any, item_state: str | None, haui_item: HAUIItem) -> 
     temp_unit = haui_item.get_item_attr("temperature_unit", "°C")
     temp = haui_item.get_item_attr("temperature", "")
     # compare against empty values: 0 °C is falsy but a real temperature
-    return "" if temp in (None, "") else f"{format_number(temp)}{temp_unit}"
+    if temp in (None, ""):
+        return ""
+    text = round_reading(format_number(temp), haui_item.get_reading_precision())
+    return f"{text}{temp_unit}"
 
 
 def _value_button(entity: Any, item_state: str | None, haui_item: HAUIItem) -> str:
@@ -363,15 +365,7 @@ def _value_vacuum(entity: Any, item_state: str | None, haui_item: HAUIItem) -> s
 
 
 def _value_datetime(entity: Any, item_state: str | None, haui_item: HAUIItem) -> str:
-    device = haui_item.app.device
-    text = format_state_datetime(
-        item_state or "",
-        device.get_time_format(),
-        device.get_date_format(),
-        device.get_date_format_locale(),
-        device.get_locale(),
-        haui_item.app.get_timezone(),
-    )
+    text = haui_item.app.device.format_state(item_state or "")
     # unknown and unavailable hold no date: shown translated like any state
     return haui_item.translate_item_state() if text is None else text
 

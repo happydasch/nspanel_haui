@@ -2,7 +2,6 @@
  * NSPanel HAUI - Confirm/delete dialog.
  *
  * Proper Lit custom element following HA's dialog-box pattern.
- * Replaces the old renderConfirmDialog() function.
  */
 import { html } from '../lit-import.js';
 import { dialogHeader } from './dialog-header.js';

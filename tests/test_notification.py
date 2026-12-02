@@ -809,9 +809,9 @@ def test_repeated_notification_alerts_again(loop_ctrl):
 @pytest.mark.parametrize(
     ("page_cls", "component"),
     [
-        (ClockPage, ClockPage.COMPONENTS.t_main_icon),
+        (ClockPage, ClockPage.COMPONENTS.t_icon),
         (ClockTwoPage, ClockTwoPage.COMPONENTS.t_notif),
-        (WeatherPage, WeatherPage.COMPONENTS.t_main_icon),
+        (WeatherPage, WeatherPage.COMPONENTS.t_icon),
     ],
 )
 def test_tapping_page_indicator_opens_notifications_through_controller(page_cls, component):

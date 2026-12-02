@@ -1,17 +1,50 @@
 /**
  * NSPanel HAUI - the Device screen's sidebars.
  *
- * The Backups, Updates and Logs sidebars: what they show, how they open and
- * close, and the update settings save queue. Every function takes the editor
- * element (`host`) as its first parameter; the shell keeps thin wrappers.
+ * The Device settings, Backups, Updates and Logs sidebars: what they show, how
+ * they open and close, and the update settings save queue. Every function takes
+ * the editor element (`host`) as its first parameter; the shell keeps thin
+ * wrappers.
  */
 import { html } from './lit-import.js';
 import { t } from './localize.js';
 import { clone } from './constants.js';
+import { deviceBrightness } from './device-status.js';
 import { eventsByTime } from './ui/event-list.js';
 import { copyText } from './dom-helpers.js';
 import * as Crud from './crud.js';
 import * as DeviceEvents from './device-events.js';
+
+/* ── device settings sidebar ─────────────────────────────────────────────── */
+
+/**
+ * The settings sidebar's body: the device's settings on the group the shell
+ * names (`host._deviceSettingsSection`), or their tile grid. The Device screen
+ * opens it as a layer of its side stack; Fleet opens it over the device's
+ * schedule row, so the entries are edited where they are shown.
+ * @param {any} host
+ * @param {string} name
+ */
+export function renderDeviceSettings(host, name) {
+  const state = host._store.getState();
+  const device = state.devices.byName[name];
+  return html`<nspanel-device-settings
+    .hass=${host.hass} .open=${true}
+    .config=${device.config}
+    .panels=${device.panels}
+    .panelTypes=${host._panelTypes}
+    .systemPanels=${state.hub.systemPanels || []}
+    .builtinThemes=${host._builtinThemes}
+    .customThemes=${host._customThemes}
+    .deviceBrightness=${deviceBrightness(device.status, host.hass)}
+    .section=${host._deviceSettingsSection}
+    .saving=${host._saving}
+    .api=${host.api} .entryId=${host.entryId}
+    @dialog-closed=${() => host._closeDeviceConfig()}
+    @dialog-save=${(event) => host._onDeviceConfigSave(event)}
+    @section-change=${(event) => host._openDeviceSettingsSection(event.detail.section)}
+  ></nspanel-device-settings>`;
+}
 
 /* ── updates sidebar ─────────────────────────────────────────────────────── */
 

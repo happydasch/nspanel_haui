@@ -29,13 +29,15 @@ from custom_components.nspanel_haui.haui.page.alarm import AlarmPage
 from custom_components.nspanel_haui.haui.page.camera import FULL_RECT, CameraPage, picture_rect
 from custom_components.nspanel_haui.haui.page.clock import ClockPage
 from custom_components.nspanel_haui.haui.page.grid import GridPage
+from custom_components.nspanel_haui.haui.page.info import picture_rect as info_picture_rect
 from custom_components.nspanel_haui.haui.page.light import LightPage
 from custom_components.nspanel_haui.haui.page.media import ICON_RECT
+from custom_components.nspanel_haui.haui.page.notify import picture_rect as notify_picture_rect
 from custom_components.nspanel_haui.haui.page.unlock import UnlockPage
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
-from custom_components.nspanel_haui.haui.utils.image_stream import DEFAULT_QUALITY, QUALITY
+from custom_components.nspanel_haui.haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
 from custom_components.nspanel_haui.hub import camera_stream
-from custom_components.nspanel_haui.web.preview import panel_cards
+from custom_components.nspanel_haui.web.preview import panel_cards, virtual_app
 from custom_components.nspanel_haui.web.preview.sample_data import sample_snapshot
 from custom_components.nspanel_haui.web.preview.virtual_app import InertUpdateController
 from custom_components.nspanel_haui.web.preview.virtual_panel import VirtualPanelHost
@@ -807,7 +809,6 @@ def test_the_browser_learns_which_widgets_show_which_entity(env):
         "type": "weather",
         "key": "weather_0",
         "item": {"item": "weather.home"},
-        "info_items": [{"item": "light.lamp"}],
     }
     cfg = nspanel_haui._build_config_dict(
         {"name": "Hub", "devices": [{"name": "kitchen"}]},
@@ -829,11 +830,7 @@ def test_the_browser_learns_which_widgets_show_which_entity(env):
     clock_map = {"#page": "weather.home", "bEntity1": "light.lamp"}
     _wait(lambda: {"type": "entities", "map": clock_map} in messages)
     sess.send_event(ESPEvent.GESTURE, "swipe_left")
-    weather_map = {
-        "#page": "weather.home",
-        "d1Icon": "light.lamp",
-        "d1Val": "light.lamp",
-    }
+    weather_map = {"#page": "weather.home"}
     _wait(lambda: {"type": "entities", "map": weather_map} in messages)
     _run(env, sess.async_stop())
 
@@ -1330,6 +1327,87 @@ def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
         _run(env, host.async_stop())
 
 
+def _camera_page_env(env, monkeypatch, *, report_interval=None):
+    """A device whose home panel is a camera, with one viewer and a snapshot stub."""
+
+    if report_interval is not None:
+        monkeypatch.setattr(virtual_app, "STREAM_REPORT_INTERVAL", report_interval)
+    panel = {"type": "camera", "key": "front", "item": {"item": "camera.front"}}
+    env._states["camera.front"] = _State("idle", {"friendly_name": "Front"})
+    env.async_create_task = env.loop.create_task
+    image = BytesIO()
+    Image.new("RGB", (64, 48), (255, 0, 0)).save(image, format="PNG")
+
+    async def snapshot(_stream):
+        return image.getvalue()
+
+    monkeypatch.setattr(camera_stream.CameraStream, "_snapshot", snapshot)
+    messages: list[dict] = []
+    host = _open(env, _config([panel], home_panel="front"), messages.append)
+    return host, messages
+
+
+def _stream_reports(messages):
+    """The camera-stream reports a viewer received (``{"type": "camera_stream"}``)."""
+    return [message for message in messages if message["type"] == "camera_stream"]
+
+
+def _publish(env, host, command):
+    """Send one display command through the app's controller, as a page does."""
+    _run(
+        env,
+        host.app.async_run_on_worker(
+            lambda: host.app.controller["esphome"].send_cmd("send_command", command)
+        ),
+    )
+
+
+def test_a_simulated_camera_stream_reports_its_numbers_to_the_editor(env, monkeypatch):
+    """The Diagnostics card reads a camera stream's numbers from a status payload.
+
+    The panel's own app answers that poll, and a Simulated preview draws on the
+    virtual app instead: the numbers of the picture in front of the user are the
+    virtual app's, so the preview is told them with its display output - and told
+    that the stream is gone when it ends, or the card would keep numbers nobody
+    is drawing any more.
+    """
+    # The report is held back to one a second for the card's sake; a test drives
+    # every message itself.
+    host, messages = _camera_page_env(env, monkeypatch, report_interval=0.0)
+    try:
+        _wait(lambda: any(command.startswith("fill ") for command in _commands(messages)))
+        _wait(lambda: any(report["stream"] for report in _stream_reports(messages)))
+        stream = _stream_reports(messages)[-1]["stream"]
+        assert stream["entity"] == "camera.front"
+        assert stream["fps"] == QUALITY[DEFAULT_QUALITY].fps
+        rect = picture_rect(False)
+        assert stream["rect"] == {"x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h}
+        _run(env, camera_stream.stop_stream(host.app))
+        _publish(env, host, "vis tView,1")
+        _wait(lambda: _stream_reports(messages)[-1]["stream"] is None)
+    finally:
+        _run(env, camera_stream.stop_stream(host.app))
+        _run(env, host.async_stop())
+
+
+def test_a_camera_stream_is_reported_once_a_second(env, monkeypatch):
+    """A frame's numbers move several times a second, and the editor draws the
+    Diagnostics card again for each report of them: the numbers go out once a
+    second, not once a frame."""
+    clock = [1000.0]
+    monkeypatch.setattr(virtual_app, "monotonic", lambda: clock[0])
+    host, messages = _camera_page_env(env, monkeypatch)
+    try:
+        _wait(lambda: any(report["stream"] for report in _stream_reports(messages)))
+        reports = len(_stream_reports(messages))
+        _publish(env, host, "vis tView,1")
+        _publish(env, host, "vis tView,0")
+        assert len(_stream_reports(messages)) == reports
+    finally:
+        _run(env, camera_stream.stop_stream(host.app))
+        _run(env, host.async_stop())
+
+
 def _camera_frame(host, panel):
     """Plan a camera card's picture the way ``async_render`` does."""
     return panel_cards._async_camera_frame(getattr(host, "app", None), host._panel_source, panel)
@@ -1448,6 +1526,108 @@ def test_a_card_render_never_writes_the_devices_cover_cache(env):
             ),
         )
         assert kept == program
+    finally:
+        _run(env, host.async_stop())
+
+
+def _stub_info_picture(monkeypatch, *, fail: bool = False) -> list[str]:
+    """Serve one flat picture to the hub's downloader; record what it fetched."""
+    from custom_components.nspanel_haui.hub import media_cover
+
+    image = BytesIO()
+    Image.new("RGB", (64, 48), (255, 0, 0)).save(image, format="PNG")
+    fetched: list[str] = []
+
+    class _Response:
+        url = "http://ha.local:8123/local/hallway.png"
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def iter_content(self, chunk: int):
+            yield image.getvalue()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> bool:
+            return False
+
+    class _Requests:
+        @staticmethod
+        def get(url, timeout=None, stream=False):
+            fetched.append(url)
+            if fail:
+                raise media_cover.requests.RequestException("the picture is not there")
+            return _Response()
+
+    monkeypatch.setattr(media_cover, "requests", _Requests)
+    monkeypatch.setattr(media_cover, "base_url", lambda hass: "http://ha.local:8123")
+    return fetched
+
+
+def test_a_card_of_an_info_page_paints_its_picture(env, monkeypatch):
+    """An info page fetches its own picture, which a render may not do.
+
+    The hub downloads and plans it before the card renders, so the card shows the
+    picture the panel would instead of an empty area - and the fills come after the
+    hide that clears the text area, because hiding a widget repaints its rectangle
+    and the simulator clips the fills under it.
+    """
+    fetched = _stub_info_picture(monkeypatch)
+    rect = info_picture_rect(False)
+    panel = {
+        "type": "info",
+        "key": "info_0",
+        "pages": [{"type": "image", "image": "/local/hallway.png"}],
+    }
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        render = _run(env, host.async_render(panel))
+
+        assert fetched == ["http://ha.local:8123/local/hallway.png"], "a path is resolved"
+        runs = [cmd for cmd in render["commands"] if cmd.startswith("fill ")]
+        assert f"fill {rect.x},{rect.y},{rect.w},{rect.h}," in " ".join(runs), (
+            "the picture is planned for the page's own area"
+        )
+        hide = render["commands"].index("vis tText,0")
+        assert render["commands"].index(runs[0]) > hide, "the area goes before its first fill"
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_a_card_of_an_info_text_page_fetches_nothing(env, monkeypatch):
+    """A text page has no picture to plan, so the card downloads nothing."""
+    fetched = _stub_info_picture(monkeypatch)
+    panel = {"type": "info", "key": "info_0", "pages": [{"type": "text", "text": "Hello"}]}
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        render = _run(env, host.async_render(panel))
+
+        assert fetched == []
+        assert not [cmd for cmd in render["commands"] if cmd.startswith("fill ")]
+        assert 'tText.txt="Hello"' in render["commands"]
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_a_card_of_a_picture_that_does_not_arrive_keeps_its_area_empty(env, monkeypatch):
+    """A picture the hub cannot fetch is a warning, not a failed render."""
+    _stub_info_picture(monkeypatch, fail=True)
+    panel = {
+        "type": "info",
+        "key": "info_0",
+        "pages": [{"type": "image", "image": "/local/hallway.png"}],
+    }
+    host = VirtualPanelHost(env, "kitchen", _config([panel]))
+    _run(env, host.async_start())
+    try:
+        render = _run(env, host.async_render(panel))
+
+        assert not [cmd for cmd in render["commands"] if cmd.startswith("fill ")]
+        assert "vis tText,0" in render["commands"], "the area stays empty, with no name in it"
     finally:
         _run(env, host.async_stop())
 
@@ -1850,7 +2030,8 @@ def test_a_popup_card_shows_its_descriptor_sample(session, env):
     commands = result["commands"]
     assert any(command.startswith("tIcon.txt=") for command in commands)
     assert 'bBtnRight.txt="Confirm"' in commands
-    assert any(command.startswith("fill 154,70,") for command in commands)
+    body = notify_picture_rect(portrait=False, widget="tText")
+    assert any(command.startswith(f"fill {body.x},{body.y},") for command in commands)
 
 
 def test_add_panel_previews_include_a_sample_entity(session, env):
@@ -1871,7 +2052,7 @@ def test_every_add_panel_preview_renders_with_sample_data(session, env):
     expected_text = {
         "alarm": "Disarmed",
         "climate": "Living Room",
-        "clock": "18°C",
+        "clock": "21.5",  # the sample sensor the preview puts on its top line
         "cover": "Blind",
         "grid": "Lamp",
         "light": "Lamp",
@@ -1995,6 +2176,9 @@ class _DrawApp:
     """Just enough app for the sandbox firmware's draw path: its timers fire by hand."""
 
     def __init__(self):
+        # A camera stream is looked up by its app's name (``stream_snapshot``): the
+        # firmware proxy reports the stream of the app it plays for.
+        self.name = "draw-app"
         self.timers: dict[str, Callable[..., None]] = {}
         self.events: list[dict] = []
         self.controller: dict = {}
@@ -2045,7 +2229,7 @@ def test_the_simulated_firmware_takes_a_program_ahead():
     sandbox firmware says the same and models the slot, or a preview would run a
     path no panel runs.
     """
-    from custom_components.nspanel_haui.haui.utils.draw_wire import draw_pipeline
+    from custom_components.nspanel_haui.haui.picture.draw_wire import draw_pipeline
     from custom_components.nspanel_haui.web.preview.virtual_app import VirtualESPHomeProxy
 
     # ``_device_state`` reads only the page and the info the sandbox was given.
@@ -2060,7 +2244,7 @@ def test_the_simulated_firmware_takes_a_program_ahead():
 
 def test_a_queued_program_is_held_until_the_one_before_it_reports():
     """One slot behind the streaming program, as the firmware's ``haui_draw_pending``."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
     first = pack_program(["fill 0,0,10,10,1"])
@@ -2087,7 +2271,7 @@ def test_a_queued_program_is_held_until_the_one_before_it_reports():
 
 def test_a_program_that_arrives_while_nothing_streams_starts_at_once():
     """A ``draw_queue`` on an idle display is a fresh pass, not a held one."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 
@@ -2100,7 +2284,7 @@ def test_a_program_that_arrives_while_nothing_streams_starts_at_once():
 
 def test_a_slice_that_arrives_mid_program_restarts_it():
     """``haui_draw_runs`` is ``mode: restart``, so the replaced program never reports."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 
@@ -2120,7 +2304,7 @@ def test_a_slice_that_arrives_mid_program_restarts_it():
 
 def test_a_refused_program_takes_the_one_held_behind_it():
     """The firmware drops the held program, so a refused pass paints nothing more."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
     proxy.refuse_next_slice = True
@@ -2136,7 +2320,7 @@ def test_a_refused_program_takes_the_one_held_behind_it():
 
 def test_draw_cancel_drops_the_pass_and_the_program_it_held():
     """``draw_cancel`` ends the program in flight, unnumbered and unreported."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 
@@ -2151,7 +2335,7 @@ def test_draw_cancel_drops_the_pass_and_the_program_it_held():
 
 def test_a_page_switch_drops_the_pass_in_flight():
     """``goto_page`` cancels the draw, so nothing of it reaches the new page."""
-    from custom_components.nspanel_haui.haui.utils.draw_wire import pack_program
+    from custom_components.nspanel_haui.haui.picture.draw_wire import pack_program
 
     proxy, app, sent = _sandbox_firmware()
 

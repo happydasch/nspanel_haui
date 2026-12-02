@@ -199,7 +199,7 @@ const streaming = {
   camera_stream: {
     entity: 'camera.front_door',
     rect: { x: 65, y: 68, w: 320, h: 240 },
-    fps: 3, rate: 1.44, age: 42.5,
+    fps: 3, rate: 1.4, age: 27,
     cell: 4, requested_cell: 3, band: 28,
     fills: 312, snapshot_ms: 180, plan_ms: 6, ack_ms: 240,
     frames: 40, completed: 38, unchanged: 9, busy: 3, idle: 1, stale: 2, failed: 1,
@@ -233,10 +233,13 @@ test('a panel that is not streaming shows no camera tile', () => {
 });
 
 test('a stream with nothing drawn yet says so instead of a rate', () => {
-  const starting = { ...streaming, camera_stream: { ...streaming.camera_stream, frames: 0, rate: 0 } };
+  const starting = {
+    ...streaming,
+    camera_stream: { ...streaming.camera_stream, frames: 3, completed: 0, rate: 0 },
+  };
   const view = markup(deviceDiagnostics({ status: starting, hass: cameraHass, expanded: true }));
   assert.ok(view.includes('Starting'), 'the first whole paint is still running');
-  assert.ok(!view.includes('0.0 of 3 fps'));
+  assert.ok(!view.includes('0.0 of 3 fps'), 'an accepted frame is not a frame achieved');
 });
 
 test('the copied report carries the camera stream, without the entity id', () => {
@@ -244,7 +247,7 @@ test('the copied report carries the camera stream, without the entity id', () =>
   assert.ok(report.includes('Camera stream: camera.<entity>, 1.4 of 3 fps'));
   assert.ok(report.includes('4 px cells (coarsened from 3)'), 'the density it settled on');
   assert.ok(report.includes('Per frame: 312 fills, snapshot 180 ms, plan 6 ms, draw 240 ms'));
-  assert.ok(report.includes('40 drawn, 38 confirmed, 9 still'), 'and every way a frame was lost');
+  assert.ok(report.includes('40 accepted, 38 confirmed, 9 still'), 'and every way a frame was lost');
   assert.ok(!report.includes('front_door'), 'a report is pasted in public');
   assert.ok(!diagnosticsReport('kitchen', healthy).includes('Camera stream'));
 });

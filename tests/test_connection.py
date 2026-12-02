@@ -12,6 +12,7 @@ from custom_components.nspanel_haui.haui.controller.connection import (
     HAUIConnectionController,
 )
 from custom_components.nspanel_haui.haui.mapping.const import (
+    DEFAULT_CONFIG,
     ESPAction,
     ESPResponse,
     ServerRequest,
@@ -106,7 +107,7 @@ def make_controller(app=None):
     if app is None:
         app = DummyApp()
     cb = MagicMock()
-    ctrl = HAUIConnectionController(app, {"heartbeat_interval": 5.0}, cb)
+    ctrl = HAUIConnectionController(app, dict(DEFAULT_CONFIG["connection"]), cb)
     ctrl.start_part()
     return app, cb, ctrl
 

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { updateStateLabel, updateSummary } from'../../custom_components/nspanel_haui/frontend/dialogs/updates.js';
+import * as DeviceEvents from '../../custom_components/nspanel_haui/frontend/device-events.js';
 import { mount, render, settle } from './support/render.mjs';
 import { window } from './support/browser.mjs';
 import { updatesStyles } from '../../custom_components/nspanel_haui/frontend/styles/updates-styles.js';
@@ -67,6 +68,86 @@ test('the Updates sidebar combines update status and installed versions in one c
   assert.match(view, /A display update is ready to install\./);
   assert.doesNotMatch(view, />idle</);
 });
+test('the sidebar is two sections: the install rows, then the settings — nothing loose between', () => {
+  const now = new Date().toISOString();
+  const root = render(element({
+    config: { update: { enabled: true } },
+    _checkError: 'the release list could not be read',
+    _picker: {
+      kind: 'tft', device: 'kitchen', releases: [], releasesError: '', choice: '',
+      url: '', file: null, error: '', uploading: false,
+    },
+    deviceStatus: {
+      connected: true,
+      integration_version: '0.5.0',
+      device_info: { tft_version: '1.2.3', tft_required_version: '1.2.4' },
+      update: {
+        enabled: true,
+        state: 'installing',
+        firmware_scheduled: { version: '0.5.1', starts_at: now },
+        firmware_progress: {
+          phase: 'transferring', phase_started_at: now, started_at: now, expected_seconds: 600,
+        },
+        tft_auto: { next_attempt_at: now, attempts: 1, max_attempts: 3 },
+      },
+    },
+  }).render());
+  const sidebar = root.querySelector('.haui-update-sidebar');
+  const overview = sidebar.querySelector('.haui-update-overview');
+  const settings = sidebar.querySelector('.haui-update-settings');
+
+  // Two children, two cards: no block floats on the sidebar's ground.
+  assert.deepEqual([...sidebar.children].map((child) => child.className), [
+    'haui-surface haui-update-overview',
+    'haui-surface haui-update-settings',
+  ]);
+  assert.equal(root.querySelectorAll('.haui-surface').length, 2, 'no card inside a card');
+  // What an install reports belongs to the install section, not to the settings.
+  for (const selector of ['.haui-update-scheduled', '.haui-update-progress',
+    '.haui-update-retry', '.haui-update-error', '.haui-update-picker']) {
+    assert.ok(overview.querySelector(selector), `${selector} sits in the install section`);
+    assert.equal(settings.contains(overview.querySelector(selector)), false);
+  }
+  // A running install's progress sits in the install section, under the rows its
+  // Install buttons started and above the check row — not in the status header.
+  assert.equal(overview.querySelector('.haui-update-summary .haui-update-progress'), null,
+    'the status header keeps the headline alone');
+  const progress = overview.querySelector('.haui-update-progress[role="progressbar"]');
+  assert.ok(progress, 'the install section draws the progress');
+  const blocks = [...overview.children];
+  const versions = overview.querySelector('.haui-update-versions');
+  const check = overview.querySelector('.haui-update-check-action');
+  assert.ok(blocks.indexOf(versions) < blocks.indexOf(progress),
+    'the progress follows the install buttons');
+  assert.ok(blocks.indexOf(progress) < blocks.indexOf(check),
+    'the progress sits above the check row');
+});
+test('each version row opens its own picker directly under it', () => {
+  const entryOf = (root, label) => [...root.querySelectorAll('.haui-update-entry')]
+    .find((entry) => entry.querySelector('.haui-update-version-label-wide').textContent === label);
+  const pickerProps = (kind) => ({
+    kind, device: 'kitchen', releases: [], releasesError: '', choice: '',
+    url: '', file: null, error: '', uploading: false,
+  });
+
+  const tft = render(element({ _picker: pickerProps('tft') }).render());
+  const tftEntry = entryOf(tft, 'Display (TFT)');
+  assert.ok(tftEntry.querySelector('.haui-update-picker'), 'the TFT picker sits in the TFT row');
+  assert.equal(tft.querySelectorAll('.haui-update-picker').length, 1);
+  // Under that row: the picker follows the row it installs for.
+  assert.equal(tftEntry.lastElementChild.className, 'haui-update-picker');
+  assert.equal(entryOf(tft, 'Firmware (YAML)').querySelector('.haui-update-picker'), null);
+
+  const firmware = render(element({
+    _picker: { ...pickerProps('firmware'), choice: 'v0.5.1' },
+  }).render());
+  const firmwareEntry = entryOf(firmware, 'Firmware (YAML)');
+  assert.equal(firmwareEntry.lastElementChild.className, 'haui-update-picker');
+  assert.equal(firmware.querySelectorAll('.haui-update-picker').length, 1);
+  assert.equal(entryOf(firmware, 'Display (TFT)').querySelector('.haui-update-picker'), null);
+});
+
+
 
 test('the integration version ends the check row, also with updates off', () => {
   const versions = (props) => {
@@ -240,6 +321,9 @@ function settingsSidebar(update) {
 test('the master switch sits in the settings heading and hides the rest while off', () => {
   const on = render(settingsSidebar({ enabled: true }).render());
   const toggle = on.querySelector('#update-enabled');
+  // The settings are their own section, apart from the install rows above.
+  assert.equal(on.querySelectorAll('.haui-surface').length, 2);
+  assert.equal(on.querySelector('.haui-update-overview').contains(toggle), false);
   assert.ok(on.querySelector('.haui-update-header').contains(toggle));
   assert.equal(toggle.getAttribute('aria-label'), 'Enable updates');
 
@@ -473,13 +557,98 @@ test('the local file picker takes a chosen file again, the same file included', 
   // The pick leaves the input empty, so choosing the same path is a fresh change
   // instead of the selection the browser still held.
   assert.equal(input.files.length, 0);
-  assert.match(dlg.shadowRoot.textContent, /Chosen file: custom\.tft/);
+  // The chosen file is shown in place with its length, not in a hover hint.
+  assert.match(dlg.shadowRoot.textContent, /custom\.tft/);
+  assert.match(dlg.shadowRoot.textContent, /32 B/);
 
   choose(64); // the same file name, rebuilt contents
   await dlg.updateComplete;
 
   assert.equal(dlg._picker.file.size, 64);
 });
+
+test('a local TFT upload stays disabled until it settles, then closes on success', async () => {
+  const file = new window.File([new Uint8Array(32)], 'custom.tft');
+  const dlg = await mount('nspanel-updates-sidebar', {
+    open: true,
+    deviceName: 'kitchen',
+    entryId: 'entry1',
+    deviceStatus: { connected: true, device_info: {}, update: { enabled: true, state: 'idle' } },
+    _picker: {
+      kind: 'tft', device: 'kitchen', releases: [], releasesError: '',
+      choice: 'file', url: '', file, error: '', uploading: false,
+    },
+  });
+  let finishUpload;
+  const host = {
+    entryId: 'entry1',
+    api: { updates: { upload: () => new Promise((resolve) => { finishUpload = resolve; }) } },
+    _showToast() {},
+  };
+  let request;
+  dlg.addEventListener('update-tft', (event) => {
+    request = DeviceEvents.installTft(host, event);
+  });
+
+  dlg._installFromPicker();
+  await dlg.updateComplete;
+  assert.equal(dlg.shadowRoot.querySelector('#di-install-file').disabled, true);
+
+  finishUpload({ devices_updated: ['kitchen'] });
+  await request;
+  await dlg.updateComplete;
+
+  assert.equal(dlg._picker, null);
+  assert.equal(dlg.shadowRoot.querySelector('#di-install-file'), null);
+});
+
+test('a failed local TFT upload re-enables the picker and allows choosing the file again', async () => {
+  const file = new window.File([new Uint8Array(32)], 'custom.tft');
+  const dlg = await mount('nspanel-updates-sidebar', {
+    open: true,
+    deviceName: 'kitchen',
+    entryId: 'entry1',
+    deviceStatus: { connected: true, device_info: {}, update: { enabled: true, state: 'idle' } },
+    _picker: {
+      kind: 'tft', device: 'kitchen', releases: [], releasesError: '',
+      choice: 'file', url: '', file, error: '', uploading: false,
+    },
+  });
+  let failUpload;
+  const host = {
+    entryId: 'entry1',
+    api: { updates: { upload: () => new Promise((resolve, reject) => { failUpload = reject; }) } },
+    _showToast() {},
+  };
+  let request;
+  dlg.addEventListener('update-tft', (event) => {
+    request = DeviceEvents.installTft(host, event);
+  });
+
+  dlg._installFromPicker();
+  await dlg.updateComplete;
+  const input = dlg.shadowRoot.querySelector('#di-install-file');
+  assert.equal(input.disabled, true);
+
+  failUpload(new Error('upload failed'));
+  await request;
+  await dlg.updateComplete;
+
+  assert.equal(input.disabled, false);
+  assert.match(dlg.shadowRoot.textContent, /upload failed/);
+
+  const transfer = new window.DataTransfer();
+  transfer.items.add(new window.File([new Uint8Array(64)], 'custom.tft'));
+  input.files = transfer.files;
+  input.dispatchEvent(new Event('change'));
+  await dlg.updateComplete;
+
+  assert.equal(input.disabled, false);
+  assert.equal(input.files.length, 0);
+  assert.equal(dlg._picker.file.size, 64);
+  assert.equal(dlg._picker.error, '');
+});
+
 test('a repair is not offered while an update is running or the panel is offline', () => {
   const button = (props) => render(element(props).render())
     .querySelector('.haui-update-repair ha-button');

@@ -6,6 +6,7 @@ import { deviceSlots } from '../ui/device-slot.js';
 import { deviceRow } from '../ui/device-row.js';
 import { fleetFacts, fleetSummary } from '../ui/fleet-summary.js';
 import { eventList, eventsFrom, eventsInLast24Hours, latestEvents } from '../ui/event-list.js';
+import { scheduleCard } from '../ui/schedule-card.js';
 import { emptyState } from '../ui/empty-state.js';
 import { button, iconButton } from '../ui/button.js';
 import { sectionHeading } from '../ui/surface.js';
@@ -117,7 +118,7 @@ function revealCard(from, index) {
  *   installable?: number, onInstallUpdates?: () => void,
  *   rollout?: any, onCancelRollout?: (device: string|null) => void, onDismissRollout?: () => void,
  *   eventsSince?: number|null, onResetEvents?: () => void, onShowAllEvents?: () => void,
- *   onOpenLogs?: () => void }} data
+ *   onOpenLogs?: () => void, onEditSchedule?: (name: string) => void }} data
  */
 export function renderFleetView(data) {
   const online = data.devices.filter(({ status }) => status?.connected === true).length;
@@ -328,7 +329,8 @@ export function renderFleetView(data) {
         onShowWindow: data.onShowAllEvents,
         onOpenLogs: data.onOpenLogs,
       })}
-    </div>` : ''}
+    </div>
+    ${scheduleCard({ devices: data.devices, onEdit: data.onEditSchedule ?? null })}` : ''}
     ${deviceMenu}
   </main>`;
 }

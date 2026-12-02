@@ -120,6 +120,10 @@ export const dashboardComponentStyles = css`
   .haui-surface-heading > .haui-badge { flex: 0 0 auto; }
   .haui-surface-heading-copy { min-width: 0; }
   .haui-surface-body { min-width: 0; padding: 12px 16px; }
+  /* A card's footer closes it: the band a heading opens the card on, one rule above the card
+     ground, so the actions that end a card read as its own row and not as its last content. */
+  .haui-surface-footer { min-width: 0; padding: 12px 16px; border-top: 1px solid var(--divider-color, #e0e0e0); background: var(--haui-surface-band); }
+  .haui-surface > .haui-surface-footer:last-child { border-end-start-radius: var(--haui-card-radius); border-end-end-radius: var(--haui-card-radius); }
   .haui-segmented { display: inline-flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--divider-color, #e0e0e0); border-radius: var(--haui-radius-pill); background: var(--secondary-background-color, #f5f5f5); }
   .haui-segmented-option { display: inline-flex; min-height: 32px; align-items: center; gap: 4px; padding: 0 12px; border: 0; border-radius: var(--haui-radius-pill); color: var(--secondary-text-color); background: transparent; font: inherit; cursor: pointer; }
   .haui-segmented-option.active { color: var(--primary-text-color); background: var(--card-background-color, #fff); box-shadow: var(--haui-shadow-card); }

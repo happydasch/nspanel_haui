@@ -69,6 +69,7 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         "media_player": PopupPanelKey.POPUP_MEDIA_PLAYER,
         "vacuum": PopupPanelKey.POPUP_VACUUM,
         "cover": PopupPanelKey.POPUP_COVER,
+        "fan": PopupPanelKey.POPUP_FAN,
         "climate": PopupPanelKey.POPUP_CLIMATE,
         "alarm_control_panel": PopupPanelKey.POPUP_ALARM,
         "camera": PopupPanelKey.POPUP_CAMERA,
@@ -396,19 +397,6 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         else:
             self.set_component_text_color(slider, self.get_color("component_pressed"))
 
-    # device entities
-
-    def get_inside_temp_entity_id(self, panel: HAUIPanel | None = None) -> str | None:
-        """The inside-temperature entity: the panel's override, else the firmware sensor."""
-        if panel is not None:
-            override = panel.get("inside_temp_item", None)
-            if isinstance(override, list):
-                override = override[0] if override else None
-            override_id = self._extract_entity_id(override)
-            if override_id:
-                return override_id
-        return self.find_esphome_entity_id("sensor", "Temperature")
-
     def suspends_auto_page(self) -> bool:
         """Whether this page prevents automatic navigation to the idle page."""
         return False
@@ -432,9 +420,12 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
     def _build_items_from_panel(self, panel: HAUIPanel, *keys: str) -> list[HAUIItem]:
         """Build HAUIItem list from a panel's item config keys.
 
-        Reads each config key in order. For each key, a list adds each entry
+        Reads each key in order. For each key, a list adds each entry
         as a separate item; a dict or entity-ID string adds one item. Strings
         are normalized to the ``{"item": ...}`` config expected by HAUIItem.
+        A ``skip`` entry is built too: it keeps its place in the list so the
+        entries after it stay where they are, and the page leaves that place
+        empty (``HAUIItem.is_skip()``).
 
         Args:
             panel: The panel whose item config to read.
@@ -502,11 +493,6 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         for component, item in getattr(self, "_active_items", {}).items():
             add(component, item)
         return result
-
-    def _entity_ids(self, values: list) -> list[str]:
-        """Entity IDs of the string-or-dict config values that have one."""
-        ids = (self._extract_entity_id(value) for value in values)
-        return [entity_id for entity_id in ids if entity_id]
 
     def _item_from_ref(self, value: Any) -> HAUIItem | None:
         """Build an item for a string-or-dict entity reference, or None if it has no ID."""

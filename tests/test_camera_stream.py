@@ -25,8 +25,8 @@ class _CameraUnavailable(Exception):
 import pytest  # noqa: E402
 from PIL import Image  # noqa: E402
 
-from custom_components.nspanel_haui.haui.utils.image_program import Rect  # noqa: E402
-from custom_components.nspanel_haui.haui.utils.image_stream import (  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.image_program import Rect  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.image_stream import (  # noqa: E402
     DEFAULT_FRAME_RUNS,
     DEFAULT_QUALITY,
     FIRST_FRAME_RUNS,
@@ -143,9 +143,8 @@ def _stream(app: Any, **kwargs: Any) -> CameraStream:
     """A stream for ``app``, registered the way ``async_start`` registers it.
 
     Settings the caller leaves out are ``CameraStream``'s own. A test that models
-    the camera page's stream passes what ``start_page_stream`` fixes for it
-    (``cover=True``, ``refresh_every=0``), because that stream must compare equal
-    to the one the page asks for.
+    the camera page's stream passes ``cover=True``, because that stream must
+    compare equal to the one the page asks for.
     """
     stream = CameraStream(
         _hass(),
@@ -153,7 +152,6 @@ def _stream(app: Any, **kwargs: Any) -> CameraStream:
         entity_id="camera.front_door",
         rect=RECT,
         fps=kwargs.pop("fps", 4.0),
-        refresh_every=0,
         **kwargs,
     )
     stream._page = app.controller["navigation"].page
@@ -168,7 +166,7 @@ def test_a_whole_paint_is_logged_with_its_reason():
     redrawn. The only way to tell a repair from the first frame - or from a stream
     that keeps losing its picture - is the line the stream writes when it sends one.
     """
-    from custom_components.nspanel_haui.haui.utils import image_stream
+    from custom_components.nspanel_haui.haui.picture import image_stream
 
     app = _app()
     stream = _stream(app)
@@ -479,7 +477,6 @@ async def test_the_page_stream_fixes_its_own_presentation(monkeypatch):
     await created[0]
 
     assert made[0]["cover"] is True
-    assert made[0]["refresh_every"] == 0
     assert made[0]["band"] == QUALITY[DEFAULT_QUALITY].band, "the quality's own dead band"
 
 
@@ -642,7 +639,6 @@ async def test_a_start_stops_the_stream_it_replaces_once(monkeypatch):
         {"first_runs": 4000},
         {"fps": 2.0},
         {"cover": True},
-        {"refresh_every": 5},
     ],
 )
 def test_anything_that_changes_the_picture_starts_the_stream_again(change):
@@ -684,7 +680,6 @@ def test_a_stream_that_had_to_coarsen_still_draws_what_the_page_asked_for():
         rect=RECT,
         fps=4.0,
         cell=4,
-        refresh_every=0,
     )
 
     assert wanted.signature == running.signature
@@ -1002,7 +997,6 @@ def test_the_signature_covers_the_dead_band_and_the_sandbox_flag(change):
         rect=RECT,
         fps=4.0,
         cell=4,
-        refresh_every=0,
         **change,
     )
 
@@ -1189,6 +1183,28 @@ async def test_the_numbers_the_diagnostics_read_come_from_the_live_stream(monkey
     assert snapshot["frames"] >= 1 and snapshot["completed"] >= 1
     assert snapshot["rate"] > 0 and snapshot["age"] > 0
     assert camera_stream.stream_snapshot(app) is None, "and nothing once it stops"
+
+
+def test_the_diagnostics_rate_counts_confirmed_draws_not_accepted_frames():
+    """An idle stream polls without painting; the card must not report those as fps.
+
+    ``frames`` counts every accepted frame, a still one included and one that may
+    still be in flight; ``rate`` is the draws the panel confirmed over the stream's
+    own age, which is what the Diagnostics card compares with the quality's rate.
+    """
+    app = _app()
+    stream = _stream(app)
+    stream._started_at = camera_stream.monotonic() - 10.0
+    for _ in range(30):
+        stream._stats.note_completed(0.0)
+    for _ in range(90):
+        stream._stats.note_accepted(0)
+
+    snapshot = camera_stream.stream_snapshot(app)
+
+    assert snapshot is not None
+    assert snapshot["frames"] == 90 and snapshot["completed"] == 30
+    assert snapshot["rate"] == 3.0, "30 confirmed draws in 10 s"
 
 
 def test_the_status_payload_carries_the_stream_with_the_rest_of_the_panel_state():

@@ -26,6 +26,16 @@ BATTERY_ICON_STEP = 10
 BATTERY_ICON_EMPTY = "mdi:battery-outline"
 BATTERY_ICON_FULL = "mdi:battery"
 
+# The extra buttons under the controls, in slot order: one per feature the
+# vacuum offers beyond the page's four fixed actions.
+EXTRA_BUTTONS = ("btn_add_1", "btn_add_2")
+
+#: The vacuum's rooms: ``vacuum.clean_area`` over the areas Home Assistant maps
+#: to the entity.
+EXTRA_ROOMS = "rooms"
+#: A spot clean: ``vacuum.clean_spot``.
+EXTRA_SPOT = "spot"
+
 
 def _battery_icon_name(level: Any) -> str:
     """MDI battery icon name for a level in percent.
@@ -55,7 +65,7 @@ class VacuumPage(HAUIPage):
     DESCRIPTOR = PageDescriptor(
         type_key="vacuum",
         page_name="vacuum",
-        page_id=16,
+        page_id=17,
         label=_("Vacuum"),
         description=_("Vacuum robot controls and status."),
         category="entities",
@@ -78,13 +88,6 @@ class VacuumPage(HAUIPage):
                 ),
                 section=_("Vacuum"),
             ),
-            PageOption(
-                key="items",
-                kind="item_list",
-                section=_("Secondary Items"),
-                description=_("Additional items to display below the vacuum controls (up to 6)."),
-                max_items=6,
-            ),
         ],
         can_show_popup=True,
         icon="mdi:robot-vacuum",
@@ -102,15 +105,9 @@ class VacuumPage(HAUIPage):
         btn_home=Component(10, "bHome"),
         btn_locate=Component(11, "bLocate"),
         t_status=Component(12, "tStatus"),
-        btn_entity_1=Component(13, "bEntity1"),
-        btn_entity_2=Component(14, "bEntity2"),
-        btn_entity_3=Component(15, "bEntity3"),
-        btn_entity_4=Component(16, "bEntity4"),
-        btn_entity_5=Component(17, "bEntity5"),
-        btn_entity_6=Component(18, "bEntity6"),
+        btn_add_1=Component(13, "bAdd1"),
+        btn_add_2=Component(14, "bAdd2"),
     )
-
-    NUM_ENTITIES = 6
 
     _SIMPLE_SERVICES = {"locate": "locate", "return_home": "return_to_base"}
 
@@ -119,6 +116,9 @@ class VacuumPage(HAUIPage):
     _battery_item: HAUIItem | None = None
 
     # panel
+
+    def prepare(self) -> None:
+        self._rooms: list[tuple[str, str]] = []
 
     def start_panel(self, panel: HAUIPanel) -> None:
         # set function buttons
@@ -140,8 +140,8 @@ class VacuumPage(HAUIPage):
             vacuum_battery,
         )
         item = self._resolve_panel_item(panel)
-        self._items = self._build_items_from_panel(panel, "items")
-        self.listen_items(self._items, self.update_item_buttons)
+        # the rooms are a mapping in Home Assistant, not a state of the entity
+        self._rooms = self._read_rooms(item)
         # optional battery sensor: the vacuum's battery attributes are deprecated
         battery_sensor = self.option(panel, "battery_sensor")
         if isinstance(battery_sensor, list):
@@ -186,7 +186,7 @@ class VacuumPage(HAUIPage):
             self.set_function_component(
                 component, component.name, fnc_name, icon=icon, visible=item.supports(flag)
             )
-        self.update_item_buttons()
+        self.update_extra_buttons()
 
     def _render_empty_vacuum(self) -> None:
         """Hide vacuum controls and clear its status when no vacuum is configured."""
@@ -208,37 +208,72 @@ class VacuumPage(HAUIPage):
             )
             self.update_function_component(component.name, visible=False, touch=False)
         self.set_component_text(self.COMPONENTS.t_status, status)
-        self.update_item_buttons()
+        self.update_extra_buttons()
 
     def entity_map_components(self) -> list[tuple[Component, HAUIItem]]:
         if self._battery_item is None:
             return []
         return [(self.COMPONENTS.fnc_right_sec, self._battery_item)]
 
-    def update_item_buttons(self) -> None:
-        """Draw the secondary item buttons (icon and state colour)."""
-        total_items = len(self._items)
-        for i in range(self.NUM_ENTITIES):
-            visible = False
-            icon = ""
-            color = self.get_color("text")
-            item = None
-            if i < total_items:
-                item = self._items[i]
-                icon = item.get_icon()
-                color = item.get_color()
-                visible = True
-            component = getattr(self.COMPONENTS, f"btn_entity_{i + 1}")
+    def extra_components(self) -> list[Component]:
+        """The extra buttons' widgets, in slot order."""
+        return [getattr(self.COMPONENTS, name) for name in EXTRA_BUTTONS]
+
+    def _extra_actions(self) -> list[str]:
+        """The extras this vacuum offers, in the order the buttons show them.
+
+        Rooms need both the feature and a mapping to clean: an area clean with
+        no area mapped to the vacuum has nothing to offer.
+        """
+        item = self._vacuum_item
+        if not self.item_is_available(item):
+            return []
+        actions: list[str] = []
+        if self._rooms and item.supports(VacuumFeatures.CLEAN_AREA):
+            actions.append(EXTRA_ROOMS)
+        if item.supports(VacuumFeatures.CLEAN_SPOT):
+            actions.append(EXTRA_SPOT)
+        return actions
+
+    def _extra_label(self, action: str | None) -> str:
+        """The text a button carries for ``action``."""
+        if action == EXTRA_ROOMS:
+            return self.translate("Rooms")
+        if action == EXTRA_SPOT:
+            return self.translate("Spot")
+        return ""
+
+    def update_extra_buttons(self) -> None:
+        """Draw the extra buttons: one per feature the vacuum offers.
+
+        They fill from the first slot, so a vacuum with one extra leaves the
+        other hidden instead of showing a hole in the row.
+        """
+        actions = self._extra_actions()
+        for index, component in enumerate(self.extra_components()):
+            action = actions[index] if index < len(actions) else None
             self.set_function_component(
                 component,
                 component.name,
-                "item",
-                item=item,
-                icon=icon,
-                color=color,
+                "extra",
+                action=action,
+                text=self._extra_label(action),
+                color=self.get_color("component_active"),
                 back_color_pressed=self.get_color("component_pressed"),
-                visible=visible,
+                visible=action is not None,
             )
+
+    def _read_rooms(self, item: HAUIItem | None) -> list[tuple[str, str]]:
+        """The rooms Home Assistant maps to the vacuum for ``vacuum.clean_area``."""
+        if item is None or not item.has_item_id():
+            return []
+        rooms = self.app.get_clean_areas(item.get_item_id())
+        if not rooms and item.supports(VacuumFeatures.CLEAN_AREA):
+            self.log(
+                f"{item.get_item_id()} cleans by room, but no area is mapped to it: "
+                "map its rooms in Home Assistant to get the room list"
+            )
+        return rooms
 
     def update_vacuum_item(self) -> None:
         self.set_title(self._title)
@@ -298,6 +333,7 @@ class VacuumPage(HAUIPage):
             touch=active,
             **{**self.button_color_args(active), "color": self.get_color("component_accent")},
         )
+        self.update_extra_buttons()
 
     def update_battery(self) -> None:
         """Header battery icon from the configured sensor.
@@ -343,10 +379,8 @@ class VacuumPage(HAUIPage):
                 item.call_item_service("start")
         elif fnc_name in self._SIMPLE_SERVICES:
             item.call_item_service(self._SIMPLE_SERVICES[fnc_name])
-        elif fnc_name == "item":
-            item = self._fnc_items[fnc_id]["fnc_args"].get("item")
-            if item is not None:
-                self.execute_item(item)
+        elif fnc_name == "extra":
+            self.callback_extra(self._fnc_items[fnc_id]["fnc_args"].get("action"))
         else:
             self.log(f"{fnc_id}, {fnc_name}")
 
@@ -373,3 +407,34 @@ class VacuumPage(HAUIPage):
             return
         self.log(f"Got fan speed selection: {selection}")
         self._vacuum_item.call_item_service("set_fan_speed", fan_speed=selection)
+
+    def callback_extra(self, action: Any) -> None:
+        """Run the extra button holding ``action``."""
+        if not self.item_is_available(self._vacuum_item):
+            return
+        if action == EXTRA_ROOMS:
+            self.open_room_list()
+        elif action == EXTRA_SPOT:
+            self._vacuum_item.call_item_service("clean_spot")
+        else:
+            self.log(f"Unknown vacuum extra action: {action}")
+
+    def open_room_list(self) -> None:
+        """Offer the mapped rooms; the one picked is the area to clean."""
+        items = [{"name": name, "value": area_id} for area_id, name in self._rooms]
+        if not items:
+            self.log("No area is mapped to the vacuum, so there is no room to clean")
+            return
+        self.app.controller["navigation"].open_panel(
+            PopupPanelKey.POPUP_SELECT,
+            title=self.translate("Rooms"),
+            items=items,
+            selection_callback_fnc=self.callback_room,
+            close_on_select=True,
+        )
+
+    def callback_room(self, selection: Any) -> None:
+        if not self.item_is_available(self._vacuum_item):
+            return
+        self.log(f"Got room selection: {selection}")
+        self._vacuum_item.call_item_service("clean_area", cleaning_area_id=[selection])

@@ -57,6 +57,7 @@ plugins:
         user/panels/panel_media.md: user/panels/entities.md#media
         user/panels/panel_vacuum.md: user/panels/entities.md#vacuum
         user/panels/panel_cover.md: user/panels/entities.md#cover
+        user/panels/panel_fan.md: user/panels/entities.md#fan
         user/panels/panel_climate.md: user/panels/entities.md#climate
         user/panels/panel_camera.md: user/panels/entities.md#camera
         user/panels/panel_timer.md: user/panels/tools.md#timer

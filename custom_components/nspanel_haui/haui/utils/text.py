@@ -5,7 +5,6 @@ import os
 import re
 from collections.abc import Sequence
 from typing import Any, NamedTuple
-from urllib.parse import unquote, urlsplit
 
 from ..utils.icon import get_icon
 
@@ -102,16 +101,6 @@ def parse_notification_text(text: str) -> str:
     if text.startswith("mdi:"):
         return get_icon(text)
     return text
-
-
-def picture_label(url: str) -> str:
-    """The name of a picture while the picture is not on the display.
-
-    The last segment of its path, so a card and a waiting panel say *hallway.jpg*
-    rather than the whole address; a URL without a path keeps its address.
-    """
-    path = urlsplit(url).path.rstrip("/")
-    return unquote(path.rsplit("/", 1)[-1]) or url
 
 
 _MARKDOWN_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -284,6 +273,27 @@ def fit_text(text: str, font: int, box: TextBox) -> list[str]:
     if page:
         pages.append(page)
     return ["\n".join(page).rstrip() for page in pages]
+
+
+#: The display fonts a fitted text picks from, largest first: 48, 32 and 24 px.
+#: A text a box cannot hold on one page stays in the last of them, paged.
+AUTO_FONTS: tuple[int, ...] = (3, 2, 1)
+
+
+def fit_text_auto(text: str, box: TextBox) -> tuple[int, list[str]]:
+    """The largest of ``AUTO_FONTS`` that holds *text* on one page, and its pages.
+
+    A text longer than a page in the smallest font keeps the smallest font, so the
+    caller can decide what to do with the pages that did not fit.
+    """
+    font = AUTO_FONTS[-1]
+    pages: list[str] = []
+    for candidate in AUTO_FONTS:
+        font = candidate
+        pages = fit_text(text, candidate, box)
+        if len(pages) <= 1:
+            break
+    return font, pages
 
 
 def has_glyphs(text: str, font: int) -> bool:

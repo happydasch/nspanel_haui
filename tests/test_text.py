@@ -123,6 +123,23 @@ def test_fit_text_drops_a_blank_line_at_the_top_of_a_page():
     assert text.fit_text(message, 2, BOX) == ["one\ntwo\nthree\nfour\nfive", "six"]
 
 
+def test_fit_text_auto_picks_the_largest_font_that_holds_one_page():
+    font, pages = text.fit_text_auto("short message", BOX)
+
+    assert font == text.AUTO_FONTS[0]
+    assert pages == ["short message"]
+
+
+def test_fit_text_auto_keeps_the_smallest_font_and_its_pages():
+    """A text no font holds on one page is the caller's to page or cut."""
+    message = "\n".join(f"line {i}" for i in range(20))
+    font, pages = text.fit_text_auto(message, BOX)
+
+    assert font == text.AUTO_FONTS[-1]
+    assert pages == text.fit_text(message, text.AUTO_FONTS[-1], BOX)
+    assert len(pages) > 1
+
+
 def test_strip_markdown_removes_github_formatting():
     body = (
         "## NSPanel HAUI 0.4.5\n"

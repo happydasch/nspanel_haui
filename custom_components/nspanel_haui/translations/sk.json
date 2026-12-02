@@ -43,29 +43,17 @@
         "data": {
           "name": "Názov hubu",
           "time_format": "Predvolený formát času",
-          "date_format": "Predvolený formát dátumu",
-          "date_format_locale": "Predvolené rozloženie dátumu podľa jazyka"
+          "date_format": "Predvolený formát dátumu"
         },
         "data_description": {
-          "date_format_locale": "Použije sa, keď je formát dátumu panela predvolený."
+          "time_format": "Každé hodiny a každá časová značka. Prázdne ponechá čas jazyka; vzor strftime, napr. %H:%M alebo %I:%M %p.",
+          "date_format": "Každý dátum na displeji, aj riadok pod hodinami. Prázdne ponechá dátum jazyka; vzor strftime, napr. %d.%m.%Y."
         }
       }
     },
     "error": {
       "empty_name": "Zadajte hubu názov.",
       "invalid_format": "Použite vzor strftime aspoň s jednou direktívou % (napríklad %H:%M)."
-    }
-  },
-  "selector": {
-    "date_format_locale": {
-      "options": {
-        "full": "Plný",
-        "long": "Dlhý",
-        "medium": "Stredný",
-        "short": "Krátky",
-        "weekday_short": "Deň v týždni (krátky)",
-        "weekday_full": "Deň v týždni (plný)"
-      }
     }
   },
   "services": {

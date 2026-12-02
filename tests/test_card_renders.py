@@ -24,6 +24,7 @@ from custom_components.nspanel_haui.haui.mapping.panel import (
     get_system_panel_entries,
     get_user_panel_type_descriptors,
 )
+from custom_components.nspanel_haui.haui.page.notify import picture_rect as notify_picture_rect
 from custom_components.nspanel_haui.haui.utils.icon import get_icon
 from scripts.preview_gallery import sample_world
 
@@ -161,8 +162,10 @@ def test_the_notify_card_shows_the_sample_camera_picture(hub_loop):
     """The example notification draws its sample camera instead of a message."""
     notify = sample_world.render_every_card(hub_loop, "eu")["popup_notify"]["commands"]
 
-    # the picture covers the body beside the icon, and takes its message away
-    assert [cmd for cmd in notify if cmd.startswith("fill 154,70,")]
+    # the picture covers the body beside the icon, and takes its message away; the
+    # body rectangle is the one the HMI compiles into tText
+    body = notify_picture_rect(portrait=False, widget="tText")
+    assert [cmd for cmd in notify if cmd.startswith(f"fill {body.x},{body.y},")]
     assert "vis tText,0" in notify
     assert 'tText.txt="' not in " ".join(notify)
 
@@ -170,15 +173,26 @@ def test_the_notify_card_shows_the_sample_camera_picture(hub_loop):
 def test_demo_clock_and_weather_cards_show_the_sample_forecast(hub_loop):
     """The clock shows the sample weather and the weather page its daily forecast."""
     renders = sample_world.render_every_card(hub_loop, "eu")
+    thermometer = get_icon("mdi:thermometer")
+    humidity = get_icon("mdi:water-percent")
 
     clock = renders["clock"]["commands"]
-    assert "vis tMainIcon,1" in clock
-    assert any(cmd.startswith("tMainText.txt=") and cmd.endswith('18°C"') for cmd in clock)
-    assert 'tSubText.txt="1013hPa"' in clock
+    assert "vis tIcon,1" in clock
+    # The reading lines draw an icon and a value: the humidity above the date and
+    # the outside temperature before it.
+    assert f'tTop.txt="{humidity}48%"' in clock
+    assert any(
+        cmd.startswith(f'tDate.txt="{thermometer}18.5°C  ') and cmd.endswith('"') for cmd in clock
+    ), clock
     weather = renders["weather"]["commands"]
     assert "vis f1Icon,1" in weather
     assert 'f1Val.txt="24°C"' in weather
     assert 'f1SubVal.txt="13°C"' in weather
+    # the weather entity's own temperature beside its icon, the humidity before the date
+    assert f'tTop.txt="{thermometer}18°C"' in weather
+    assert any(
+        cmd.startswith(f'tDate.txt="{humidity}48%  ') and cmd.endswith('"') for cmd in weather
+    ), weather
 
 
 def test_demo_entity_panels_show_the_controls_their_sample_entity_supports(hub_loop):
@@ -192,6 +206,11 @@ def test_demo_entity_panels_show_the_controls_their_sample_entity_supports(hub_l
     vacuum = renders["vacuum"]["commands"]
     for widget in ("bFan", "bAction", "bHome", "bLocate"):
         assert f"vis {widget},1" in vacuum
+    # The sample vacuum cleans by area and spot-cleans, and Home Assistant maps
+    # rooms to it, so its card shows both extra buttons.
+    assert 'bAdd1.txt="Rooms"' in vacuum
+    assert 'bAdd2.txt="Spot"' in vacuum
+    assert "vis bAdd1,1" in vacuum and "vis bAdd2,1" in vacuum
 
 
 @pytest.mark.parametrize(

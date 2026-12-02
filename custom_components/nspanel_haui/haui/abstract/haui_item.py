@@ -10,7 +10,7 @@ from ..mapping.item_options import ItemOptions
 from ..utils.color import parse_color_value
 from ..utils.item import execute_item, get_item_color, get_item_icon, get_item_name, get_item_value
 from ..utils.text import get_state_translation
-from ..utils.value import merge_dicts
+from ..utils.value import merge_dicts, round_reading
 from .haui_config_access import HAUIConfigAccess
 from .haui_entity import HAUIEntity
 
@@ -120,6 +120,14 @@ class HAUIItem(HAUIConfigAccess):
             bool: True if internal
         """
         return self._internal
+
+    def is_skip(self) -> bool:
+        """Whether the entry only reserves a place in a list.
+
+        A ``skip`` entry (or one saved without an item) draws nothing, and pages
+        leave its place empty instead of moving the entries after it up.
+        """
+        return self._internal and self._internal_type == InternalItemType.SKIP
 
     def get_internal_type(self) -> str:
         """Returns the internal entity type.
@@ -246,8 +254,12 @@ class HAUIItem(HAUIConfigAccess):
         if isinstance(state, str) and state.startswith("["):
             try:
                 state = json.loads(state)
-            except json.JSONDecodeError, TypeError:
-                pass
+            except (json.JSONDecodeError, TypeError) as exc:
+                self.log(
+                    f"State override {state!r} is not a JSON path ({exc}); "
+                    "the attribute is read under that literal key",
+                    level="WARNING",
+                )
         return self._entity.get_entity_attr(state, None)
 
     def call_item_service(self, service: str, **kwargs: Any) -> None:
@@ -318,7 +330,43 @@ class HAUIItem(HAUIConfigAccess):
         if not value and self.is_internal() and self.get_internal_type() == InternalItemType.TEXT:
             value = self.get_internal_data()
 
-        return value or get_item_value(self, "")
+        return round_reading(value or get_item_value(self, ""), self.get_reading_precision())
+
+    def get_reading_precision(self) -> int | None:
+        """The decimals this entry's reading is drawn with, None to draw it as it is.
+
+        An entry's own **Decimals** win. Otherwise a reading Home Assistant rounds is
+        rounded the same way on the display: the entity's display precision, which its
+        integration suggests and the user can override in Home Assistant (``25.25554847``
+        with one decimal reads ``25.3``). A **Value** override formats its own text, so
+        the entity's precision is not its business.
+
+        Returns:
+            int | None: Decimals to draw the reading with, None to keep it as it is.
+        """
+        precision = self.get("precision", None)
+        if precision not in (None, ""):
+            try:
+                return int(precision)
+            except TypeError, ValueError:
+                self.log(
+                    f"Item {self.get_item_id()}: precision {precision!r} is not a number",
+                    level="WARNING",
+                )
+        # A value override formats its own text, so the entity's rounding is not its business.
+        if self._entity is None or "value" in self.config:
+            return None
+        return self.app.get_display_precision(self.get_item_id())
+
+    def get_reading_unit(self) -> str:
+        """The unit a reading is drawn with (``°C``, ``%``), empty when it has none.
+
+        An entry with a **Value** template formats its own value, so nothing is appended
+        to it.
+        """
+        if self.get("value", None):
+            return ""
+        return str(self.get_item_attr("unit_of_measurement", "") or "")
 
     def get_name(self) -> str:
         """Returns the name of the entity.

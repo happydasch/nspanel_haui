@@ -155,7 +155,32 @@ test('adding the first inline Schedule entry sets the required outside brightnes
   assert.equal(changes[0].brightness, 100);
   assert.deepEqual(changes[0].schedule, [{
     start: '22:00', start_offset: 0, end: '07:00', end_offset: 0,
-    sound: true, brightness: 20, brightness_dim: null, display_off: true,
+    sound: true, auto_dimming: true, brightness: 20, brightness_dim: null, display_off: true,
     timeout_dimming: null, timeout_display_off: 30, duration_dimming: null,
   }]);
+});
+
+test('an entry decides whether the display dims, and hides the dimming fields when it does not', () => {
+  const dimming = {
+    start: '22:00', end: '07:00', sound: true, display_off: true, brightness_dim: 10,
+  };
+  const { view, changes } = scheduleGroup({ brightness: 80, schedule: [dimming] });
+
+  // An entry saved before the setting existed dims: its toggle reads on.
+  assert.match(templateText(view), /panel-schedule_0_auto_dimming/);
+  assert.match(templateText(view), /panel-schedule_0_brightness_dim/);
+
+  eventBinding(view, 'panel-schedule_0_auto_dimming', '@change')({ target: { checked: false } });
+  assert.equal(changes.at(-1).schedule[0].auto_dimming, false);
+
+  // With dimming off the fields it governs are gone: full brightness stays.
+  const off = scheduleGroup({ brightness: 80, schedule: [{ ...dimming, auto_dimming: false }] });
+  const offText = templateText(off.view);
+  assert.doesNotMatch(offText, /panel-schedule_0_brightness_dim/);
+  assert.doesNotMatch(offText, /panel-schedule_0_timeout_dimming/);
+  assert.doesNotMatch(offText, /panel-schedule_0_duration_dimming/);
+  assert.match(offText, /panel-schedule_0_brightness(?!_)/);
+
+  eventBinding(off.view, 'panel-schedule_0_auto_dimming', '@change')({ target: { checked: true } });
+  assert.equal(off.changes.at(-1).schedule[0].auto_dimming, true);
 });

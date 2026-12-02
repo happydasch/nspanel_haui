@@ -154,7 +154,7 @@ def _build_config_dict(
 
     # Filter out disabled devices - runs after store merge and defaults fill
     # so store overrides of "enabled" are respected.
-    cfg["devices"] = [d for d in cfg.get("devices", []) if d.get("enabled", True)]
+    cfg["devices"] = [d for d in cfg.get("devices", []) if d.get("enabled")]
     if not cfg.get("devices"):
         _LOGGER.warning(
             "No enabled devices found in config; HAUI will skip all runtime device management"
@@ -376,8 +376,7 @@ async def _register_discovery(hass: HomeAssistant) -> None:
         dev_entry = dr.async_get(hass).async_get(device_id)
         if not dev_entry:
             return
-        # A device belongs to a single config entry; config_entry_id replaces
-        # the deprecated config_entries set.
+        # A device belongs to a single config entry; the ESPHome entry owns it.
         cid = dev_entry.config_entry_id
         if not cid:
             return

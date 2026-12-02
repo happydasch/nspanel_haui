@@ -38,20 +38,48 @@ is part of the file, so there is no speed variant of the same layout.
 
 ### Language and formats
 
-**Language** sets the display language and how dates, times and numbers are formatted: `en_US`,
-`de_DE`, `nl_NL`, `pl_PL`, `fr_FR` or `sk_SK`.
+**Language** sets the display language and how dates and times are written: `en_US`, `de_DE`, `nl_NL`,
+`pl_PL`, `fr_FR` or `sk_SK`. It is the only source of a language: Home Assistant's own locale never
+reaches the display, so a panel reads the same after you change your Home Assistant profile.
 
-**Time format** and **Date format** apply to every panel. Presets cover 24-hour, US 12-hour and
-12-hour without AM/PM; **Custom strftime…** accepts any [strftime](https://strftime.org/) format.
-**Default** inherits the hub's own format. **Locale-aware date layout** is used while **Date format**
-is at its default: Full, Long, Medium, Short or a weekday form, with translated day and month names;
-**Use hub default** inherits the hub's layout.
+There is **one time format** and **one date format**. **Time format** draws every clock and every
+timestamp's time; **Date format** draws every date. Presets cover 24-hour, US 12-hour and 12-hour
+without AM/PM for the time, and a numeric, a month-name and a weekday form for the date; **Custom
+strftime…** accepts any [strftime](https://strftime.org/) pattern. **Default** inherits the hub's own
+format, and when that is empty too the built-in pattern is used: `%H:%M` for the time, and the numeric
+date the language writes for the date.
 
-Date, time and datetime entities, `input_datetime` and `event` entities, and sensors with the `date`
-or `timestamp` device class use these formats. A narrow field, such as a row value, may cut a long
-date; choose **Short** or a numeric format for those. For Slovak, set the device language to
-**Slovenčina** and the Home Assistant profile to Slovak. ClockTwo has its own clock language: English,
-German or Polish.
+| Language | Default date format | 12 November 2026 reads |
+|----------|---------------------|------------------------|
+| English (`en_US`) | `%m/%d/%Y` | `11/12/2026` |
+| Deutsch, Nederlands, Polski, Français, Slovenčina | `%d.%m.%Y` | `12.11.2026` |
+
+The language decides two things, and nothing else:
+
+- **Where the numbers go** in the default date: month first in English, day first in the other five
+  languages.
+- **The weekday and month names** of a pattern that asks for them: `%A` is `Donnerstag`, `%a` is
+  `Do.`, `%B` is `listopada` and `%b` is `nov`. Polish and Slovak use the month form a date takes
+  (`12 listopada 2026`, `12. novembra 2026`), not the one a calendar shows.
+
+Three things stay as strftime writes them, whatever the language: digits are ASCII, the order of a
+pattern you type is the pattern's own, and a time is not translated at all — `%H:%M` is 14:30
+everywhere and `%p` prints `AM`/`PM` in English, which is what the 12-hour presets show.
+
+| Where it appears | What it draws |
+|------------------|---------------|
+| The big time on the Clock and Weather panels | **Time format**, and the time of an hourly forecast row |
+| The line under the big time | **Date format** |
+| Date, time and datetime entities, `input_datetime` and `event` entities, and sensors with the `date` or `timestamp` device class | **Date format**, then **Time format** |
+| The date card (the card after the time card) | The weekday and the day, e.g. `Thu 16` |
+| A daily forecast row | The weekday |
+
+The last two have room for nothing more: the date card paints into the big time widget, and a forecast
+label is 82 px wide in landscape and 58 px in portrait. Set the device language to **Slovenčina** for
+Slovak; ClockTwo has its own clock language, English, German or Polish.
+
+A date that does not fit the widget it is drawn in is cut short rather than wrapped, so a long format
+in an entity row reads `Donnerstag, 1..`: keep `%d.%m.%Y` or `%b %d, %Y` for rows that hold dates.
 
 ### Theme
 
@@ -65,8 +93,9 @@ These settings change the panel that is shown, never the brightness.
 - **Home panel** is the panel shown when navigating home. Empty or missing uses the first navigation
   panel.
 - **Idle panels** is an ordered list. After **Page timeout** seconds without interaction the panel
-  shows the next one, and each automatic switch advances through the list and cycles. An empty list
-  means nothing opens automatically.
+  shows the next one, and each automatic switch advances through the list and cycles. With more than
+  one panel the panel keeps cycling while the idle page stays: every further **Page timeout** seconds
+  of nobody touching it shows the next one. An empty list means nothing opens automatically.
 - **Auto page** turns automatic page switching on or off, and **Page timeout** is the number of
   seconds before the next idle panel opens (`0` disables it, maximum 3600).
 - The idle page only changes the panel; the display can be on, dimmed or off while it is shown.
@@ -85,7 +114,7 @@ Each of the two hardware buttons either switches its built-in relay or runs a Ho
 default action:
 
 - **Left Button - Use Relay** / **Right Button - Use Relay** on (the default) switches the built-in
-  relay.
+  relay on the panel itself, so it keeps working while Home Assistant is unreachable.
 - Off runs **Left Button Entity** / **Right Button Entity** with the default action of its domain: a
   light, switch, cover, fan, input boolean or automation toggles, a scene or script runs, a button or
   input button is pressed, a lock locks or unlocks, a vacuum starts or returns to its base, an input
@@ -127,10 +156,11 @@ never requires an idle page.
 - **Auto dimming** and **Auto display off** turn the two timeouts on or off.
 
 **Use Auto-Dimming** and **Use Auto Display-Off** also exist on the panel. The integration writes
-them only when you change the setting, so automations can control them — except **Use Auto
-Display-Off** while a schedule has entries. With a **Brightness full** or **Brightness dimmed** value,
-the integration sets **Brightness Full** / **Brightness Dimmed** on every connect and at every
-schedule boundary; while a field is empty, the editor shows the panel's current reading.
+them only when you change the setting, so automations can control them — except while a schedule has
+entries: then the active entry decides both switches, and outside every entry **Auto dimming** and
+**Auto display off** apply again. With a **Brightness full** or **Brightness dimmed** value, the
+integration sets **Brightness Full** / **Brightness Dimmed** on every connect and at every schedule
+boundary; while a field is empty, the editor shows the panel's current reading.
 
 While the panel has no connection to Home Assistant, the display still dims after the dimming
 timeout, even with auto-dimming off. It never turns off while disconnected.
@@ -158,6 +188,7 @@ tile shows how many entries there are.
 | **From** / **To** | `HH:MM`, `sunrise` or `sunset`. The window may cross midnight; the end is exclusive. |
 | **From offset** / **To offset** | Minutes added to a sun boundary, -720 to 720. Ignored for a clock time. |
 | **Notification sound** | Off: no sounds, and a notification does not wake the display. |
+| **Auto dimming** | Off: the display keeps full brightness during the entry, so the dimming fields are hidden. |
 | **Brightness** | Full brightness during the entry, 0–100 %. |
 | **Brightness dimmed** | Dimmed brightness during the entry, 0–100 %. |
 | **Dimming timeout** | Dimming timeout, 0–3600 seconds. |
@@ -166,8 +197,8 @@ tile shows how many entries there are.
 | **Display-off timeout** | Display-off timeout, 0–3600 seconds. |
 
 **Brightness**, **Brightness dimmed**, **Dimming timeout**, **Dimming duration** and **Display-off
-timeout** are optional and fall back to the matching **Screen** setting; **Notification sound** and
-**Screen off** are always explicit.
+timeout** are optional and fall back to the matching **Screen** setting; **Notification sound**,
+**Auto dimming** and **Screen off** are always explicit.
 
 - Outside every entry, **Screen** and **Sounds** apply.
 - A schedule needs **Brightness full** to restore after an entry. When you add the first entry with it
@@ -177,8 +208,9 @@ timeout** are optional and fall back to the matching **Screen** setting; **Notif
   schedule.
 - `sunrise` and `sunset` use Home Assistant's location; where the sun does not rise or set, an entry
   using it is inactive that day.
-- While entries exist, the integration owns **Use Auto Display-Off**. Removing every entry hands it
-  back to **Auto display off** and then to automations. A schedule boundary does not count as a touch.
+- While entries exist, the integration owns **Use Auto-Dimming** and **Use Auto Display-Off**: the
+  active entry sets both. Removing every entry hands them back to **Auto dimming** and **Auto display
+  off** and then to automations. A schedule boundary does not count as a touch.
 
 ## Sounds
 
@@ -246,12 +278,12 @@ logger:
 
 ## Updates
 
-The **Update settings** card in the **Updates** sidebar controls checks and installs for this device;
+The **Update settings** card under the installed versions in the **Updates** sidebar controls checks and installs for this device;
 see [Updating](../update.md#update-settings).
 
 **Repair display**, under the installed versions in the **Updates** sidebar, restores a display the
 normal update cannot: the screen stays blank or shows the TFT's **Waiting for Initialization** page,
-or an install keeps failing because the panel never finishes the ~11 MB transfer. It asks first, then
+or an install keeps failing because the panel never finishes the ~12 MB transfer. It asks first, then
 installs two files, so the panel cannot be used for several minutes: a small repair screen the release
 ships for your display model (about 465 KB, small enough that it always installs) and then the display
 file this firmware needs. Use it instead of retrying **Install** on the **Display (TFT)** row. The

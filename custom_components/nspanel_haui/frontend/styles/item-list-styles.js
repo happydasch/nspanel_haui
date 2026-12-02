@@ -236,6 +236,37 @@ export const itemListStyles = css`
     padding: 4px;
   }
 
+  /* ── a page's value buttons ──────── */
+  /* One field per button: its place in the row, the value it applies and the
+     unit the panel prints, on one line like a value control reads. */
+  .haui-preset-slots {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .haui-preset-slot {
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+  .haui-preset-slot-index {
+    font-size: var(--haui-text-caption);
+    color: var(--secondary-text-color, #666);
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .haui-preset-slot-unit {
+    font-size: var(--haui-text-caption);
+    color: var(--secondary-text-color, #666);
+    min-width: 2.5rem;
+  }
+  .haui-preset-slots-empty {
+    font-size: var(--haui-text-caption);
+    color: var(--secondary-text-color, #666);
+    padding: 4px 0;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     :host *, :host *::before, :host *::after {
       animation: none !important;

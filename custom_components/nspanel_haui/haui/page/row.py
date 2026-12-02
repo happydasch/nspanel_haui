@@ -40,6 +40,9 @@ def _fit_with_suffix(text: str, font: int, box: TextBox, suffix: str) -> str:
 
 
 class RowPage(PagedItemsMixin, HAUIPage):
+    #: Rows one page shows; the editor offers that many item places.
+    NUM_ROWS = 5
+
     DESCRIPTOR = PageDescriptor(
         type_key="row",
         page_name="row",
@@ -51,6 +54,7 @@ class RowPage(PagedItemsMixin, HAUIPage):
             PageOption(
                 key="items",
                 kind="item_list",
+                slots=NUM_ROWS,
                 description=_("Items displayed as a row with cover/action controls."),
                 section=_("Rows"),
             ),
@@ -499,7 +503,7 @@ class RowPage(PagedItemsMixin, HAUIPage):
         item_type = haui_item.get_item_type()
         item_state = haui_item.get_item_state()
         pos = haui_item.get_item_attr("current_position")
-        device_class = haui_item.get_item_attr("device_class", "window")
+        device_class = haui_item.get_item_attr("device_class")
         can_open = pos != 100 and not (item_state == "open" and pos == "disable")
         can_close = pos != 0 and not (item_state == "closed" and pos == "disable")
         # a missing entity has no attributes, so it supports no features

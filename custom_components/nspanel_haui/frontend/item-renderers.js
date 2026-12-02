@@ -36,6 +36,9 @@ import {
   renderField,
 } from './form-field-controls.js';
 import { parseRgbListToHex } from './color-utils.js';
+import {
+  presetBounds, presetCount, presetSlots, presetUnit, shownValue, storedValue, usedSlots,
+} from './preset-values.js';
 import { formVal } from './dom-helpers.js';
 import { dropsAfter } from './ui/panel-row.js';
 import { badge } from './ui/badge.js';
@@ -394,6 +397,88 @@ export function renderListItemsField(host, opt, currentValue, id, options = {}) 
   `;
 }
 
+/* ── a page's value buttons ───────────────────────────────────────────── */
+
+/**
+ * The values of a page's value buttons (`presets` on a `list_ints`): one field
+ * per slot, in the unit the panel displays, with the value an empty slot falls
+ * back to as its placeholder. A slot left empty is saved as null so the slots
+ * around it keep their place. A field is numbered with the button the display
+ * puts it on, so a three-button row reads 1, 3, 5 and a single one 3.
+ */
+export function renderPresetValuesField(host, opt, currentValue, id, feedback = {}) {
+  const presets = opt.presets;
+  const editing = host._editingPanel || { index: -1, data: {} };
+  // The form owns a descriptor option, so a key it never seeded would be dropped
+  // on save: hide the slots, never the values a panel already has.
+  if (!(opt.key in (editing.data || {}))) {
+    const list = Array.isArray(currentValue) ? [...currentValue] : [];
+    host._editingPanel = { ...editing, data: { ...editing.data, [opt.key]: list } };
+  }
+  const data = host._editingPanel?.data || {};
+  const options = host._descriptor?.()?.options || [];
+  const countOption = options.find((option) => option.key === presets.count_key);
+  const count = countOption ? presetCount(countOption, data) : 0;
+  const unit = presetUnit(opt, data, options);
+  const bounds = presetBounds(opt, unit);
+  const slots = presetSlots(currentValue, count, presets.spread);
+  const numbers = usedSlots(count);
+
+  const store = (index, raw) => {
+    const current = host._editingPanel?.data?.[opt.key];
+    const list = Array.isArray(current) ? [...current] : [];
+    while (list.length <= index) list.push(null);
+    list[index] = storedValue(raw, unit);
+    // trailing empty slots carry nothing, so the saved list ends at the last one
+    while (list.length && (list[list.length - 1] === null || list[list.length - 1] === undefined)) {
+      list.pop();
+    }
+    host._editingPanel = {
+      ...host._editingPanel,
+      data: { ...host._editingPanel.data, [opt.key]: list },
+    };
+    host.requestUpdate();
+  };
+
+  return html`
+    <div class="haui-field" id=${id}>
+      <label title=${opt.description}>${opt.label}</label>
+      ${opt.description ? html`<div class="haui-field-hint is-persistent">${opt.description}</div>` : ""}
+      ${fieldMessage(id, feedback)}
+
+      ${count === 0
+        ? html`<div class="haui-preset-slots-empty">${t("No value buttons: choose how many above.")}</div>`
+        : html`<div class="haui-preset-slots">
+            ${slots.map((slot, index) => {
+              const fieldId = `${id}-${index}`;
+              // the display's own button number, so a trimmed row reads 1, 3, 5
+              const number = (numbers[index] ?? index) + 1;
+              return html`
+                <div class="haui-preset-slot">
+                  <span class="haui-preset-slot-index" aria-hidden="true">${number}</span>
+                  ${renderNumberInput(
+                    fieldId,
+                    slot.stored === null ? "" : shownValue(slot.stored, unit),
+                    (raw) => store(index, raw),
+                    {
+                      step: "1",
+                      min: bounds?.min,
+                      max: bounds?.max,
+                      placeholder: slot.fallback === null ? "" : String(shownValue(slot.fallback, unit)),
+                      label: t("Button {index}").replace("{index}", String(number)),
+                    },
+                  )}
+                  <span class="haui-preset-slot-unit">${unit === "mired" ? "Mired" : unit}</span>
+                </div>
+                ${fieldMessage(fieldId, feedback.entries?.get(index))}
+              `;
+            })}
+          </div>`}
+    </div>
+  `;
+}
+
+/* ── rich item-list field ───────────────────────────────────────────── */
 /* ── rich item-list field ───────────────────────────────────────────── */
 
 /**
@@ -408,6 +493,13 @@ export function renderItemListField(host, opt, currentValue, feedback = {}) {
     );
     host._itemListData[opt.key] = list;
   }
+
+  // A page whose items sit in fixed places (`slots`, else the list's cap) shows
+  // every place at once: the ones the panel does not use are skip entries, so a
+  // place is filled in rather than added.
+  const slots = Number(opt.slots ?? opt.max_items ?? 0) || 0;
+  const places = host._itemListData[opt.key];
+  while (slots && places.length < slots) places.push({ item: null });
 
   const id = `fld-${opt.key}`;
   const entities = host._itemListData[opt.key] || [];
@@ -446,7 +538,11 @@ export function renderItemListField(host, opt, currentValue, feedback = {}) {
                 host.requestUpdate();
               },
               onRemove: () => {
-                host._itemListData[opt.key] = host._itemListData[opt.key].filter((_, idx) => idx !== i);
+                const list = host._itemListData[opt.key];
+                // A place in a fixed row of places empties instead of closing
+                // up, so the items after it keep their places.
+                if (slots) list[i] = { item: null };
+                else list.splice(i, 1);
                 host.requestUpdate();
               },
             },
@@ -476,8 +572,12 @@ export function renderItemListField(host, opt, currentValue, feedback = {}) {
         ? ""
         : (() => {
             const max = opt.max_items;
+            // A list at its cap has nothing left to offer, and a fixed list of
+            // places says so by showing them all.
             if (max != null && entities.length >= max) {
-              return html`<div class="haui-item-list-limit">${t("Maximum {max} items").replace("{max}", max)}</div>`;
+              return slots
+                ? ""
+                : html`<div class="haui-item-list-limit">${t("Maximum {max} items").replace("{max}", max)}</div>`;
             }
             return addButton({
               label: t("Add Item"),
@@ -781,6 +881,24 @@ export function renderItemEditFields(host, descriptor) {
           ${renderStateField(host, ee, 'value', t("Value"),
             t("A display value or Home Assistant template that overrides what is shown for this item on the panel. Supports typed values (integers, floats, JSON arrays/objects)."),
             perState)}
+          ${renderField({
+            id: "item-precision",
+            label: t("Decimals"),
+            hint: t("Decimals shown for the value; empty uses the entity's precision."),
+            control: renderNumberInput(
+              "item-precision",
+              ee.config?.precision ?? "",
+              (raw) => {
+                const config = { ...host._editingItem.config };
+                // an empty field unsets the option, so the entity's own precision counts again
+                if (raw === "") delete config.precision;
+                else config.precision = parseInt(raw, 10);
+                host._editingItem = { ...host._editingItem, config };
+                host.requestUpdate();
+              },
+              { step: "1", min: 0, max: 6, label: t("Decimals") },
+            ),
+          })}
           ${[
             { f: 'state', label: t("State"), hint: t("An attribute name (string) or JSON array for nested attribute access that overrides the entity state used for display logic.") },
             { f: 'popup_key', label: t("Popup key"), hint: t("The key of a popup panel configuration that opens when this item is tapped. Leave empty to use the default popup behavior.") },

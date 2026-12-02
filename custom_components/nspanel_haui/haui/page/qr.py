@@ -99,7 +99,7 @@ class QRPage(HAUIPage):
         qr_code = f"WIFI:S:{essid};T:WPA;P:{password};;" if essid else ""
         items = self._build_items_from_panel(panel, "items")
         self.listen_items(items, lambda: self._render_items(items))
-        self._has_text = self.option(panel, "show_info") or bool(items)
+        self._has_text = self.option(panel, "show_info") or self._has_item_content(items)
         self._is_big = self.option(panel, "start_big_qr")
 
         # zoom button on the right-secondary slot
@@ -124,11 +124,16 @@ class QRPage(HAUIPage):
         self.set_component_text(self.COMPONENTS.qr_code, qr_code)
         self.set_component_text(self.COMPONENTS.qr_code_big, qr_code)
         # render Q1/Q2 with visibility so the display never shows empty slots
-        if items:
+        if self._has_item_content(items):
             self._render_items(items)
         elif self.option(panel, "show_info"):
             self._render_text(panel)
         self._apply_zoom_state()
+
+    @staticmethod
+    def _has_item_content(items: list) -> bool:
+        """Whether any entry draws something; ``skip`` entries reserve a slot only."""
+        return any(not item.is_skip() for item in items)
 
     def suspends_auto_page(self) -> bool:
         """Keep the enlarged code on screen while it is being scanned."""
@@ -146,7 +151,7 @@ class QRPage(HAUIPage):
         self.set_component_text(self.COMPONENTS.qr_code, qr_code)
         self.set_component_text(self.COMPONENTS.qr_code_big, qr_code)
         items = self._build_items_from_panel(panel, "items")
-        if items:
+        if self._has_item_content(items):
             self._render_items(items)
         elif self.option(panel, "show_info"):
             self._render_text(panel)
@@ -210,7 +215,11 @@ class QRPage(HAUIPage):
                 )
 
     def _render_items(self, items: list) -> None:
-        """Render up to 2 items into Q1/Q2 slots."""
+        """Render up to 2 items into Q1/Q2 slots.
+
+        A ``skip`` entry keeps its slot empty instead of drawing an empty row,
+        so the item after it stays in its own slot.
+        """
         self._set_info_text_colors()
         max_len = 20
         for i in range(2):
@@ -222,6 +231,10 @@ class QRPage(HAUIPage):
             q_title = getattr(self.COMPONENTS, f"q{idx}_title")
             q_text = getattr(self.COMPONENTS, f"q{idx}_text")
             q_text_add = getattr(self.COMPONENTS, f"q{idx}_text_add")
+            if item.is_skip():
+                for component in (q_icon, q_title, q_text, q_text_add):
+                    self.set_component_text(component, "")
+                continue
             self.set_component_text(q_icon, item.get_icon())
             self.set_component_text(q_title, item.get_name())
             value = item.get_value()

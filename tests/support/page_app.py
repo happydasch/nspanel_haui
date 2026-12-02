@@ -67,6 +67,10 @@ class Controller:
     def __init__(self) -> None:
         self.cmds: list[str] = []
         self.blinker = Blinker()
+        # the callback of a pass a test held open, as the real controller keeps it
+        self.draw_done: Any = None
+        # how often a page cut a pass short (a page switch cancels the rest of it)
+        self.draw_cancels = 0
 
     def send_cmd(self, command: str, value: str | list[str], force: bool = False) -> None:
         self.cmds.extend(value if isinstance(value, list) else [value])
@@ -76,6 +80,23 @@ class Controller:
         if on_done:
             on_done(True)
         return True
+
+    def hold_draw(self, runs, *, on_done=None):
+        """Take a pass without painting it: ``draw_done`` is the test's to settle."""
+        self.cmds.extend(runs)
+        self.draw_done = on_done
+        return True
+
+    def finish_draw(self, ok: bool = True) -> None:
+        """Settle the pass ``hold_draw`` started, the way its last slice does."""
+        done, self.draw_done = self.draw_done, None
+        if done is not None:
+            done(ok)
+
+    def cancel_draw(self) -> None:
+        """Cut the pass in flight short: a page switch owns the display now."""
+        self.draw_cancels += 1
+        self.finish_draw(False)
 
     def has_notifications(self) -> bool:
         return False
@@ -149,13 +170,43 @@ class PageApp:
         self.covers: list[dict[str, Any]] = []
         # the areas another program painted, which their owner has to repaint
         self.painted_rects: list[Any] = []
+        # the answer the app gives to a service call that asks for a response
+        self.responses: dict[str, Any] = {}
+        # services the page called through the app itself, in order
+        self.services: list[tuple[str, dict[str, Any]]] = []
+        # the config entry ids each integration is set up with
+        self.config_entries: dict[str, list[str]] = {}
+        # the rooms mapped to a vacuum, by entity id
+        self.clean_areas: dict[str, list[tuple[str, str]]] = {}
+        # every message a page logged, in order
+        self.logs: list[str] = []
+        # the decimals Home Assistant draws an entity with, by entity id
+        self.display_precisions: dict[str, int] = {}
+
+    def call_service(self, service: str, return_response: bool = False, **kwargs: Any) -> Any:
+        """Record a service call made through the app, answering it when asked."""
+        self.services.append((service, kwargs))
+        if not return_response:
+            return None
+        return {"result": {"response": self.responses.get(service)}}
+
+    def config_entry_ids(self, domain: str) -> list[str]:
+        return self.config_entries.get(domain, [])
+
+    def find_entity_id(self, domain: str, original_name: str) -> str | None:
+        """The hub resolves an ESPHome entity by its authored name; the fake has none."""
+        return None
+
+    def get_clean_areas(self, entity_id: str) -> list[tuple[str, str]]:
+        """The rooms Home Assistant maps to a vacuum for ``vacuum.clean_area``."""
+        return list(self.clean_areas.get(entity_id, []))
 
     @property
     def cmds(self) -> list[str]:
         return self.controller["esphome"].cmds
 
     def log(self, msg: str, **kwargs: Any) -> None:
-        pass
+        self.logs.append(str(msg))
 
     def render_template(self, template: str) -> str:
         """The hub renders a template; the fake returns the value it was given."""
@@ -166,6 +217,10 @@ class PageApp:
 
     def get_item(self, entity_id: str) -> Entity:
         return self.entities[entity_id]
+
+    def get_display_precision(self, entity_id: str) -> int | None:
+        """Home Assistant's display precision for an entity, as ``display_precisions`` says."""
+        return self.display_precisions.get(entity_id)
 
     def listen_state(self, cb: Any, entity_id: str, attribute: str | None = None, **kwargs: Any):
         self.listeners.append((entity_id, attribute))

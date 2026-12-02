@@ -21,6 +21,7 @@ import { valueTile } from '../../custom_components/nspanel_haui/frontend/ui/info
 import { settingsTile } from '../../custom_components/nspanel_haui/frontend/ui/settings-tile.js';
 import { updateProgress } from '../../custom_components/nspanel_haui/frontend/ui/update-progress.js';
 import { rolloutCard } from '../../custom_components/nspanel_haui/frontend/ui/rollout-card.js';
+import { scheduleCard } from '../../custom_components/nspanel_haui/frontend/ui/schedule-card.js';
 import { panelSideCard } from '../../custom_components/nspanel_haui/frontend/ui/panel-info.js';
 import { panelRoleMarker } from '../../custom_components/nspanel_haui/frontend/ui/panel-role.js';
 import { notificationItem } from '../../custom_components/nspanel_haui/frontend/ui/notification-item.js';
@@ -242,13 +243,19 @@ class UiPrimitivesPreview extends LitElement {
             ${settingsTile({ key: 'sounds', iconName: 'sound', label: 'Sounds', summary: 'Startup on · notifications off', nameOnly: true, onClick() {} })}
           </div>
         </section>
-        <section class="gallery-card"><h2>Update progress: transferring, past its estimate, failed</h2>
+        <section class="gallery-card"><h2>Update progress: display elapsed, firmware countdown, past its estimate, failed</h2>
           ${updateProgress({ label: 'Display update', progress: {
-            phase: 'transferring', started_at: new Date(Date.now() - 300000).toISOString(),
-            phase_started_at: new Date(Date.now() - 240000).toISOString(), expected_seconds: 900 } })}
+            phase: 'transferring', started_at: new Date(Date.now() - 30000).toISOString(),
+            phase_started_at: new Date(Date.now() - 24000).toISOString(), expected_seconds: 900,
+            countdown: false } })}
+          ${updateProgress({ label: 'Display update', progress: {
+            phase: 'transferring', started_at: new Date(Date.now() - 8000).toISOString(),
+            phase_started_at: new Date(Date.now() - 7000).toISOString(), expected_seconds: 900,
+            countdown: false } })}
           ${updateProgress({ label: 'Firmware update', progress: {
             phase: 'verifying', started_at: new Date(Date.now() - 400000).toISOString(),
-            phase_started_at: new Date(Date.now() - 20000).toISOString(), expected_seconds: 180 } })}
+            phase_started_at: new Date(Date.now() - 20000).toISOString(), expected_seconds: 180,
+            countdown: true } })}
           ${updateProgress({ label: 'Display update', progress: {
             phase: 'failed', started_at: null, phase_started_at: new Date().toISOString(), expected_seconds: 900 } })}
         </section>
@@ -274,6 +281,27 @@ class UiPrimitivesPreview extends LitElement {
             ${notificationItem({ id: '2', device: 'kitchen', title: 'Parcel', image: '/local/parcel.jpg' }, noop)}
             ${notificationItem({ id: '3', device: 'office', title: 'Washing machine', message: 'Finished', persistent: true }, noop)}
           </div>
+        </section>
+        <section class="gallery-card"><h2>Schedule card: who goes dark tonight, one rail per device</h2>
+          ${scheduleCard({ devices: [
+            { name: 'living', device: { friendlyName: 'Living Room', config: { schedule: [
+              { start: 'sunset', end: '22:00', sound: true, brightness: 60, display_off: false },
+              { start: '22:00', end: '07:00', sound: false, brightness: 15, brightness_dim: 5, display_off: true },
+            ] } }, status: { connected: true, schedule: { now: 21 * 60 + 40, applying: 0, windows: [
+              { start: 17 * 60 + 5, end: 22 * 60, holds: true },
+              { start: 22 * 60, end: 7 * 60, holds: false },
+            ], next: { at: 22 * 60, window: 1, starts: true } } } },
+            { name: 'office', device: { friendlyName: 'Office', config: { schedule: [
+              { start: '19:00', end: '22:30', sound: false, brightness: 25, brightness_dim: 8, display_off: false },
+            ] } }, status: { connected: true, schedule: { now: 21 * 60 + 40, applying: 0, windows: [
+              { start: 19 * 60, end: 22 * 60 + 30, holds: true },
+            ], next: { at: 22 * 60 + 30, window: 0, starts: false } } } },
+            { name: 'hallway', device: { friendlyName: 'Hallway', config: { schedule: [] } },
+              status: { connected: true, schedule: { now: 21 * 60 + 40, applying: null, windows: [], next: null } } },
+            { name: 'attic', device: { friendlyName: 'Attic', config: { schedule: [
+              { start: '23:30', end: '05:30', sound: false, display_off: true },
+            ] } }, status: { connected: false, schedule: null } },
+          ] })}
         </section>
         <section class="gallery-card"><h2>Persistent editor footer</h2>${renderFooter({})}</section>
       </div>

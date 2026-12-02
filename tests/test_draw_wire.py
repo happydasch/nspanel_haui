@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.nspanel_haui.haui.utils.draw_wire import (
+from custom_components.nspanel_haui.haui.picture.draw_wire import (
     DRAW_SLICE_CHARS,
     DrawWireError,
     base36,

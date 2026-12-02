@@ -75,6 +75,14 @@ FIRMWARE_STATES: dict[str, tuple[str, dict[str, Any]]] = {
     "switch.kitchen_screen_power": ("on", {"friendly_name": "Screen Power"}),
 }
 
+#: The rooms Home Assistant maps to the sample vacuum, area id -> name: the
+#: mapping ``vacuum.clean_area`` cleans and a vacuum page lists.
+VACUUM_AREAS: dict[str, str] = {
+    "living_room": "Living Room",
+    "kitchen": "Kitchen",
+    "hallway": "Hallway",
+}
+
 ITEM_GRID = [
     {"item": "light.lamp", "name": "Lamp", "icon": "mdi:lightbulb", "show_power_button": True},
     {"item": "switch.fan", "name": "Fan", "icon": "mdi:fan", "show_power_button": True},
@@ -101,6 +109,7 @@ PANELS: list[dict[str, Any]] = [
         "sonos_favorites_in_source": False,
     },
     {"type": "cover", "key": "cover_0", "title": "Blind", "item": {"item": "cover.blind"}},
+    {"type": "fan", "key": "fan_0", "title": "Ceiling Fan", "item": {"item": "fan.ceiling"}},
     {
         "type": "vacuum",
         "key": "vacuum_0",
@@ -115,12 +124,19 @@ PANELS: list[dict[str, Any]] = [
         "title": "Weather",
         "item": {"item": "weather.home"},
         "forecast_type": "daily",
+        # the inside card's own sensor; the outside one reads the weather entity
+        "inside_temp_item": {"item": "sensor.kitchen_temperature"},
+        # the two reading lines draw an icon and a value each
+        "info_items": [{"item": "weather.home", "icon": "mdi:thermometer"}],
+        "date_items": [{"item": "sensor.hallway_humidity", "icon": "mdi:water-percent"}],
     },
     {
         "type": "clock",
         "key": "clock_0",
         "title": "Clock",
         "item": {"item": "weather.home"},
+        "info_items": [{"item": "sensor.hallway_humidity", "icon": "mdi:water-percent"}],
+        "date_items": [{"item": "sensor.outside", "icon": "mdi:thermometer"}],
         "items": [
             {"item": "sensor.outside", "name": "Outside", "icon": "mdi:thermometer"},
             {
@@ -232,11 +248,33 @@ def install_runtime_stubs(
             original_name=name,
             disabled_by=None,
             device_id=None,
+            options={},
         )
         for domain, name, eid in FIRMWARE_ENTITIES
     }
+    # The rooms the sample vacuum cleans: Home Assistant maps areas to a vacuum in
+    # the entity's own options, and ``vacuum.clean_area`` reads exactly that
+    # mapping back, so these are the rooms a vacuum page offers.
+    areas = {
+        area_id: types.SimpleNamespace(id=area_id, name=name)
+        for area_id, name in VACUUM_AREAS.items()
+    }
+    entries["vacuum.robot"] = types.SimpleNamespace(
+        domain="vacuum",
+        platform="demo",
+        original_name="Robot Vacuum",
+        disabled_by=None,
+        device_id=None,
+        options={"vacuum": {"area_mapping": {area_id: ["1"] for area_id in VACUUM_AREAS}}},
+    )
     registry = types.ModuleType("homeassistant.helpers.entity_registry")
-    registry.async_get = lambda hass: types.SimpleNamespace(entities=entries)  # type: ignore[attr-defined]
+    registry.async_get = lambda hass: types.SimpleNamespace(  # type: ignore[attr-defined]
+        entities=entries, async_get=entries.get
+    )
+    area_registry = types.ModuleType("homeassistant.helpers.area_registry")
+    area_registry.async_get = lambda hass: types.SimpleNamespace(  # type: ignore[attr-defined]
+        async_get_area=areas.get
+    )
     dt_util = types.ModuleType("homeassistant.util.dt")
     dt_util.now = lambda: datetime.datetime.now(datetime.UTC)  # type: ignore[attr-defined]
     core = types.ModuleType("homeassistant.core")
@@ -244,12 +282,14 @@ def install_runtime_stubs(
     for name, module in (
         ("homeassistant.helpers.event", event),
         ("homeassistant.helpers.entity_registry", registry),
+        ("homeassistant.helpers.area_registry", area_registry),
         ("homeassistant.util.dt", dt_util),
         ("homeassistant.core", core),
     ):
         setitem(sys.modules, name, module)
     setattr_(sys.modules["homeassistant.helpers"], "event", event)
     setattr_(sys.modules["homeassistant.helpers"], "entity_registry", registry)
+    setattr_(sys.modules["homeassistant.helpers"], "area_registry", area_registry)
     util = sys.modules["homeassistant.util"]
     setattr_(util, "dt", dt_util)
     if not hasattr(util, "slugify"):

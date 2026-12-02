@@ -12,6 +12,7 @@ const PANEL_TYPES = [
   { type_key: 'media', options: [{ key: 'item', kind: 'item', domain: 'media_player', required: true }] },
   { type_key: 'light', options: [{ key: 'item', kind: 'item', domain: 'light', required: true }] },
   { type_key: 'cover', options: [{ key: 'item', kind: 'item', domain: 'cover', required: true }] },
+  { type_key: 'fan', options: [{ key: 'item', kind: 'item', domain: 'fan', required: true }] },
   { type_key: 'vacuum', options: [{ key: 'item', kind: 'item', domain: 'vacuum', required: true }] },
   { type_key: 'alarm', options: [{ key: 'item', kind: 'item', domain: 'alarm_control_panel', required: true }] },
   { type_key: 'timer', options: [] },
@@ -21,6 +22,7 @@ const PANEL_TYPES = [
       { key: 'item', kind: 'item', domain: 'weather' },
       { key: 'inside_temp_item', kind: 'item', domain: 'sensor' },
       { key: 'info_items', kind: 'item_list', max_items: 2 },
+      { key: 'date_items', kind: 'item_list', max_items: 2 },
     ],
   },
   {
@@ -29,6 +31,8 @@ const PANEL_TYPES = [
       { key: 'item', kind: 'item', domain: 'weather' },
       { key: 'inside_temp_item', kind: 'item', domain: 'sensor' },
       { key: 'items', kind: 'item_list', max_items: 6 },
+      { key: 'info_items', kind: 'item_list', max_items: 2 },
+      { key: 'date_items', kind: 'item_list', max_items: 2 },
     ],
   },
   { type_key: 'clocktwo', options: [] },
@@ -62,6 +66,7 @@ function installation({ kitchen = true, alarm = true, lights = true } = {}) {
       { entity_id: 'light.kitchen_spot', device_id: 'dev_thermostat' },
       { entity_id: 'switch.kettle', area_id: 'kitchen' },
       { entity_id: 'cover.kitchen', area_id: 'kitchen' },
+      { entity_id: 'fan.kitchen', area_id: 'kitchen' },
       { entity_id: 'climate.kitchen', area_id: 'kitchen' },
       { entity_id: 'media_player.kitchen', area_id: 'kitchen' },
       { entity_id: 'sensor.kitchen_temperature', area_id: 'kitchen' },
@@ -339,6 +344,20 @@ test('a room setup adds a detail page for its light and its blind, where it has 
   assert.equal(toggles.cover.available, false);
 });
 
+test('a room setup adds a fan page for the fan it has, and none without one', () => {
+  const kitchen = resolve('room');
+  const fan = kitchen.pages.find((page) => page.id === 'fan');
+  assert.equal(fan.panel.type, 'fan');
+  assert.equal(fan.panel.item.item, 'fan.kitchen');
+  const bedroom = resolve('room', { areaId: 'bedroom' });
+  assert.ok(!bedroom.pages.some((page) => page.id === 'fan'));
+  const toggles = Object.fromEntries(bedroom.toggles.map((toggle) => [toggle.key, toggle]));
+  assert.equal(toggles.fan.available, false);
+  // Forced on where no fan exists, the page cannot be filled and says so.
+  const forced = resolve('room', { areaId: 'bedroom', choices: { toggles: { fan: true } } });
+  assert.deepEqual(forced.pages.find((page) => page.id === 'fan').blocked, ['fan']);
+});
+
 test('the whole-home setup adds a vacuum page for the robot it has', () => {
   const home = resolve('home');
   const vacuum = home.pages.find((page) => page.id === 'vacuum');
@@ -354,10 +373,10 @@ test('the whole-home setup adds a vacuum page for the robot it has', () => {
 test('the idle panel shows the area weather and readings it has, without complaints', () => {
   const clock = resolve('room').pages.find((page) => page.role === 'idle').panel;
   assert.equal(clock.item.item, 'weather.home');
-  // The area's own temperature is the inside reading; the rest are cards.
+  // The area's own temperature feeds the inside card; the humidity is a line entry.
   assert.equal(clock.inside_temp_item.item, 'sensor.kitchen_temperature');
-  assert.deepEqual(clock.items.map((item) => item.item), ['sensor.kitchen_humidity']);
-  // Every card slot is optional, so a room without readings has no warning.
+  assert.equal(clock.info_items[0].item, 'sensor.kitchen_humidity');
+  // Every line entry and card slot is optional, so a room without readings has no warning.
   const bare = resolve('room', {
     hass: { ...installation(), states: {} },
   });

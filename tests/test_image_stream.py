@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import math
 import random
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
 
-from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
-from custom_components.nspanel_haui.haui.utils.image_program import Rect, cover_image, fit_image
-from custom_components.nspanel_haui.haui.utils.image_stream import (
+from custom_components.nspanel_haui.haui.picture.image_program import Rect, cover_image, fit_image
+from custom_components.nspanel_haui.haui.picture.image_stream import (
     DEAD_BAND,
     DEFAULT_CELL_PX,
     DEFAULT_FRAME_RUNS,
@@ -31,6 +31,7 @@ from custom_components.nspanel_haui.haui.utils.image_stream import (
     ImageStreamError,
     _within,
 )
+from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
 from custom_components.nspanel_haui.hub.camera_stream import snapshot_size
 
 RECT = Rect(0, 0, 240, 160)
@@ -128,7 +129,7 @@ def _frame_cells(frame: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
 
 def test_the_first_frame_paints_the_rectangle_and_an_identical_one_sends_nothing():
     """A stream starts with a still image and then costs nothing while nothing moves."""
-    planner = DeltaPlanner(RECT, refresh_every=0)
+    planner = DeltaPlanner(RECT)
 
     first = planner.plan(_scene())
 
@@ -143,7 +144,7 @@ def test_the_first_frame_paints_the_rectangle_and_an_identical_one_sends_nothing
 
 def test_a_moving_subject_costs_runs_for_its_edges_not_the_whole_rectangle():
     """What moves is painted; the flat interior that did not move is not."""
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=8)
     planner.plan(_scene(subject_x=100))
 
     moved = planner.plan(_scene(subject_x=116))
@@ -155,7 +156,7 @@ def test_a_moving_subject_costs_runs_for_its_edges_not_the_whole_rectangle():
 
 def test_noise_and_flicker_inside_the_dead_band_never_reach_the_display():
     """The whole point of the painted model: jitter is not a change."""
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=8)
     planner.plan(_scene())
 
     jittered = planner.plan(_noisy(_scene(flicker=0.02), sigma=4, seed=1))
@@ -170,7 +171,7 @@ def test_a_picture_that_changed_everywhere_is_painted_whole_at_its_own_detail():
     update's budget everywhere, and answering that with a coarser grid for the rest
     of the stream is how a picture ends up a mosaic because of one moment.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import WHOLE_EVERYWHERE
+    from custom_components.nspanel_haui.haui.picture.image_stream import WHOLE_EVERYWHERE
 
     rect = Rect(0, 0, 240, 160)
     calm = _photograph(rect)
@@ -192,7 +193,7 @@ def test_a_picture_that_changed_everywhere_is_painted_whole_at_its_own_detail():
 
 def test_a_scene_that_is_simply_too_busy_still_coarsens():
     """A frame too big even as a whole paint is what a coarser grid is for."""
-    from custom_components.nspanel_haui.haui.utils.image_stream import WHOLE_COARSER
+    from custom_components.nspanel_haui.haui.picture.image_stream import WHOLE_COARSER
 
     planner = DeltaPlanner(RECT, cell=2, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS)
 
@@ -204,7 +205,7 @@ def test_a_scene_that_is_simply_too_busy_still_coarsens():
 
 def test_a_frame_over_the_budget_is_replanned_coarser_before_it_is_sent():
     """A stream never spends more than its budget; it loses detail instead."""
-    planner = DeltaPlanner(RECT, cell=4, max_runs=300, first_runs=300, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=4, max_runs=300, first_runs=300)
 
     runs = planner.plan(_scene())
 
@@ -218,7 +219,7 @@ def test_a_frame_over_the_budget_is_replanned_coarser_before_it_is_sent():
 
 def test_an_update_never_exceeds_its_own_budget():
     """A delta is what has to be cheap; the full paint that showed the picture is not."""
-    planner = DeltaPlanner(RECT, cell=2, max_runs=120, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=2, max_runs=120)
 
     for step in range(6):
         before = planner.full_paints
@@ -231,7 +232,7 @@ def test_an_update_never_exceeds_its_own_budget():
 
 def test_an_idle_camera_keeps_its_cell_size_and_stops_sending():
     """Nothing to sharpen means nothing to repaint, so the resolution settles."""
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=8)
     planner.plan(_scene())
     settled = planner.cell
 
@@ -242,18 +243,6 @@ def test_an_idle_camera_keeps_its_cell_size_and_stops_sending():
     assert planner.full_paints == 1
 
 
-def test_a_full_repaint_comes_round_on_its_own_so_band_error_cannot_accumulate():
-    """A slowly darkening wall crosses no dead band, so it is washed out eventually."""
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=2)
-    planner.plan(_scene())
-    assert planner.full_paints == 1
-
-    for step in range(1, 5):
-        planner.plan(_scene(flicker=step / 200))
-
-    assert planner.full_paints >= 2, "the periodic refresh never came round"
-
-
 def test_a_repaint_paints_the_whole_rectangle_again():
     """A picture the panel may no longer show is not left to the deltas.
 
@@ -262,7 +251,7 @@ def test_a_repaint_paints_the_whole_rectangle_again():
     page's own widgets, a pass the panel dropped - left the deltas composing on top
     of it.
     """
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=8)
     first = planner.plan(_scene())
     assert planner.plan(_scene()) == [], "nothing moved, so nothing is sent"
 
@@ -281,7 +270,7 @@ def test_a_repaint_during_startup_repeats_the_current_layer():
     panel that has just shown it cannot keep up with a coarse one.
     """
     image = _scene()
-    planner = DeltaPlanner(RECT, cell=4, refresh_every=0, progressive=True)
+    planner = DeltaPlanner(RECT, cell=4, progressive=True)
     first = planner.plan(image)
     assert planner.starting_up
 
@@ -334,7 +323,7 @@ def test_progressive_start_builds_each_layer_on_the_one_before_it(rect):
     after another they show the picture: no cell ends up further from the frame's own
     colour than the dead band, which is the promise a skipped cell makes.
     """
-    settings = dict(cell=4, refresh_every=0, cover=True)
+    settings = dict(cell=4, cover=True)
     # The page's own frame, so the grid the planner sees and the one asserted against
     # are the same reduction of the same pixels.
     image = cover_image(_scene(), rect, resample=Image.Resampling.BOX)
@@ -381,7 +370,7 @@ def test_a_full_paint_leaves_no_pixel_of_the_rectangle_unpainted():
     paint has to cover every pixel. It does so with the picture's own blocks: there
     is no clear in front of them to fall back on.
     """
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=8)
 
     first = planner.plan(_scene())
     planner.repaint()
@@ -393,7 +382,7 @@ def test_a_full_paint_leaves_no_pixel_of_the_rectangle_unpainted():
 
 def test_every_painted_run_is_inside_the_rectangle_and_ordered_top_to_bottom():
     """A program must not paint outside its rectangle, and reads as a scan."""
-    planner = DeltaPlanner(Rect(16, 8, 120, 80), cell=6, refresh_every=0)
+    planner = DeltaPlanner(Rect(16, 8, 120, 80), cell=6)
     runs = planner.plan(_scene())
 
     tops = []
@@ -408,13 +397,67 @@ def test_every_painted_run_is_inside_the_rectangle_and_ordered_top_to_bottom():
 
 def test_a_painted_run_carries_the_display_colour_of_the_cell():
     """The wire wants RGB565: the value a fill instruction carries on the panel."""
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=8)
     image = Image.new("RGB", SRC, (255, 0, 0))
 
     runs = planner.plan(image)
 
     assert len(runs) == 1
     assert runs[0].endswith(f",{rgb_to_rgb565((255, 0, 0))}")
+
+
+def test_rgb888_variations_in_one_rgb565_bucket_make_one_display_colour():
+    """The planner merges what the Nextion can show, not source RGB888 noise."""
+    plane = Rect(0, 0, 8, 4)
+    colours = ((40, 80, 120), (47, 83, 127))
+    display_colour = rgb_to_rgb565(colours[0])
+    assert rgb_to_rgb565(colours[1]) == display_colour
+    image = Image.new("RGB", (plane.w, plane.h))
+    image.putdata([colours[(x + y) % 2] for y in range(plane.h) for x in range(plane.w)])
+
+    runs = DeltaPlanner(plane, cell=1, cover=True).plan(image)
+
+    assert len(runs) == 1
+    assert runs[0].endswith(f",{display_colour}")
+
+
+@pytest.mark.parametrize("rect", [Rect(0, 0, 320, 240), Rect(0, 0, 450, 270)])
+@pytest.mark.parametrize("image_name", ["cat", "dog_1", "dog_2"])
+def test_high_quality_progressive_photos_finish_at_two_pixels_or_finer(rect, image_name):
+    """High includes its startup layers when budgeting a textured picture.
+
+    These texture-heavy samples exposed the old six-second High picture budget:
+    some settled on three-pixel cells. Use the camera's actual snapshot size and play
+    every progressive pass: each fill carries the panel's RGB565 colour, and the final
+    high-quality layer must preserve at least two-pixel detail.
+    """
+    from custom_components.nspanel_haui.haui.picture.image_stream import _STARTUP_PASSES
+    from custom_components.nspanel_haui.hub.camera_stream import snapshot_size
+
+    root = Path(__file__).resolve().parents[1]
+    source = root / "nextion" / "src_images" / "bkg" / f"{image_name}.png"
+    frame = Image.open(source).convert("RGB").resize(snapshot_size(rect), Image.Resampling.LANCZOS)
+    profile = QUALITY["high"]
+    planner = DeltaPlanner(
+        rect,
+        cell=profile.cell,
+        band=profile.band,
+        max_runs=profile.max_runs,
+        first_runs=profile.first_runs,
+        cover=True,
+        progressive=True,
+    )
+    fills_by_pass = []
+    while True:
+        runs = planner.plan(frame)
+        fills_by_pass.append(len(runs))
+        if not planner.starting_up:
+            break
+
+    assert len(fills_by_pass) >= len(_STARTUP_PASSES) + 1
+    startup_budget = sum(budget for _, budget in _STARTUP_PASSES)
+    assert sum(fills_by_pass) <= profile.first_runs + startup_budget
+    assert planner.cell <= 2
 
 
 @pytest.mark.parametrize("cell", [MIN_CELL_PX - 5, MIN_CELL_PX, DEFAULT_CELL_PX, 999])
@@ -457,7 +500,7 @@ def test_a_finer_grid_that_cannot_fit_keeps_the_current_picture():
                 (x, y, x + 3, y + 3),
                 fill=((41 * x + 17 * y) % 256, (23 * x + 43 * y) % 256, 112),
             )
-    planner = DeltaPlanner(rect, cell=8, max_runs=64, first_runs=110, refresh_every=0)
+    planner = DeltaPlanner(rect, cell=8, max_runs=64, first_runs=110)
     planner.plan(background)
 
     for x in range(0, 80, 8):
@@ -474,7 +517,6 @@ def test_a_finer_grid_that_cannot_fit_keeps_the_current_picture():
         ({"max_runs": MIN_FRAME_RUNS - 1}, "runs a frame"),
         ({"max_runs": 100_000}, "runs a frame"),
         ({"max_runs": 800, "first_runs": 400}, "runs a full paint"),
-        ({"refresh_every": -1}, "refresh_every"),
     ],
 )
 def test_an_impossible_setting_is_refused_by_name(kwargs, message):
@@ -533,7 +575,7 @@ def test_a_clone_plans_without_touching_the_planner_it_came_from():
     planner; the copy is what a clone is for, and it must share nothing planning
     writes.
     """
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=0)
+    planner = DeltaPlanner(RECT, cell=8)
     planner.plan(_scene())
 
     copy = planner.clone()
@@ -554,7 +596,7 @@ def test_an_update_merge_never_mixes_two_display_colours():
     not it. A **whole** paint is the opposite case and merges within
     ``PAINT_TOLERANCE`` (``test_a_whole_paint_merges_neighbours_within_the_paint_tolerance``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import _merged
+    from custom_components.nspanel_haui.haui.picture.image_stream import _merged
 
     rnd = random.Random(11)
     grid = [[rgb_to_rgb565((rnd.randrange(0, 40, 8), 32, 64)) for _ in range(9)] for _ in range(6)]
@@ -581,7 +623,7 @@ def test_a_whole_paint_merges_neighbours_within_the_paint_tolerance():
     ``DEAD_BAND``: the next update compares each cell with what was painted over it,
     so a merge wider than the band would be repainted again for the merge's sake.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         PAINT_TOLERANCE,
         _full_spans,
         _within,
@@ -629,7 +671,6 @@ def test_a_whole_paint_of_a_photograph_keeps_the_quality_s_own_cell(quality):
         first_runs=profile.first_runs,
         cover=True,
         progressive=True,
-        refresh_every=0,
     )
 
     frame = _photograph(Rect(0, 0, *snapshot_size(plane)))
@@ -673,7 +714,6 @@ def test_a_frame_at_the_display_s_own_resolution_is_drawn_coarser_rather_than_pa
         max_runs=profile.max_runs,
         first_runs=profile.first_runs,
         cover=True,
-        refresh_every=0,
     )
 
     runs = planner.plan(_photograph(plane))
@@ -693,7 +733,7 @@ def test_the_grain_of_a_frame_is_the_camera_s_to_take_off_not_the_planner_s():
     plane = Rect(0, 0, 40, 32)
     frame = Image.new("RGB", (plane.w, plane.h), (240, 240, 240))
     ImageDraw.Draw(frame).rectangle([20, 0, plane.w, plane.h], fill=(8, 8, 8))
-    planner = DeltaPlanner(plane, cell=QUALITY["high"].cell, cover=True, refresh_every=0)
+    planner = DeltaPlanner(plane, cell=QUALITY["high"].cell, cover=True)
 
     painted = {int(run.rsplit(",", 1)[1]) for run in planner.plan(frame)}
 
@@ -715,7 +755,6 @@ def test_a_whole_paint_keeps_the_frame_own_colours_when_it_fits_its_budget():
         max_runs=DEFAULT_FRAME_RUNS,
         first_runs=FIRST_FRAME_RUNS,
         cover=True,
-        refresh_every=0,
     )
 
     runs = planner.plan(_photograph(plane))
@@ -748,7 +787,7 @@ def test_a_grainy_whole_paint_loses_its_noise_before_it_loses_its_cell():
 
 def test_a_calm_grid_is_not_rebuilt_by_the_smoothing():
     """Nothing to average means the caller keeps its own grid, not a copy of it."""
-    from custom_components.nspanel_haui.haui.utils.image_stream import _denoised
+    from custom_components.nspanel_haui.haui.picture.image_stream import _denoised
 
     grid = [[rgb_to_rgb565((40, 44, 48)) for _ in range(5)] for _ in range(5)]
 
@@ -806,8 +845,8 @@ def test_a_noisy_frame_is_not_painted_as_one_row_per_stripe():
     right now - on the grainy grid too, which is what a night frame's paint falls
     back to (``_denoised``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_program import cover_image
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture.image_program import cover_image
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         PAINT_TOLERANCE,
         _denoised,
         _grid,
@@ -838,8 +877,8 @@ def test_a_frame_and_a_still_picture_are_merged_by_the_same_cover():
     (``image_program.cover_rectangles``). Same grid in, same rectangles out - only
     the colour the two sides speak differs.
     """
-    from custom_components.nspanel_haui.haui.utils import image_program
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture import image_program
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         PAINT_TOLERANCE,
         _merged,
     )
@@ -871,7 +910,7 @@ def test_the_smoothing_keeps_a_subject_one_cell_across():
     A plain 3x3 median cannot tell a one-cell noise spike from a one-cell subject
     and eats both, which would take the rings and the birds out of a picture.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import _denoised
+    from custom_components.nspanel_haui.haui.picture.image_stream import _denoised
 
     grid = [[rgb_to_rgb565((40, 44, 48)) for _ in range(9)] for _ in range(7)]
     subject = rgb_to_rgb565((236, 236, 236))
@@ -890,14 +929,13 @@ def test_a_whole_paint_says_why_it_is_one():
     whole picture again, cell by cell - so every path that decides on one has to be
     distinguishable in the log, and a delta has to say nothing at all.
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import (
+    from custom_components.nspanel_haui.haui.picture.image_stream import (
         WHOLE_COARSER,
         WHOLE_FIRST_FRAME,
-        WHOLE_REFRESH,
         WHOLE_REPAIR,
     )
 
-    planner = DeltaPlanner(RECT, cell=8, refresh_every=3)
+    planner = DeltaPlanner(RECT, cell=8)
     assert planner.plan(_scene()), "the first frame paints"
     assert planner.full_reason == WHOLE_FIRST_FRAME
 
@@ -908,26 +946,13 @@ def test_a_whole_paint_says_why_it_is_one():
     planner.plan(_scene(subject_x=140))
     assert planner.full_reason == WHOLE_REPAIR
 
-    while planner.full_reason != WHOLE_REFRESH:  # the timer comes round on its own
-        planner.plan(_scene(subject_x=140))
-        assert planner.full_reason in (None, WHOLE_REFRESH)
-
     coarse = DeltaPlanner(RECT, cell=4, max_runs=MIN_FRAME_RUNS, first_runs=MIN_FRAME_RUNS)
     coarse.plan(_scene())
     assert coarse.full_reason == WHOLE_COARSER, "the cell was coarsened to fit the budget"
 
 
-def test_a_stream_never_paints_its_rectangle_whole_on_a_timer():
-    """A camera page must never redraw on a schedule: no stream sets ``refresh_every``.
-
-    A whole paint sends every cell of the picture again, which is a pass of slices
-    a viewer sees as a redraw. The dead band is what keeps a drifting scene true,
-    cell by cell, and a stream that really lost its picture asks for a repaint
-    (``DeltaPlanner.repaint``).
-    """
-    from custom_components.nspanel_haui.haui.utils.image_stream import REFRESH_EVERY
-
-    assert REFRESH_EVERY == 0
+def test_a_stream_does_not_paint_its_rectangle_whole_without_invalidation():
+    """Ordinary camera motion stays incremental until the picture is invalidated."""
     planner = DeltaPlanner(RECT, cell=8)
 
     planner.plan(_scene())
@@ -946,7 +971,7 @@ def test_each_quality_carries_a_band_its_cell_can_hide():
     than the merge a whole paint makes - a narrower one would be repainted for the
     merge's sake (``test_a_whole_paint_merges_neighbours_within_the_paint_tolerance``).
     """
-    from custom_components.nspanel_haui.haui.utils.image_stream import PAINT_TOLERANCE
+    from custom_components.nspanel_haui.haui.picture.image_stream import PAINT_TOLERANCE
 
     assert QUALITY["high"].band == DEAD_BAND
     assert QUALITY["high"].band <= QUALITY["mid"].band <= QUALITY["low"].band

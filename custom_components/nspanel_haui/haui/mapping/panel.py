@@ -10,6 +10,7 @@ from ..page.climate import ClimatePage
 from ..page.clock import ClockPage
 from ..page.clocktwo import ClockTwoPage
 from ..page.cover import CoverPage
+from ..page.fan import FanPage
 from ..page.grid import GridPage
 from ..page.info import InfoPage
 from ..page.light import LightPage
@@ -39,6 +40,7 @@ _page_classes: list[type[HAUIPage]] = [
     ClockPage,
     ClockTwoPage,
     CoverPage,
+    FanPage,
     GridPage,
     InfoPage,
     LightPage,
@@ -213,6 +215,7 @@ def _serialize_option(o: PageOption, language: str) -> dict:
         "domain": o.domain,
         "section": get_translation(o.section, language) if o.section else None,
         "max_items": o.max_items,
+        "slots": o.slots,
         "allow_template": o.allow_template,
         "required": o.required,
         "min": o.min,
@@ -220,6 +223,16 @@ def _serialize_option(o: PageOption, language: str) -> dict:
         "choices": [
             {"value": k, "label": get_translation(lbl, language)} for k, lbl in (o.choices or [])
         ],
+        "presets": (
+            {
+                "unit": o.presets.unit,
+                "spread": list(o.presets.spread) if o.presets.spread else None,
+                "count_key": o.presets.count_key,
+                "kelvin_key": o.presets.kelvin_key,
+            }
+            if o.presets is not None
+            else None
+        ),
     }
 
 

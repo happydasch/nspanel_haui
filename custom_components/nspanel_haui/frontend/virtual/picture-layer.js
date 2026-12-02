@@ -1,7 +1,7 @@
 /**
  * NSPanel HAUI - a draw program's `fill` runs, painted into a canvas.
  *
- * A picture is thousands of adjacent rectangles (`haui/utils/image_program.py`),
+ * A picture is thousands of adjacent rectangles (`haui/picture/image_program.py`),
  * and a camera stream repaints the whole picture several times a second. As one
  * positioned element per run that is all DOM and all paint: a 6 000-run picture
  * held 6 000 nodes, and the browser spent 71 % of its time in Paint / display-list

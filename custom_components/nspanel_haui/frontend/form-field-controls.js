@@ -617,9 +617,10 @@ function _selectIconItem(wrap, item, api, onInput) {
  * @param {string} id
  * @param {*} value - current value; null/undefined renders empty
  * @param {function(string)} onInput - called with the raw input text
- * @param {{step?: string, min?: number, max?: number, placeholder?: string}} [opts]
+ * @param {{step?: string, min?: number, max?: number, placeholder?: string, label?: string}} [opts]
+ *   `label` names the field where the visible label belongs to a group of them
  */
-export function renderNumberInput(id, value, onInput, { step, min, max, placeholder } = {}) {
+export function renderNumberInput(id, value, onInput, { step, min, max, placeholder, label } = {}) {
   // The stored value is the parsed (and often clamped) number, not the text in
   // the box. Writing it back while the user types replaces an emptied or
   // unfinished entry: the box is theirs until they leave it.
@@ -633,6 +634,7 @@ export function renderNumberInput(id, value, onInput, { step, min, max, placehol
       min=${min ?? nothing}
       max=${max ?? nothing}
       placeholder=${placeholder ?? nothing}
+      aria-label=${label ?? nothing}
       class="haui-input"
       .value=${typing ? noChange : String(value ?? "")}
       @input=${(e) => {

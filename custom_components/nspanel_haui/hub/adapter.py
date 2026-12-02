@@ -271,7 +271,7 @@ class ESPHomeProxy:
             service_data["offset"] = int(value) if value else 0
         elif name == ESPAction.DRAW_RUNS:
             # One slice of a draw pass: an already-packed program string
-            # (haui/utils/draw_wire.py). The list form is joined for an older
+            # (haui/picture/draw_wire.py). The list form is joined for an older
             # caller that still hands over display commands.
             service_data["program"] = ";".join(value) if isinstance(value, list) else str(value)
         else:
@@ -452,7 +452,7 @@ class HAAdapter:
         threshold = logging.INFO
         device = getattr(self, "device", None)
         if device is not None:
-            threshold_name = str(device.get("log_level", "INFO") or "INFO").upper()
+            threshold_name = str(device.get("log_level")).upper()
             threshold = getattr(logging, threshold_name, logging.INFO)
         if level < threshold:
             return
@@ -678,6 +678,37 @@ class HAAdapter:
     def get_item(self, entity_id: str) -> ItemProxy:
         return ItemProxy(self.hass, self._loop, entity_id, proxy=self)
 
+    def get_display_precision(self, entity_id: str) -> int | None:
+        """The decimals Home Assistant draws this entity's value with.
+
+        Home Assistant keeps a sensor's display precision in the entity
+        registry - the value the user set in the entity's settings, else the one
+        its integration suggests - and rounds its own frontend with it, so a
+        reading the display would otherwise print as ``25.25554847`` reads
+        ``25.3`` there. A registry lookup is a dict read, safe from the app's
+        worker thread.
+
+        Args:
+            entity_id: The entity the reading comes from.
+
+        Returns:
+            The number of decimals, None when the entity has no precision of its own.
+        """
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+        registry = er.async_get(self.hass)
+        if registry is None:
+            return None
+        entry = registry.async_get(entity_id)
+        if entry is None:
+            return None
+        # Only a sensor's precision lives in the registry, under its own domain.
+        options: dict[str, Any] = entry.options.get("sensor") or {}
+        precision = options.get("display_precision")
+        if precision is None:
+            precision = options.get("suggested_display_precision")
+        return None if precision is None else int(precision)
+
     def find_entity_id(self, domain: str, original_name: str) -> str | None:
         """Resolve an enabled ESPHome entity on this app's linked device.
 
@@ -723,6 +754,48 @@ class HAAdapter:
 
         return _run_on_loop(self._loop, _resolve())
 
+    def get_clean_areas(self, entity_id: str) -> list[tuple[str, str]]:
+        """The rooms a vacuum accepts for an area clean, by name.
+
+        Home Assistant maps areas to a vacuum's own segments in the entity's
+        options under the vacuum domain and reads that mapping back when
+        ``vacuum.clean_area`` runs, so these are exactly the areas that service
+        takes for this entity. Registry access stays on HA's event loop;
+        haui/ calls this synchronously from the app worker thread.
+
+        Args:
+            entity_id: The vacuum entity.
+
+        Returns:
+            ``(area_id, name)`` pairs sorted by name; empty when the entity is
+            unknown or no area is mapped to it.
+        """
+
+        async def _resolve() -> list[tuple[str, str]]:
+            from homeassistant.helpers import area_registry as ar  # noqa: PLC0415
+            from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+            registry = er.async_get(self.hass)
+            if registry is None:
+                return []
+            entry = registry.async_get(entity_id)
+            if entry is None:
+                return []
+            # Home Assistant stores the area mapping under the vacuum domain.
+            vacuum_options: Any = entry.options.get("vacuum") or {}
+            mapping: Any = vacuum_options.get("area_mapping") or {}
+            areas = ar.async_get(self.hass)
+            if areas is None:
+                return []
+            rooms: list[tuple[str, str]] = []
+            for area_id in mapping:
+                area = areas.async_get_area(area_id)
+                if area is not None:
+                    rooms.append((area_id, area.name))
+            return sorted(rooms, key=lambda room: room[1].casefold())
+
+        return _run_on_loop(self._loop, _resolve())
+
     def get_temperature_unit(self) -> str:
         """Return HA's temperature unit ("°C" or "°F").
 
@@ -730,6 +803,21 @@ class HAAdapter:
         don't carry it as an attribute.
         """
         return str(self.hass.config.units.temperature_unit)
+
+    def config_entry_ids(self, domain: str) -> list[str]:
+        """Return the ids of the config entries ``domain`` is set up with.
+
+        Some integrations name their instance in the settings of their services
+        (Music Assistant's library search does), and an entity id does not say
+        which entry it came from.
+
+        Args:
+            domain: The integration's domain, e.g. ``"music_assistant"``.
+
+        Returns:
+            The entry ids in Home Assistant's order; empty when it is not set up.
+        """
+        return [entry.entry_id for entry in self.hass.config_entries.async_entries(domain)]
 
     def get_timezone(self) -> str:
         """Return HA's IANA timezone identifier (e.g. "Europe/Berlin")."""
@@ -823,12 +911,14 @@ class HAAdapter:
             try:
                 return str(tmpl.async_render())
             except Exception as exc:  # noqa: BLE001
-                _LOGGER.debug("render_template error: %s", exc)
+                _LOGGER.warning("render_template failed for %r: %s", template_str, exc)
                 return template_str
 
         try:
             return _run_on_loop(self._loop, _render())
         except Exception:  # noqa: BLE001
+            # The panel draws the template's source text instead of its value.
+            _LOGGER.warning("render_template could not run for %r", template_str, exc_info=True)
             return template_str
 
     # state listeners
@@ -967,9 +1057,8 @@ class HAAdapter:
 
         # Parse "now+N" pattern - if matched, fire the first callback after
         # N seconds via async_call_later, then switch to recurring
-        # async_track_time_interval.  All other start values (None,
-        # timedelta, datetime, utcnow) use the existing
-        # async_track_time_interval path for backward compatibility.
+        # async_track_time_interval.  Every other start value (0, None) uses
+        # the recurring path from the start.
         _now_plus: int | None = None
         if isinstance(start, str):
             m = re.match(r"^now\+(\d+)$", start)

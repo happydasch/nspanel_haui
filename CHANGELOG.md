@@ -9,7 +9,7 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
-## [Unreleased]
+## [0.6.2] — 2026-12-02
 
 ### Added
 
@@ -1101,6 +1101,7 @@ See [Updating](docs/user/update.md) for the steps.
 - The notification indicator takes the idle button's slot when no right header
   slot is free.
 
+[0.6.2]: https://github.com/happydasch/nspanel_haui/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/happydasch/nspanel_haui/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/happydasch/nspanel_haui/compare/v0.5.8...v0.6.0
 [0.5.8]: https://github.com/happydasch/nspanel_haui/compare/v0.5.7...v0.5.8

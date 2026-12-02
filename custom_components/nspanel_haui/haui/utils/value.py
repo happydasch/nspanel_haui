@@ -20,6 +20,27 @@ def scale(val: float, src: tuple | list, dst: tuple | list) -> float:
     return ((val - src[0]) / (src[1] - src[0])) * (dst[1] - dst[0]) + dst[0]
 
 
+def format_reading(value: Any, unit: Any) -> str:
+    """A value with the unit it is measured in, spaced the way the display expects.
+
+    Degrees and percent hang on the number (``21°C``, ``48%``); every other unit takes a
+    space (``1013 hPa``). A reading without a unit is its value alone.
+
+    Args:
+        value: The reading, already as text.
+        unit: The unit its entity reports, empty when it has none.
+
+    Returns:
+        str: The reading as it is drawn.
+    """
+    text = "" if value is None else str(value)
+    unit = "" if unit is None else str(unit)
+    if not text or not unit:
+        return text
+    separator = "" if unit.startswith("°") or unit == "%" else " "
+    return f"{text}{separator}{unit}"
+
+
 def format_number(value: Any) -> str:
     """Text for a numeric attribute, a whole float without its trailing ".0".
 

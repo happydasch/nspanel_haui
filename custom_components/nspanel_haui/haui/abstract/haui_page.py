@@ -397,19 +397,6 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         else:
             self.set_component_text_color(slider, self.get_color("component_pressed"))
 
-    # device entities
-
-    def get_inside_temp_entity_id(self, panel: HAUIPanel | None = None) -> str | None:
-        """The inside-temperature entity: the panel's override, else the firmware sensor."""
-        if panel is not None:
-            override = panel.get("inside_temp_item", None)
-            if isinstance(override, list):
-                override = override[0] if override else None
-            override_id = self._extract_entity_id(override)
-            if override_id:
-                return override_id
-        return self.find_esphome_entity_id("sensor", "Temperature")
-
     def suspends_auto_page(self) -> bool:
         """Whether this page prevents automatic navigation to the idle page."""
         return False

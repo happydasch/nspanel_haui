@@ -332,6 +332,16 @@ class HAUIItem(HAUIConfigAccess):
 
         return value or get_item_value(self, "")
 
+    def get_reading_unit(self) -> str:
+        """The unit a reading is drawn with (``°C``, ``%``), empty when it has none.
+
+        An entry with a **Value** template formats its own value, so nothing is appended
+        to it.
+        """
+        if self.get("value", None):
+            return ""
+        return str(self.get_item_attr("unit_of_measurement", "") or "")
+
     def get_name(self) -> str:
         """Returns the name of the entity.
 

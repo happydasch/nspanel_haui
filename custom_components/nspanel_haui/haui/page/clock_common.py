@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from ..mapping.background import BACKGROUNDS, background_variant
 from ..mapping.descriptor import PageOption, _
 from ..utils.text import TextBox, fit_line
+from ..utils.value import format_reading
 
 LIGHT_BACKGROUND_TEXT_COLOR = 10565  # RGB565 #282828
 BACKGROUND_CHOICES = [
@@ -50,8 +51,8 @@ def background_option() -> PageOption:
 def entry_option(key: str, label: str, description: str) -> PageOption:
     """One of the two reading lines a clock-style page offers: ``key`` holds its entries.
 
-    A line shows two places, each drawn as its entry's icon, name and value, so a place
-    left empty takes no room and the entries after it stay where they are.
+    A line shows two places, each drawn as its entry's icon and value (``21°C``), so a
+    place left empty takes no room.
     """
     return PageOption(
         key=key,
@@ -114,43 +115,33 @@ def fitted_line(page: Any, line: LineBox, *candidates: str) -> str:
     return fit_line(texts, line.fonts[model], line.boxes[model])
 
 
-def info_entry(item: HAUIItem, *, with_name: bool = True) -> str:
-    """One entry as a reading line shows it.
-
-    The name is what tells the icon and the value apart, so without one the icon and the
-    value sit together, as a temperature entry draws them (``21°C``).
+def info_entry(item: HAUIItem) -> str:
+    """One entry as a reading line draws it: its icon and its value (``21°C``).
 
     Args:
         item: The entry the panel offers for that place.
-        with_name: Draw the entry's name between its icon and its value.
     """
-    icon = item.get_icon()
-    name = item.get_name() if with_name else ""
-    value = item.get_value()
-    head = f"{icon}{name}"
-    return f"{head} {value}" if name and value else f"{head}{value}"
+    return f"{item.get_icon()}{format_reading(item.get_value(), item.get_reading_unit())}"
 
 
 def entry_line(page: Any, line: LineBox, items: list[HAUIItem], lead: str = "") -> str:
     """A reading line: the optional *lead* text, then the panel's entries.
 
-    Each entry is drawn as its icon, the selected entry's name and its value, so the line
-    says what a reading belongs to; the name is the one set on the entry, else the
-    entity's own. What does not fit gives way in the order it matters: the names first, so
-    a narrow line shows the readings unnamed rather than dropping one, and only the
-    unnamed form is ever cut.
+    Each entry is drawn as its icon and its value, two spaces apart, so a line reads as
+    ``21°C  45%`` without a name to keep short: what does not fit is cut and ends in
+    ``..``.
 
     Args:
         page: The page drawing the line.
         line: The ``LineBox`` of the widget that draws it.
-        items: The panel's entries; a ``skip`` place stays empty.
+        items: The panel's entries; a ``skip`` place draws nothing.
         lead: Text the line opens with, the date on the date line.
     """
-    entries = [item for item in items if not item.is_skip()]
     parts = [lead] if lead else []
-    named = "  ".join([*parts, *(info_entry(item) for item in entries)])
-    bare = "  ".join([*parts, *(info_entry(item, with_name=False) for item in entries)])
-    return fitted_line(page, line, named, bare)
+    parts += [
+        entry for entry in (info_entry(item) for item in items if not item.is_skip()) if entry
+    ]
+    return fitted_line(page, line, "  ".join(parts))
 
 
 def date_line(page: Any, text: str, card_box: CardBox, items: list[HAUIItem]) -> str:

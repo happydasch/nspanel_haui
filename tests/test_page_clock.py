@@ -82,6 +82,13 @@ class _App:
         self.listened.append(entity_id)
         return "listener"
 
+    def find_entity_id(self, domain, name):
+        """The firmware's own sensors, which the inside temperature card reads."""
+        return "sensor.panel_temperature"
+
+    def get_item(self, entity_id):
+        raise AssertionError(f"the cards read their item, not the state store: {entity_id}")
+
 
 class _Item:
     def __init__(self, config):
@@ -118,6 +125,10 @@ class _Item:
 
     def get_value(self):
         return self.config.get("value", "")
+
+    def get_reading_unit(self):
+        """The entries of these tests state their value, so they carry no unit."""
+        return ""
 
     def get_color(self, *, variant=None):
         return 0
@@ -160,8 +171,8 @@ def test_items_fill_bottom_buttons_in_order(monkeypatch, weather):
     assert 'tIcon.txt="icon-light.kitchen"' not in page.cmds
 
 
-def test_the_top_line_names_each_reading(monkeypatch):
-    """The line above the date names what a reading belongs to, not just its value."""
+def test_the_top_line_draws_each_reading_as_icon_and_value(monkeypatch):
+    """A reading is its icon and its value: no name on the line."""
     icon = parse_icon("mdi:thermometer")
     page = _show(
         monkeypatch,
@@ -170,7 +181,7 @@ def test_the_top_line_names_each_reading(monkeypatch):
         ],
     )
 
-    assert f'tTop.txt="{icon}Living room 21°C"' in page.cmds
+    assert f'tTop.txt="{icon}21°C"' in page.cmds
     assert "vis tTop,1" in page.cmds
 
 
@@ -231,7 +242,11 @@ def test_an_item_saved_without_an_entity_is_the_same_empty_place(monkeypatch):
 
 
 def test_a_skipped_item_is_not_listened_to(monkeypatch):
-    page = _show(monkeypatch, items=[{"item": "skip"}, {"item": "light.kitchen"}])
+    page = _show(
+        monkeypatch,
+        items=[{"item": "skip"}, {"item": "light.kitchen"}],
+        show_time_inside_temp=False,
+    )
 
     assert page.app.listened == ["light.kitchen"]
 
@@ -245,7 +260,12 @@ def test_weather_icon_is_hidden_when_weather_item_has_no_entity(monkeypatch):
 
 @pytest.mark.parametrize("weather", [{"item": "weather.home"}, "weather.home"])
 def test_weather_item_drives_weather_icon(monkeypatch, weather):
-    page = _show(monkeypatch, item=weather, items=[{"item": "light.kitchen"}])
+    page = _show(
+        monkeypatch,
+        item=weather,
+        items=[{"item": "light.kitchen"}],
+        show_time_inside_temp=False,
+    )
 
     assert 'tIcon.txt="icon-weather.home"' in page.cmds
     # weather header (temperature, pressure), then the item button
@@ -253,7 +273,7 @@ def test_weather_item_drives_weather_icon(monkeypatch, weather):
 
 
 def test_no_weather_listener_without_weather_item(monkeypatch):
-    page = _show(monkeypatch, items=[{"item": "weather.other"}])
+    page = _show(monkeypatch, items=[{"item": "weather.other"}], show_time_inside_temp=False)
 
     # only the item button's listener; a weather entity among the items doesn't
     # drive the weather header
@@ -279,74 +299,25 @@ def test_item_buttons_follow_their_entities_state(monkeypatch):
     assert "light.kitchen" in page.app.listened
 
 
-def test_inside_temp_card_reads_the_resolved_sensor():
-    """The inside-temp cycle card resolves by registry and shows unavailable if absent."""
+def test_the_inside_card_shows_nothing_readable_without_a_sensor():
+    """A panel whose firmware sensor the registry cannot resolve reads ``--``."""
 
-    class _State:
-        def __init__(self, state):
-            self.state = state
-
-        def get_state(self):
-            return self.state
-
-    class _TempApp(_App):
-        def __init__(self, temp_entity_id):
-            self.device = _Device()
-            self.controller = {}
-            self.temp_entity_id = temp_entity_id
-
+    class _NoSensorApp(_App):
         def find_entity_id(self, domain, name):
-            return self.temp_entity_id
+            return None
 
-        def get_item(self, entity_id):
-            assert self.temp_entity_id is not None
-            assert entity_id == self.temp_entity_id
-            return _State("21.4")
-
-    for temp_entity_id, expected_texts in (
-        (None, ["--°C", "--°"]),
-        ("sensor.nspanel_bedroom_temperature", ["21°C", "21°"]),
-    ):
-        page = ClockPage(_TempApp(temp_entity_id), {"page_id": 7})
-        page.translate = lambda key: "INSIDE"
-
-        main_texts, sub_text = page._card_texts(Card("inside_temperature"))
-
-        assert (main_texts, sub_text) == (expected_texts, "INSIDE")
-
-
-def test_inside_temp_card_uses_configured_sensor():
-    """A panel-level inside_temp_item overrides the internal sensor lookup."""
-
-    class _State:
-        def __init__(self, state):
-            self.state = state
-
-        def get_state(self):
-            return self.state
-
-    class _ConfiguredApp(_App):
-        def __init__(self):
-            self.device = _Device()
-            self.controller = {}
-            self.requested = []
-
-        def find_entity_id(self, domain, name):
-            raise AssertionError("override must skip the registry lookup")
-
-        def get_item(self, entity_id):
-            self.requested.append(entity_id)
-            return _State("23.1")
-
-    app = _ConfiguredApp()
-    page = ClockPage(app, {"page_id": 7})
+    page = ClockPage(_NoSensorApp(), {"page_id": 7})
     page.translate = lambda key: "INSIDE"
-    page.panel = _Panel({"inside_temp_item": {"item": "sensor.office_temperature"}})
 
-    main_texts, sub_text = page._card_texts(Card("inside_temperature"))
+    assert page._card_texts(Card("inside_temperature")) == (["--°C", "--°"], "INSIDE")
 
-    assert app.requested == ["sensor.office_temperature"]
-    assert (main_texts, sub_text) == (["23°C", "23°"], "INSIDE")
+
+def test_the_inside_card_reads_the_sensor_the_panel_names(monkeypatch):
+    """``inside_temp_item`` is the inside card's source; the firmware sensor is the default."""
+    page = _show(monkeypatch, inside_temp_item={"item": "sensor.office_temperature"})
+
+    assert page.app.listened == ["sensor.office_temperature"]
+    assert "sensor.panel_temperature" not in page.app.listened
 
 
 def test_first_card_shows_the_configured_weather_temperature(monkeypatch):

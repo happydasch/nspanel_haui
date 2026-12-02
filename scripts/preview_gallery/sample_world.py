@@ -124,29 +124,19 @@ PANELS: list[dict[str, Any]] = [
         "title": "Weather",
         "item": {"item": "weather.home"},
         "forecast_type": "daily",
-        # the two reading lines: beside the weather icon, and after the date
-        "info_items": [
-            {"item": "sensor.outside", "name": "Outside", "icon": "mdi:thermometer"},
-        ],
-        "date_items": [
-            {"item": "sensor.hallway_humidity", "name": "Humidity", "icon": "mdi:water-percent"},
-        ],
+        # the inside card's own sensor; the outside one reads the weather entity
+        "inside_temp_item": {"item": "sensor.kitchen_temperature"},
+        # the two reading lines draw an icon and a value each
+        "info_items": [{"item": "weather.home", "icon": "mdi:thermometer"}],
+        "date_items": [{"item": "sensor.hallway_humidity", "icon": "mdi:water-percent"}],
     },
     {
         "type": "clock",
         "key": "clock_0",
         "title": "Clock",
         "item": {"item": "weather.home"},
-        "info_items": [
-            {
-                "item": "sensor.kitchen_temperature",
-                "name": "Inside",
-                "icon": "mdi:home-thermometer",
-            },
-        ],
-        "date_items": [
-            {"item": "sensor.outside", "name": "Outside", "icon": "mdi:thermometer"},
-        ],
+        "info_items": [{"item": "sensor.hallway_humidity", "icon": "mdi:water-percent"}],
+        "date_items": [{"item": "sensor.outside", "icon": "mdi:thermometer"}],
         "items": [
             {"item": "sensor.outside", "name": "Outside", "icon": "mdi:thermometer"},
             {

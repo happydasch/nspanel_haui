@@ -59,14 +59,6 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                 section=_("Weather"),
             ),
             PageOption(
-                key="inside_temp_item",
-                kind="item",
-                domain="sensor",
-                label=_("Inside temperature sensor"),
-                description=_("Sensor the inside temperature card reads; empty uses the panel's."),
-                section=_("Temperature"),
-            ),
-            PageOption(
                 key="weather_icons",
                 kind="select",
                 default="color",
@@ -86,12 +78,12 @@ class ClockPage(CycleCardsMixin, HAUIPage):
             entry_option(
                 "info_items",
                 _("Top line"),
-                _("Up to 2 entries on the line above the date: icon, name, value."),
+                _("Up to 2 entries on the line above the date, each an icon and a value."),
             ),
             entry_option(
                 "date_items",
                 _("Date line"),
-                _("Up to 2 entries after the date: icon, name, value."),
+                _("Up to 2 entries after the date, each an icon and a value."),
             ),
             PageOption(
                 key="show_notifications",

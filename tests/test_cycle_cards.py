@@ -24,6 +24,8 @@ _ENTITIES = {
     "weather.home": ("sunny", {"temperature": 21.4, "temperature_unit": "°C"}),
     "sensor.co2": ("612", {"unit_of_measurement": "ppm", "friendly_name": "CO2"}),
     "sensor.living": ("21.456", {"unit_of_measurement": "°C", "friendly_name": "Living"}),
+    # the panel's own sensor, which the inside card reads when the panel names none
+    "sensor.panel_temperature": ("21.4", {"unit_of_measurement": "°C", "friendly_name": "Panel"}),
 }
 
 
@@ -152,6 +154,12 @@ class _Item:
     def get_value(self):
         return self.config.get("value") or self.state
 
+    def get_reading_unit(self):
+        """The unit a reading is drawn with, as ``HAUIItem`` reports it."""
+        if self.config.get("value"):
+            return ""
+        return str(self.attrs.get("unit_of_measurement", ""))
+
     def get_name(self):
         return self.config.get("name") or self.attrs.get("friendly_name", "")
 
@@ -207,19 +215,15 @@ def _drawn(page):
 
 
 _WEATHER = {"item": {"item": "weather.home"}}
-# the cards that are off by default
-_CARDS = {"show_time_date": True, "show_time_outside_temp": True}
+# the cards a panel has to turn off to show the time alone
+_NO_CARDS = {"show_time_outside_temp": False, "show_time_inside_temp": False}
 
 
 # fitting
 
 
 def test_cycle_cards_use_page_theme_text_color(monkeypatch):
-    page = _show(
-        monkeypatch=monkeypatch,
-        cls=ClockPage,
-        **{**_WEATHER, **_CARDS},
-    )
+    page = _show(monkeypatch, ClockPage, **_WEATHER)
 
     assert "tTime.pco=0" in page.cmds
     assert "tDate.pco=0" in page.cmds
@@ -275,24 +279,27 @@ def test_both_pages_offer_the_same_card_options():
 
 
 @pytest.mark.parametrize("cls", [ClockPage, WeatherPage])
-def test_by_default_only_the_time_shows_and_nothing_cycles(monkeypatch, cls):
-    page = _show(monkeypatch, cls, **_WEATHER)
-
-    assert [card.kind for card in page._cycle_cards] == ["time"]
-    assert page.app.timers == []
-    assert _drawn(page)[0] == "21:41"
-
-
-@pytest.mark.parametrize("cls", [ClockPage, WeatherPage])
-def test_enabled_cards_cycle(monkeypatch, cls):
-    page = _show(monkeypatch, cls, **_WEATHER, **_CARDS)
+def test_a_new_panel_cycles_the_time_and_both_temperatures(monkeypatch, cls):
+    """A panel reads out of the box: the time, then the outside and the inside temperature."""
+    page = _show(monkeypatch, cls, **_WEATHER, show_time_date=True)
 
     assert [card.kind for card in page._cycle_cards] == [
         "time",
         "date",
         "outside_temperature",
+        "inside_temperature",
     ]
     assert page.app.timers == [page._tick]
+    assert _drawn(page)[0] == "21:41"
+
+
+@pytest.mark.parametrize("cls", [ClockPage, WeatherPage])
+def test_a_panel_that_turns_the_temperatures_off_shows_the_time_alone(monkeypatch, cls):
+    page = _show(monkeypatch, cls, **_WEATHER, **_NO_CARDS)
+
+    assert [card.kind for card in page._cycle_cards] == ["time"]
+    assert page.app.timers == []
+    assert _drawn(page)[0] == "21:41"
 
 
 def test_only_the_clock_time_area_takes_taps(monkeypatch):
@@ -305,9 +312,21 @@ def test_only_the_clock_time_area_takes_taps(monkeypatch):
 
 
 def test_no_outside_card_without_a_weather_entity(monkeypatch):
-    page = _show(monkeypatch, ClockPage, **_CARDS)
+    page = _show(monkeypatch, ClockPage, show_time_date=True)
 
-    assert [card.kind for card in page._cycle_cards] == ["time", "date"]
+    assert [card.kind for card in page._cycle_cards] == ["time", "date", "inside_temperature"]
+
+
+def test_a_sensor_gives_the_outside_card_a_page_without_weather(monkeypatch):
+    """The outside card reads the sensor the panel named, with or without a weather entity."""
+    page = _show(monkeypatch, ClockPage, outside_temp_item={"item": "sensor.living"})
+
+    assert [card.kind for card in page._cycle_cards] == [
+        "time",
+        "outside_temperature",
+        "inside_temperature",
+    ]
+    assert _show_card(page, "outside_temperature") == ("21°C", "OUTSIDE")
 
 
 # texts fitted to the widget
@@ -322,14 +341,14 @@ def _time_font(page):
 @pytest.mark.parametrize(("cls", "font"), [(ClockPage, 6), (WeatherPage, 4)])
 def test_the_date_card_is_fitted_to_its_widget(monkeypatch, cls, font):
     """The weekday and day fit the clock's wide tTime; the weather page draws them smaller."""
-    page = _show(monkeypatch, cls, **_WEATHER, **_CARDS)
+    page = _show(monkeypatch, cls, **_WEATHER, show_time_date=True)
 
     assert _show_card(page, "date") == ("Mon 16", "Monday, 16 November")
     assert _time_font(page) == font
 
 
 def test_next_card_restores_the_widget_font(monkeypatch):
-    page = _show(monkeypatch, WeatherPage, **_WEATHER, **_CARDS)
+    page = _show(monkeypatch, WeatherPage, **_WEATHER, show_time_date=True)
     _show_card(page, "date")
 
     _show_card(page, "time")
@@ -338,7 +357,7 @@ def test_next_card_restores_the_widget_font(monkeypatch):
 
 
 def test_unchanged_font_is_not_resent(monkeypatch):
-    page = _show(monkeypatch, WeatherPage, **_WEATHER, **_CARDS)
+    page = _show(monkeypatch, WeatherPage, **_WEATHER)
     assert _time_font(page) == 6
     page.cmds.clear()
 
@@ -365,13 +384,19 @@ def test_the_date_line_under_the_card_is_the_one_date_format(monkeypatch):
 
 
 def test_outside_temperature_card(monkeypatch):
-    page = _show(monkeypatch, WeatherPage, **_WEATHER, **_CARDS)
+    page = _show(monkeypatch, WeatherPage, **_WEATHER)
+
+    assert _show_card(page, "outside_temperature") == ("21°C", "OUTSIDE")
+
+
+def test_outside_card_reads_the_sensor_the_panel_named(monkeypatch):
+    page = _show(monkeypatch, WeatherPage, outside_temp_item={"item": "sensor.living"}, **_WEATHER)
 
     assert _show_card(page, "outside_temperature") == ("21°C", "OUTSIDE")
 
 
 def test_wide_temperature_drops_the_unit_letter(monkeypatch):
-    page = _show(monkeypatch, WeatherPage, **_WEATHER, **_CARDS)
+    page = _show(monkeypatch, WeatherPage, **_WEATHER)
     page._weather_item.attrs = {"temperature": 104, "temperature_unit": "°F"}
     page._temp_unit = "°F"
 
@@ -418,6 +443,7 @@ def test_card_timing_settings(monkeypatch):
         show_time_date=True,
         card_interval=2,
         card_pause=3,
+        **_NO_CARDS,
     )
     shown = []
     page._render_cycle_card = lambda: shown.append(page._current_card_index)
@@ -439,24 +465,32 @@ def test_unset_card_timing_uses_the_option_defaults(monkeypatch):
 # live updates
 
 
-def test_inside_sensor_redraws_header_and_card(monkeypatch):
-    app = _App(states={"sensor.panel_temperature": "20.6"})
-    page = _show(monkeypatch, ClockPage, app=app, show_time_inside_temp=True, **_WEATHER)
-    assert ("sensor.panel_temperature", None) in [(e, a) for e, a, _cb in app.listened]
+def test_inside_card_follows_the_panels_own_sensor(monkeypatch):
+    app = _App()
+    page = _show(monkeypatch, ClockPage, app=app, **_WEATHER)
+    assert "sensor.panel_temperature" in [entity for entity, _a, _cb in app.listened]
     assert _show_card(page, "inside_temperature") == ("21°C", "INSIDE")
-    weather = []
-    page.update_main_weather = lambda: weather.append(True)
+    callback = next(cb for entity, _a, cb in app.listened if entity == "sensor.panel_temperature")
 
-    app.states["sensor.panel_temperature"] = "23.2"
-    page.callback_inside_temp("sensor.panel_temperature", "state", "20.6", "23.2", {})
+    page._temp_items["inside_temperature"].state = "23.2"
+    callback("sensor.panel_temperature", "state", "21.4", "23.2", {})
 
-    assert weather == [True]
     assert _drawn(page) == ("23°C", "INSIDE")
+
+
+def test_inside_card_reads_the_sensor_the_panel_named(monkeypatch):
+    app = _App()
+    page = _show(monkeypatch, ClockPage, app=app, inside_temp_item={"item": "sensor.living"})
+
+    assert _show_card(page, "inside_temperature") == ("21°C", "INSIDE")
+    # the panel's own sensor feeds nothing now
+    assert "sensor.panel_temperature" not in [entity for entity, _a, _cb in app.listened]
+    assert "sensor.living" in [entity for entity, _a, _cb in app.listened]
 
 
 def test_no_inside_listener_when_nothing_shows_it(monkeypatch):
     app = _App()
-    _show(monkeypatch, WeatherPage, app=app, **_WEATHER)
+    _show(monkeypatch, WeatherPage, app=app, show_time_inside_temp=False, **_WEATHER)
 
     assert "sensor.panel_temperature" not in [entity for entity, _a, _cb in app.listened]
 
@@ -490,12 +524,12 @@ def test_entity_change_redraws_only_its_own_card(monkeypatch):
 
 
 def test_weather_change_redraws_only_a_visible_temperature_card(monkeypatch):
-    page = _show(monkeypatch, WeatherPage, **_WEATHER, **_CARDS)
+    page = _show(monkeypatch, WeatherPage, **_WEATHER)
     redrawn = []
     page._render_cycle_card = lambda: redrawn.append(page._current_card_index)
 
     page.callback_weather("weather.home", "temperature", 21.4, 22.0, {})
-    page._current_card_index = 2  # outside temperature
+    page._current_card_index = 1  # outside temperature
     page.callback_weather("weather.home", "temperature", 22.0, 22.5, {})
 
-    assert redrawn == [2]
+    assert redrawn == [1]

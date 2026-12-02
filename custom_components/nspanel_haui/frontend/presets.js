@@ -302,9 +302,9 @@ export function presets() {
             show_weather: true,
             show_notifications: true,
             item: weatherSlot(),
-            info_items: [sensorSlot('temperature', 'mdi:thermometer', true)],
+            inside_temp_item: sensorSlot('temperature', 'mdi:thermometer', true),
+            info_items: [sensorSlot('humidity', 'mdi:water-percent', true)],
             items: [
-              sensorSlot('humidity', 'mdi:water-percent', true),
               sensorSlot('power', 'mdi:flash', true),
               sensorSlot('battery', 'mdi:battery', true),
             ],
@@ -464,8 +464,8 @@ export function presets() {
             forecast_type: 'daily',
             show_time_date: true,
             item: weatherSlot(),
-            info_items: [sensorSlot('temperature', 'mdi:thermometer', true)],
-            date_items: [sensorSlot('humidity', 'mdi:water-percent', true)],
+            inside_temp_item: sensorSlot('temperature', 'mdi:thermometer', true),
+            info_items: [sensorSlot('humidity', 'mdi:water-percent', true)],
           },
         },
         {

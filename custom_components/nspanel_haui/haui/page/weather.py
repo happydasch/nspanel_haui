@@ -66,14 +66,6 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
                 section=_("Weather"),
             ),
             PageOption(
-                key="inside_temp_item",
-                kind="item",
-                domain="sensor",
-                label=_("Inside temperature sensor"),
-                description=_("Sensor the inside temperature card reads; empty uses the panel's."),
-                section=_("Temperature"),
-            ),
-            PageOption(
                 key="forecast_type",
                 kind="select",
                 default="",
@@ -96,12 +88,12 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
             entry_option(
                 "info_items",
                 _("Top line"),
-                _("Up to 2 entries on the line beside the weather icon: icon, name, value."),
+                _("Up to 2 entries on the line beside the weather icon, each an icon and a value."),
             ),
             entry_option(
                 "date_items",
                 _("Date line"),
-                _("Up to 2 entries after the date: icon, name, value."),
+                _("Up to 2 entries after the date, each an icon and a value."),
             ),
             PageOption(
                 key="show_notifications",

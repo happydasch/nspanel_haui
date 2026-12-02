@@ -173,18 +173,26 @@ def test_the_notify_card_shows_the_sample_camera_picture(hub_loop):
 def test_demo_clock_and_weather_cards_show_the_sample_forecast(hub_loop):
     """The clock shows the sample weather and the weather page its daily forecast."""
     renders = sample_world.render_every_card(hub_loop, "eu")
+    thermometer = get_icon("mdi:thermometer")
+    humidity = get_icon("mdi:water-percent")
 
     clock = renders["clock"]["commands"]
     assert "vis tIcon,1" in clock
-    # Both pages draw their entries on the top line and after the date.
-    assert any(cmd.startswith("tTop.txt=") and "Inside 21.5" in cmd for cmd in clock), clock
-    assert any(cmd.startswith("tDate.txt=") and "Outside 18.5" in cmd for cmd in clock), clock
+    # The reading lines draw an icon and a value: the humidity above the date and
+    # the outside temperature after it.
+    assert f'tTop.txt="{humidity}48%"' in clock
+    assert any(
+        cmd.startswith("tDate.txt=") and cmd.endswith(f'  {thermometer}18.5°C"') for cmd in clock
+    ), clock
     weather = renders["weather"]["commands"]
     assert "vis f1Icon,1" in weather
     assert 'f1Val.txt="24°C"' in weather
     assert 'f1SubVal.txt="13°C"' in weather
-    assert any(cmd.startswith("tTop.txt=") and "Outside 18.5" in cmd for cmd in weather), weather
-    assert any(cmd.startswith("tDate.txt=") and "Humidity 48" in cmd for cmd in weather), weather
+    # the weather entity's own temperature beside its icon, the humidity after the date
+    assert f'tTop.txt="{thermometer}18°C"' in weather
+    assert any(
+        cmd.startswith("tDate.txt=") and cmd.endswith(f'  {humidity}48%"') for cmd in weather
+    ), weather
 
 
 def test_demo_entity_panels_show_the_controls_their_sample_entity_supports(hub_loop):

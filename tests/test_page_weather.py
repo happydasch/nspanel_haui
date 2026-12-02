@@ -271,24 +271,28 @@ class _InfoItem:
     def get_value(self):
         return self._value
 
+    def get_reading_unit(self):
+        """The entries of these tests state their value, so they carry no unit."""
+        return ""
+
     def is_skip(self):
         return self._skip
 
 
-def test_the_top_line_names_each_reading():
-    """The line says what a reading belongs to: its icon, the entry's name and its value."""
+def test_the_top_line_draws_each_reading_as_icon_and_value():
+    """A reading is its icon and its value: no name on the line."""
     icon = parse_icon("mdi:thermometer")
     page = _weather_page(_App(), {})
     page._info_items = [_InfoItem(icon, "Kitchen", "21°C")]
 
     page.update_main_weather()
 
-    assert f'tTop.txt="{icon}Kitchen 21°C"' in page.cmds
+    assert f'tTop.txt="{icon}21°C"' in page.cmds
     assert "vis tTop,1" in page.cmds
 
 
-def test_the_top_line_drops_the_names_before_it_cuts_anything():
-    """The landscape line holds 155 px: the names go before a reading is cut away."""
+def test_the_top_line_fits_two_readings():
+    """The landscape line holds 155 px: an icon-and-value pair each, two spaces apart."""
     page = _weather_page(_App(), {})
     page._info_items = [
         _InfoItem("\ue2af", "Living room", "21°C"),
@@ -308,7 +312,7 @@ def test_the_top_line_draws_without_a_weather_entity():
 
     page.update_main_weather()
 
-    assert 'tTop.txt="iconKitchen 21°C"' in page.cmds
+    assert 'tTop.txt="icon21°C"' in page.cmds
     assert "vis tTop,1" in page.cmds
 
 
@@ -381,6 +385,10 @@ class _InfoItem:
 
     def get_value(self):
         return self._value
+
+    def get_reading_unit(self):
+        """The entries of these tests state their value, so they carry no unit."""
+        return ""
 
     def is_skip(self):
         return self._skip

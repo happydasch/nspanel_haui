@@ -79,12 +79,12 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Changed
 
-- Panel: the **Weather** and **Clock** panels carry their readings on **two configurable lines** — a
-  **Top line** beside the weather icon and a **Date line** after the date, up to 2 entries each, drawn
-  as the entry's icon, its name and its value, so a reading says what it belongs to; the temperature
-  and the air pressure are no longer added on their own, so the weather entity itself is an entry on a
-  line and a value an entity does not state directly (the pressure, say) is one **Value** template
-  away, and a line too narrow drops the names before it cuts a reading
+- Panel: the **Weather** and **Clock** panels read the **inside** and the **outside temperature** as
+  cycle cards, both on by default, and each card takes a sensor of its own — **Outside temperature
+  sensor** (empty: the weather entity's temperature) and **Inside temperature sensor** (empty: the
+  NSPanel's own sensor) — so a reading no longer has to be added as an entry to be shown; the two
+  reading lines draw an **icon and a value** with the unit the entity measures in, `21°C  48%`, and
+  no longer a name, which holds twice the readings on the landscape line beside the icon
   ([Background panels](docs/user/panels/backgrounds.md#weather),
   [Clock](docs/user/panels/backgrounds.md#clock))
 - Formats: **one time format and one date format** replace the old `time_format`, `date_format` and

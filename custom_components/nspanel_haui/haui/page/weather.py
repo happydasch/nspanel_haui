@@ -93,7 +93,7 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
             entry_option(
                 "date_items",
                 _("Date line"),
-                _("Up to 2 entries after the date, each an icon and a value."),
+                _("Up to 2 entries before the date, each an icon and a value."),
             ),
             PageOption(
                 key="show_notifications",
@@ -143,7 +143,7 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
     CARD_BOXES = {
         "landscape": {
             "tTime": CardBox(TextBox(262, 128, 2, 10), 6),
-            "tDate": CardBox(TextBox(262, 32, 2, 50), 1),
+            "tDate": CardBox(TextBox(220, 32, 2, 50), 1),
         },
         "portrait": {
             "tTime": CardBox(TextBox(320, 118, 2, 10), 6),
@@ -152,12 +152,15 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
     }
 
     # tTop holds the panel's own entries beside the weather icon: font 1 in the landscape
-    # project, the larger font 2 in the portrait one, as the HMIs define it.
+    # project over 196 px, the larger font 2 in the portrait one over 206 px, as the HMIs
+    # define it. Both boxes store 40 bytes, so a line is cut by the width it shows in, never
+    # by its storage: the landscape box draws a temperature and a pressure
+    # (``\ue2af21°C  \ue2b01013 hPa``) in 184 px and 21 bytes.
     TOP_LINE = LineBox(
         {"landscape": 1, "portrait": 2},
         {
-            "landscape": TextBox(155, 32, 2, 20),
-            "portrait": TextBox(210, 48, 2, 20),
+            "landscape": TextBox(200, 32, 2, 40),
+            "portrait": TextBox(210, 48, 2, 40),
         },
     )
 
@@ -191,7 +194,9 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
     def start_panel(self, panel: HAUIPanel) -> None:
         set_background_mode(self, panel)
         subscribe_ticks(self)
-        for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date):
+        # Every reading on the page shares one colour: the theme's body text, painted
+        # before any of their text so their first frame is already in it.
+        for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date, self.COMPONENTS.t_top):
             self.set_component_text_color(component, self.get_color("text"))
         # Register notification indicator with the shared blinker
         self.app.controller["notification"].set_blinker_callback(self._refresh_notif)
@@ -215,9 +220,13 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
         # setting: weather_icons
         self._weather_icons_mode = self.option(panel, "weather_icons")
         # The two reading lines: the entries beside the weather icon, and the ones after
-        # the date.
+        # the date. Both are painted in the theme's body text colour above, which the
+        # function component must not overwrite with its own default colour.
         self.set_function_component(
-            self.COMPONENTS.t_top, self.COMPONENTS.t_top.name, visible=False
+            self.COMPONENTS.t_top,
+            self.COMPONENTS.t_top.name,
+            visible=False,
+            no_color=True,
         )
         self._info_items = self._build_items_from_panel(panel, "info_items")
         self.listen_items(self._info_items, self.render_top_line)
@@ -357,7 +366,7 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
         self.update_function_component(self.COMPONENTS.t_top.name, text=text, visible=bool(text))
 
     def _sub_line(self, text: str, card_box: CardBox) -> str:
-        """The date line: the card's own text, then the panel's date entries."""
+        """The date line: the panel's date entries, then the card's own text."""
         return date_line(self, text, card_box, self._date_items)
 
     def entity_map_components(self) -> list[tuple[Component, HAUIItem]]:

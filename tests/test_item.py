@@ -18,6 +18,9 @@ class _App:
     def log(self, msg: str, **kwargs) -> None:
         pass
 
+    def get_display_precision(self, entity_id: str) -> int | None:
+        return None
+
 
 class _TemplateApp:
     def log(self, msg: str, **kwargs) -> None:
@@ -67,6 +70,9 @@ def test_weather_value_shows_zero_degrees_and_whole_floats_plainly() -> None:
         def get_item_attr(self, attr: str, default=None):
             return self.attrs.get(attr, default)
 
+        def get_reading_precision(self):
+            return None
+
     value = item_utils._value_weather
     assert value(None, "sunny", _Weather({"temperature": 0.0})) == "0°C"
     assert value(None, "sunny", _Weather({"temperature": 21.0, "temperature_unit": "°F"})) == "21°F"
@@ -83,10 +89,13 @@ def test_zero_value_override_is_kept() -> None:
 class _DeviceApp:
     """One entity on a device with its real format settings; Home Assistant runs in Berlin."""
 
-    def __init__(self, entity: Entity, settings: dict[str, Any]) -> None:
+    def __init__(
+        self, entity: Entity, settings: dict[str, Any], display_precision: int | None = None
+    ) -> None:
         self.entity = entity
         self.device_config = DEFAULT_CONFIG
         self.device = HAUIDevice(self, settings)
+        self.display_precision = display_precision
 
     def log(self, msg: str, **kwargs) -> None:
         pass
@@ -97,6 +106,10 @@ class _DeviceApp:
     def get_item(self, entity_id: str) -> Entity:
         return self.entity
 
+    def get_display_precision(self, entity_id: str) -> int | None:
+        """Home Assistant's display precision for the entity."""
+        return self.display_precision
+
     def get_timezone(self) -> str:
         return "Europe/Berlin"
 
@@ -104,6 +117,57 @@ class _DeviceApp:
 def _value(entity_id: str, state: str, attributes: dict | None = None, **settings) -> str:
     app = _DeviceApp(Entity(state, attributes or {}), {"locale": "en_US", **settings})
     return HAUIItem(app, {"item": entity_id}).get_value()
+
+
+def _reading(
+    state: str,
+    *,
+    item: dict[str, Any] | None = None,
+    attributes: dict[str, Any] | None = None,
+    display_precision: int | None = None,
+) -> str:
+    """One item's value on a device whose locale is Home Assistant's default."""
+    entity = Entity(state, attributes if attributes is not None else {"unit_of_measurement": "°C"})
+    app = _DeviceApp(entity, {"locale": "en_US"}, display_precision)
+    return HAUIItem(app, {"item": "sensor.temperature", **(item or {})}).get_value()
+
+
+def test_reading_is_rounded_the_way_home_assistant_draws_it() -> None:
+    """A sensor Home Assistant shows with one decimal reads the same on the panel."""
+    assert _reading("25.25554847", display_precision=1) == "25.3"
+
+
+def test_reading_without_a_display_precision_is_drawn_as_it_is() -> None:
+    assert _reading("25.25554847") == "25.25554847"
+
+
+def test_item_precision_overrides_the_entity_display_precision() -> None:
+    assert _reading("25.25554847", item={"precision": 2}, display_precision=1) == "25.26"
+
+
+def test_item_precision_rounds_a_value_override() -> None:
+    """The item's own precision is the reading's, override text included."""
+    assert _reading("on", item={"value": "25.25554847", "precision": 0}) == "25"
+
+
+def test_value_override_is_not_rounded_the_entity_way() -> None:
+    """Override text is the user's - the entity's precision is not its business."""
+    assert _reading("25.25554847", item={"value": "25.25554847"}, display_precision=1) == (
+        "25.25554847"
+    )
+
+
+def test_non_numeric_reading_keeps_its_text() -> None:
+    assert _reading("on", item={"precision": 1}) == "On"
+
+
+def test_weather_temperature_takes_the_item_precision() -> None:
+    entity = Entity("sunny", {"temperature": 25.25554847, "temperature_unit": "°C"})
+    app = _DeviceApp(entity, {"locale": "en_US"})
+
+    item = HAUIItem(app, {"item": "weather.home", "precision": 2})
+
+    assert item.get_value() == "25.26°C"
 
 
 _US = {"time_format": "%I:%M %p", "date_format": "%m/%d/%Y"}

@@ -20,7 +20,7 @@ two lines of readings you fill in.
 |--------|---------|-------------|
 | **Item** | — | The weather entity. Its icon is the big one, and its temperature is the outside temperature. Optional; without one the panel shows the time, the date and your entries. |
 | **Top line** | — | Up to 2 entries on the line beside the weather icon, each an icon and a value. |
-| **Date line** | — | Up to 2 entries after the date, each an icon and a value. |
+| **Date line** | — | Up to 2 entries before the date, each an icon and a value. |
 | **Background** | Dark Color | **Dark Color**, **Light Color** or a decorative picture. |
 | **Forecast type** | Off | **Off**, **Daily** or **Hourly**. A daily row is labelled with its weekday, an hourly row with the time. |
 | **Show weather** | On | Show the large weather icon. |
@@ -35,11 +35,12 @@ them, and opens them when tapped. The forecast shows up to 5 entries; fewer leav
 empty, and a failed update keeps the last forecast. A daily row shows the day's high with its low
 below it, and each row's icon follows that entry's condition, including `clear-night`.
 
-Each entry of a line is drawn as its icon and its value, so the line reads `21°C  48%`; what does not
-fit is cut and ends in `..`. A line is hidden while it has nothing to show. Add any entity as an entry
-to read its state there, and give an entry a **Value** template to show something an entity does not
-state directly, such as `{{ state_attr('weather.home', 'pressure') }} hPa`. In portrait the top line is
-right-aligned beside the icon, so it grows towards the icon as it fills.
+Each entry of a line is drawn as its icon and its value, so the line reads `21°C  48%`; a reading is
+rounded the way Home Assistant shows the entity (see [Items](../editor/items.md#fields) for **Decimals**),
+and what does not fit is cut and ends in `..`. A line is hidden while it has nothing to show. Add any
+entity as an entry to read its state there, and give an entry a **Value** template to show something an
+entity does not state directly, such as `{{ state_attr('weather.home', 'pressure') }} hPa`. In portrait
+the top line is right-aligned beside the icon, so it grows towards the icon as it fills.
 
 ## Clock
 
@@ -56,7 +57,7 @@ to 6 buttons.
 | **Weather icon color** | Color | **Color** colours the icon by condition, **Monochrome** uses the text colour. |
 | **Items** | — | Up to 6 entities shown as buttons at the bottom. |
 | **Top line** | — | Up to 2 entries on the line above the date, each an icon and a value. |
-| **Date line** | — | Up to 2 entries after the date, each an icon and a value. |
+| **Date line** | — | Up to 2 entries before the date, each an icon and a value. |
 | **Show notifications** | On | Show the notification bell. |
 | **Outside temperature sensor** | The weather entity | The sensor the outside temperature reads. |
 | **Inside temperature sensor** | The panel's own sensor | The sensor the inside temperature reads. |

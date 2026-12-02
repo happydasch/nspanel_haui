@@ -227,8 +227,11 @@ class CycleCardsMixin:
         self._cycle_state = "cycling"
         if self._tick_handle is None and len(self._cycle_cards) > 1:
             self._tick_handle = self.app.run_every(self._tick, 0, 1.0)
+        # The readings take the theme's body text colour, painted by the page before the
+        # first text lands (_render_cycle_card), so the function component leaves it alone:
+        # its default is the header's text colour.
         for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date):
-            self.set_function_component(component, component.name, visible=True)
+            self.set_function_component(component, component.name, visible=True, no_color=True)
         # live updates: a temperature card follows its source, entity cards their entity
         for card in self._cycle_cards:
             item = card.item or self._temp_items.get(card.kind)

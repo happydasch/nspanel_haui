@@ -292,7 +292,7 @@ def test_the_top_line_draws_each_reading_as_icon_and_value():
 
 
 def test_the_top_line_fits_two_readings():
-    """The landscape line holds 155 px: an icon-and-value pair each, two spaces apart."""
+    """The landscape line holds 200 px: an icon-and-value pair each, two spaces apart."""
     page = _weather_page(_App(), {})
     page._info_items = [
         _InfoItem("\ue2af", "Living room", "21°C"),
@@ -302,6 +302,33 @@ def test_the_top_line_fits_two_readings():
     page.update_main_weather()
 
     assert 'tTop.txt="\ue2af21°C  \ue2b045%"' in page.cmds
+
+
+def test_the_top_line_is_cut_by_its_width_and_not_by_its_storage():
+    """A temperature and a pressure use 184 of the widget's 196 px, and 21 bytes."""
+    page = _weather_page(_App(), {})
+    page._info_items = [
+        _InfoItem("\ue2af", "Outside", "21°C"),
+        _InfoItem("\ue2b0", "Pressure", "1013 hPa"),
+    ]
+
+    page.update_main_weather()
+
+    assert 'tTop.txt="\ue2af21°C  \ue2b01013 hPa"' in page.cmds
+
+
+def test_a_top_line_wider_than_the_widget_ends_in_dots():
+    """The width stays the limit: a line too long for the box is cut and marked."""
+    page = _weather_page(_App(), {})
+    page._info_items = [
+        _InfoItem("\ue2af", "Wind", "North-west 12 km/h"),
+        _InfoItem("\ue2b0", "Gusts", "48 km/h"),
+    ]
+
+    page.update_main_weather()
+
+    line = next(command for command in page.cmds if command.startswith("tTop.txt="))
+    assert line.endswith('.."')
 
 
 def test_the_top_line_draws_without_a_weather_entity():
@@ -325,8 +352,8 @@ def test_a_skipped_top_line_entry_reserves_its_place_and_draws_nothing():
     assert "vis tTop,0" in page.cmds
 
 
-def test_the_date_line_draws_the_panels_entries_after_the_date():
-    """The date line keeps the date and adds the entries the panel asked for."""
+def test_the_date_line_draws_the_panels_entries_before_the_date():
+    """The date line keeps the date last and adds the entries the panel asked for."""
     page = _weather_page(_App(), {})
     page._init_cards()
     page._date_items = [_InfoItem("icon", "Kitchen", "21°C")]
@@ -334,7 +361,7 @@ def test_the_date_line_draws_the_panels_entries_after_the_date():
     page._render_cycle_card()
 
     line = next(command for command in page.cmds if command.startswith("tDate.txt="))
-    assert line.startswith(f'tDate.txt="{page.app.device.format_date()}')
+    assert line.endswith(f'  {page.app.device.format_date()}"')
     assert "21°C" in line
 
 

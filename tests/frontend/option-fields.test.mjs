@@ -233,6 +233,19 @@ test('emptying an item number option unsets it instead of storing 0', () => {
   assert.equal(h._editingItem.config.size, undefined);
 });
 
+test('an item takes the decimals its value is drawn with, and an emptied field unsets them', () => {
+  const kept = mountEntityItemEditor({ item: 'light.desk', precision: 2 });
+  assert.equal(byLabel(kept.container, 'Decimals').value, '2');
+  typeInto(byLabel(kept.container, 'Decimals'), '0');
+  assert.equal(kept.h._editingItem.config.precision, 0);
+  applyItem(kept.container);
+  assert.equal(kept.h._itemListData.entities[0].precision, 0);
+
+  const cleared = mountEntityItemEditor({ item: 'light.desk', precision: 2 });
+  typeInto(byLabel(cleared.container, 'Decimals'), '');
+  assert.equal('precision' in cleared.h._editingItem.config, false);
+});
+
 test('every item field shows its description', () => {
   const { container } = mountItemEditor([], { item: 'Hello' });
   const hints = [...container.querySelectorAll('.haui-field-hint')].map((hint) => hint.textContent);

@@ -678,6 +678,37 @@ class HAAdapter:
     def get_item(self, entity_id: str) -> ItemProxy:
         return ItemProxy(self.hass, self._loop, entity_id, proxy=self)
 
+    def get_display_precision(self, entity_id: str) -> int | None:
+        """The decimals Home Assistant draws this entity's value with.
+
+        Home Assistant keeps a sensor's display precision in the entity
+        registry - the value the user set in the entity's settings, else the one
+        its integration suggests - and rounds its own frontend with it, so a
+        reading the display would otherwise print as ``25.25554847`` reads
+        ``25.3`` there. A registry lookup is a dict read, safe from the app's
+        worker thread.
+
+        Args:
+            entity_id: The entity the reading comes from.
+
+        Returns:
+            The number of decimals, None when the entity has no precision of its own.
+        """
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+        registry = er.async_get(self.hass)
+        if registry is None:
+            return None
+        entry = registry.async_get(entity_id)
+        if entry is None:
+            return None
+        # Only a sensor's precision lives in the registry, under its own domain.
+        options: dict[str, Any] = entry.options.get("sensor") or {}
+        precision = options.get("display_precision")
+        if precision is None:
+            precision = options.get("suggested_display_precision")
+        return None if precision is None else int(precision)
+
     def find_entity_id(self, domain: str, original_name: str) -> str | None:
         """Resolve an enabled ESPHome entity on this app's linked device.
 

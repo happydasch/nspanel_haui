@@ -130,12 +130,12 @@ def _alarm() -> dict[str, Rect]:
 
 
 def _weather() -> dict[str, Rect]:
-    # The condition icon on the left, the top line beside it, the date and time along the
-    # right edge. The time block ends at the page's right edge, so the card's date line
-    # sits above it.
+    # The condition icon on the left, the reading line beside it, the date and time along
+    # the right edge. Both right-hand widgets end at the page's right edge: the date line
+    # takes 220 px above the wider time block, so its date and entries fit one line.
     layout: dict[str, Rect] = {
-        "tTop": (MARGIN, 8, 155, 32),
-        "tDate": (RIGHT - 262, 8, 262, 32),
+        "tTop": (MARGIN, 8, 200, 32),
+        "tDate": (RIGHT - 220, 8, 220, 32),
         "tTime": (RIGHT - 262, 37, 262, 128),
         "tIcon": (MARGIN, 56, 96, 96),
     }
@@ -308,6 +308,9 @@ ATTRS: dict[str, dict[str, dict[str, int]]] = with_theme(
             "tMInterpret": {"xcen": 1, "font": 0},
         },
         "row": {f"r{i + 1}Slider": _ROW_SLIDER for i in range(5)},
+        # The top line's storage matches ``WeatherPage.TOP_LINE``: 40 bytes over 196 px at
+        # font 1, so a two-entry line is cut by the width it is shown in, not by its storage.
+        "weather": {"tTop": {"txt_maxl": 40}},
         # Send Component ID 2 (on press): tapping the time advances the clock's
         # cards. The portrait HMI copies it from this project (SIBLING_HMI).
         "clock": {"tTime": {"sendkey": 2}},

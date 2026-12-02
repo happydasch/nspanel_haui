@@ -349,7 +349,7 @@ def test_live_attach_replays_current_weather_below_the_clock(
         "type": page_type,
         "key": "home",
         "item": {"item": "weather.home"},
-        # the entries the page draws beside the icon and after the date
+        # the entries the page draws beside the icon and before the date
         "info_items": [{"item": "weather.home"}],
     }
     config = _config([panel])

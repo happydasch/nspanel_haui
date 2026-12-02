@@ -139,8 +139,8 @@ def _clock() -> dict[str, Rect]:
         {
             "tIcon": (224, 0, 96, 96),
             "tTop": (10, 28, 210, 48),
-            "tDate": (0, 154, WIDTH, 32),
-            "tTime": (0, 176, WIDTH, 118),
+            "tTime": (0, 154, WIDTH, 118),
+            "tDate": (0, 268, WIDTH, 32),
         }
     )
     _entity_rows(layout, (367, 420))
@@ -405,15 +405,16 @@ def _vacuum() -> dict[str, Rect]:
 
 
 def _weather() -> dict[str, Rect]:
-    # The condition icon on the left, the top line beside it, then the date and time
-    # across the middle above the forecast row.
+    # The condition icon on the left, the top line beside it, then the time and its date
+    # line across the middle above the forecast row: the date sits under the time, where
+    # the landscape project keeps it beside the top line.
     layout = _header(title=False, buttons=False)
     layout.update(
         {
             "tIcon": (0, 0, 96, 96),
             "tTop": (100, 28, 210, 48),
-            "tDate": (0, 154, WIDTH, 32),
-            "tTime": (0, 176, WIDTH, 118),
+            "tTime": (0, 154, WIDTH, 118),
+            "tDate": (0, 268, WIDTH, 32),
         }
     )
     for i in range(5):
@@ -487,7 +488,13 @@ PORTRAIT_ATTRS: dict[str, dict[str, dict[str, int]]] = {
     # beside the icon is right-aligned instead: it grows towards the icon as it fills,
     # so the temperature and the entries meet the date block's right edge.  Its font 2
     # (``WeatherPage.TOP_LINE``) must survive regeneration, as the clock time's does.
-    "weather": {"tTime": {"xcen": 1}, "tDate": {"xcen": 1}, "tTop": {"xcen": 2, "font": 2}},
+    "weather": {
+        "tTime": {"xcen": 1},
+        "tDate": {"xcen": 1},
+        # The top line's storage matches ``WeatherPage.TOP_LINE``: 40 bytes, so a two-entry
+        # line is cut by the 206 px it is shown in, not by what the widget can store.
+        "tTop": {"xcen": 2, "font": 2, "txt_maxl": 40},
+    },
     # The portrait clock time uses font 6 (larger), which must survive HMI
     # regeneration.
     "clock": {"tTime": {"font": 6}},

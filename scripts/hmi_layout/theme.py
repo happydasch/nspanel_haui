@@ -17,8 +17,9 @@ _BG = {"bco": PAGE_BACKGROUND}
 # the HMIs compile it): the hub repaints it with ``component_background``, so the value
 # is only the stand-in the editor and the pre-render page show.
 _CARD = {"bco": 12678}
-# The hub writes the clock and weather pages' readings in ``header_text``.
-_HEADER_TEXT = {"pco": 65535}
+# The clock and weather pages' three reading lines, compiled white: the hub paints them
+# in the panel's own theme ``text`` colour before their first frame.
+_READING_TEXT = {"pco": 65535}
 _FLAT = {"bco": PAGE_BACKGROUND, "bco2": PAGE_BACKGROUND}  # pressed state stays flat
 
 
@@ -105,8 +106,8 @@ THEME_ATTRS: Attrs = {
             for part in ("Icon", "Name", "BtnUp", "BtnStop", "BtnDown", "SliderTxt", "BtnText")
         ],
     ),
-    "clock": {"tTop": _HEADER_TEXT},
-    "weather": {"tTop": _HEADER_TEXT},
+    "clock": {"tTop": _READING_TEXT},
+    "weather": {"tTop": _READING_TEXT},
 }
 
 

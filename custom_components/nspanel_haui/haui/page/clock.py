@@ -83,7 +83,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
             entry_option(
                 "date_items",
                 _("Date line"),
-                _("Up to 2 entries after the date, each an icon and a value."),
+                _("Up to 2 entries before the date, each an icon and a value."),
             ),
             PageOption(
                 key="show_notifications",
@@ -156,7 +156,9 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     def start_panel(self, panel: HAUIPanel) -> None:
         set_background_mode(self, panel)
         subscribe_ticks(self)
-        for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date):
+        # Every reading on the page shares one colour: the theme's body text, painted
+        # before any of their text so their first frame is already in it.
+        for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date, self.COMPONENTS.t_top):
             self.set_component_text_color(component, self.get_color("text"))
         # weather item listeners
         weather_item = self._get_weather_item(panel)
@@ -183,11 +185,14 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         self.on_release(
             {self.COMPONENTS.t_time: self._advance_card},
         )
-        # The two reading lines: the entries above the date, and the ones after it.
+        # The two reading lines: the entries above the date, and the ones after it. Both
+        # are painted in the theme's body text colour above, which the function component
+        # must not overwrite with its own default colour.
         self.set_function_component(
             self.COMPONENTS.t_top,
             self.COMPONENTS.t_top.name,
             visible=False,
+            no_color=True,
         )
         self._info_items = self._build_items_from_panel(panel, "info_items")
         self.listen_items(self._info_items, self.render_top_line)
@@ -248,7 +253,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         self.update_function_component(self.COMPONENTS.t_top.name, text=text, visible=bool(text))
 
     def _sub_line(self, text: str, card_box: CardBox) -> str:
-        """The date line: the card's own text, then the panel's date entries."""
+        """The date line: the panel's date entries, then the card's own text."""
         return date_line(self, text, card_box, self._date_items)
 
     def entity_map_components(self) -> list[tuple[Component, HAUIItem]]:

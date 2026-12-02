@@ -179,19 +179,19 @@ def test_demo_clock_and_weather_cards_show_the_sample_forecast(hub_loop):
     clock = renders["clock"]["commands"]
     assert "vis tIcon,1" in clock
     # The reading lines draw an icon and a value: the humidity above the date and
-    # the outside temperature after it.
+    # the outside temperature before it.
     assert f'tTop.txt="{humidity}48%"' in clock
     assert any(
-        cmd.startswith("tDate.txt=") and cmd.endswith(f'  {thermometer}18.5°C"') for cmd in clock
+        cmd.startswith(f'tDate.txt="{thermometer}18.5°C  ') and cmd.endswith('"') for cmd in clock
     ), clock
     weather = renders["weather"]["commands"]
     assert "vis f1Icon,1" in weather
     assert 'f1Val.txt="24°C"' in weather
     assert 'f1SubVal.txt="13°C"' in weather
-    # the weather entity's own temperature beside its icon, the humidity after the date
+    # the weather entity's own temperature beside its icon, the humidity before the date
     assert f'tTop.txt="{thermometer}18°C"' in weather
     assert any(
-        cmd.startswith("tDate.txt=") and cmd.endswith(f'  {humidity}48%"') for cmd in weather
+        cmd.startswith(f'tDate.txt="{humidity}48%  ') and cmd.endswith('"') for cmd in weather
     ), weather
 
 

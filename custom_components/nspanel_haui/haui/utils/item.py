@@ -11,7 +11,7 @@ from ..mapping.icon_mapping import (
 )
 from .color import rgb565_to_rgb, rgb_brightness, rgb_to_rgb565
 from .icon import get_icon, get_icon_name_by_state
-from .value import format_number
+from .value import format_number, round_reading
 
 _ColorGetter = Callable[[str], int]
 
@@ -320,7 +320,10 @@ def _value_weather(entity: Any, item_state: str | None, haui_item: HAUIItem) -> 
     temp_unit = haui_item.get_item_attr("temperature_unit", "°C")
     temp = haui_item.get_item_attr("temperature", "")
     # compare against empty values: 0 °C is falsy but a real temperature
-    return "" if temp in (None, "") else f"{format_number(temp)}{temp_unit}"
+    if temp in (None, ""):
+        return ""
+    text = round_reading(format_number(temp), haui_item.get_reading_precision())
+    return f"{text}{temp_unit}"
 
 
 def _value_button(entity: Any, item_state: str | None, haui_item: HAUIItem) -> str:

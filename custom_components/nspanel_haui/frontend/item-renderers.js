@@ -881,6 +881,24 @@ export function renderItemEditFields(host, descriptor) {
           ${renderStateField(host, ee, 'value', t("Value"),
             t("A display value or Home Assistant template that overrides what is shown for this item on the panel. Supports typed values (integers, floats, JSON arrays/objects)."),
             perState)}
+          ${renderField({
+            id: "item-precision",
+            label: t("Decimals"),
+            hint: t("Decimals shown for the value; empty uses the entity's precision."),
+            control: renderNumberInput(
+              "item-precision",
+              ee.config?.precision ?? "",
+              (raw) => {
+                const config = { ...host._editingItem.config };
+                // an empty field unsets the option, so the entity's own precision counts again
+                if (raw === "") delete config.precision;
+                else config.precision = parseInt(raw, 10);
+                host._editingItem = { ...host._editingItem, config };
+                host.requestUpdate();
+              },
+              { step: "1", min: 0, max: 6, label: t("Decimals") },
+            ),
+          })}
           ${[
             { f: 'state', label: t("State"), hint: t("An attribute name (string) or JSON array for nested attribute access that overrides the entity state used for display logic.") },
             { f: 'popup_key', label: t("Popup key"), hint: t("The key of a popup panel configuration that opens when this item is tapped. Leave empty to use the default popup behavior.") },

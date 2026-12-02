@@ -178,13 +178,14 @@ class _Panel:
         return self.config.get(key, default)
 
 
-def _show(monkeypatch, cls, app=None, **config):
+def _show(monkeypatch, cls, app=None, *, theme_colors=False, **config):
     monkeypatch.setattr(haui_page, "HAUIItem", lambda app, config, **kwargs: _Item(config))
     monkeypatch.setattr(weather_module, "HAUIItem", lambda app, config, **kwargs: _Item(config))
     page = cls(app or _App(), {"page_id": cls.DESCRIPTOR.page_id})
     page.cmds = []
     page.send_cmd = page.cmds.append
-    page.get_color = lambda key: 0
+    if not theme_colors:
+        page.get_color = lambda key: 0
     page.translate = lambda text: text
     page.get_locale = lambda: "en_US"
     panel = _Panel(config)
@@ -227,6 +228,39 @@ def test_cycle_cards_use_page_theme_text_color(monkeypatch):
 
     assert "tTime.pco=0" in page.cmds
     assert "tDate.pco=0" in page.cmds
+
+
+def _text_colors(page, widget: str) -> set[int]:
+    """Every text colour commanded for *widget*."""
+    return {
+        int(command.split("=", 1)[1])
+        for command in page.cmds
+        if command.startswith(f"{widget}.pco=")
+    }
+
+
+@pytest.mark.parametrize("cls", [ClockPage, WeatherPage])
+def test_both_reading_lines_share_the_theme_text_color(monkeypatch, cls):
+    """The top line and the date line draw in one colour: the theme's body text.
+
+    The function components behind them leave the colour alone (their default is the
+    header's), so a card render cannot repaint one line and not the other.
+    """
+    page = _show(
+        monkeypatch,
+        cls,
+        theme_colors=True,
+        item={"item": "weather.home"},
+        info_items=[{"item": "sensor.co2"}],
+        date_items=[{"item": "sensor.living"}],
+        show_time_date=True,
+    )
+    text = page.get_color("text")
+    assert text != page.get_color("header_text")
+    # a card change redraws both widgets, and the date line's entries with them
+    _show_card(page, "date")
+
+    assert _text_colors(page, "tTop") == _text_colors(page, "tDate") == {text}
 
 
 def test_fit_line_takes_the_first_candidate_that_fits():

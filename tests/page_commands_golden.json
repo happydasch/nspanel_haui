@@ -3145,6 +3145,7 @@
      "item_id": "cover.a",
      "name": null,
      "popup_key": null,
+     "precision": null,
      "state": null
     }
    ],
@@ -3157,6 +3158,7 @@
      "item_id": "cover.b",
      "name": null,
      "popup_key": null,
+     "precision": null,
      "state": null
     }
    ],
@@ -3169,6 +3171,7 @@
      "item_id": "light.c",
      "name": null,
      "popup_key": null,
+     "precision": null,
      "state": null
     }
    ]

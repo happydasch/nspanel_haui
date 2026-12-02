@@ -195,8 +195,8 @@ def test_a_skipped_top_line_entry_leaves_the_line_empty(monkeypatch):
     )
 
 
-def test_the_date_line_draws_the_panels_entries_after_the_date(monkeypatch):
-    """The date line keeps the date and adds the entries the panel asked for."""
+def test_the_date_line_draws_the_panels_entries_before_the_date(monkeypatch):
+    """The date line keeps the date last and adds the entries the panel asked for."""
     page = _show(
         monkeypatch,
         render_cards=True,
@@ -204,7 +204,7 @@ def test_the_date_line_draws_the_panels_entries_after_the_date(monkeypatch):
     )
 
     line = next(command for command in page.cmds if command.startswith("tDate.txt="))
-    assert line.startswith('tDate.txt="Tue 02 Dec')
+    assert line.endswith('  Tue 02 Dec"')
     assert "21°C" in line
 
 

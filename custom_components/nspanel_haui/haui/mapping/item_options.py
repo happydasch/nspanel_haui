@@ -41,6 +41,13 @@ class ItemOptions:
             description=_("Override the displayed value of this item."),
         ),
         PageOption(
+            key="precision",
+            kind="int",
+            default=None,
+            label=_("Decimals"),
+            description=_("Decimals shown for the value; empty uses the entity's precision."),
+        ),
+        PageOption(
             key="name",
             kind="generic",
             label=_("Name override"),

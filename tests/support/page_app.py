@@ -180,6 +180,8 @@ class PageApp:
         self.clean_areas: dict[str, list[tuple[str, str]]] = {}
         # every message a page logged, in order
         self.logs: list[str] = []
+        # the decimals Home Assistant draws an entity with, by entity id
+        self.display_precisions: dict[str, int] = {}
 
     def call_service(self, service: str, return_response: bool = False, **kwargs: Any) -> Any:
         """Record a service call made through the app, answering it when asked."""
@@ -215,6 +217,10 @@ class PageApp:
 
     def get_item(self, entity_id: str) -> Entity:
         return self.entities[entity_id]
+
+    def get_display_precision(self, entity_id: str) -> int | None:
+        """Home Assistant's display precision for an entity, as ``display_precisions`` says."""
+        return self.display_precisions.get(entity_id)
 
     def listen_state(self, cb: Any, entity_id: str, attribute: str | None = None, **kwargs: Any):
         self.listeners.append((entity_id, attribute))

@@ -68,7 +68,7 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   so a cover reads open to closed and a lamp's colour temperature warm to cool down the row; a shorter
   row keeps its place on the column, three buttons taking its top, middle and bottom and one its middle
   ([Entity panels](docs/user/panels/entities.md#light))
-- Display: TFT **1.2.1** carries the **Fan** page, the five **value buttons** beside the slider on
+- Display: TFT **1.2.2** carries the **Fan** page, the five **value buttons** beside the slider on
   the **Light**, **Cover** and **Fan** pages, and a slimmer **Clock** and **Weather** layout in both
   orientations whose one top line holds the panel's own entries — right-aligned beside the icon in
   portrait, where it grows towards the icon as it fills; it draws every slider's cursor as a
@@ -76,6 +76,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   colour wheel with the reading under the slider
   ([Entity panels](docs/user/panels/entities.md#light),
   [Background panels](docs/user/panels/backgrounds.md#weather))
+- Editor: an item takes **Decimals**, the number of decimals its value is drawn with — `0` shows
+  `25`, `2` shows `25.26` — for any item and its **Value** override included, so one reading can read
+  finer than the rest of the panel ([Items](docs/user/editor/items.md#fields))
 
 ### Changed
 
@@ -84,7 +87,8 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   sensor** (empty: the weather entity's temperature) and **Inside temperature sensor** (empty: the
   NSPanel's own sensor) — so a reading no longer has to be added as an entry to be shown; the two
   reading lines draw an **icon and a value** with the unit the entity measures in, `21°C  48%`, and
-  no longer a name, which holds twice the readings on the landscape line beside the icon
+  no longer a name, which holds twice the readings on the landscape line beside the icon, both in
+  the theme's **Text** colour like the time and date they sit beside
   ([Background panels](docs/user/panels/backgrounds.md#weather),
   [Clock](docs/user/panels/backgrounds.md#clock))
 - Formats: **one time format and one date format** replace the old `time_format`, `date_format` and
@@ -105,6 +109,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   QR page's text places, the clock and weather pages' two reading lines) **opens with a place for every
   slot**, the unused ones as `skip` entries, so a place is filled in rather than added
   ([Items](docs/user/editor/items.md))
+- Editor: a clock or weather panel's **Top line** and **Date line** are **sections of their own** in
+  the panel editor, so each line's two entries are edited apart from the panel's other item lists
+  ([Clock](docs/user/panels/backgrounds.md#clock))
 - Panel: an item configured as `skip` **draws nothing and keeps its place** — the clock, shortcut,
   QR and weather places no longer show an empty button, and the items after a skip stay where they are
   ([Items](docs/user/editor/items.md#internal-items))
@@ -143,8 +150,21 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   the editor shows the elapsed install time without a countdown
   ([ESPHome component](docs/develop/esphome.md))
 
+- Panel: a **Clock** or **Weather** panel's **Date line** draws its entries before the date, so the
+  date ends the line — `18.5°C  06/12/2026` — instead of splitting them
+  ([Background panels](docs/user/panels/backgrounds.md#weather),
+  [Clock](docs/user/panels/backgrounds.md#clock))
+
 ### Fixed
 
+- Panel: a **Weather** panel's top line is cut by the 210 px it is shown in and no longer by what the
+  widget stores, so an entry pair that fits the row is drawn whole — `21°C  1013 hPa` beside the
+  weather icon, where 20 stored bytes cut the pressure to `1013..`
+  ([Background panels](docs/user/panels/backgrounds.md#weather))
+- Panel: an entity's value is drawn the way Home Assistant draws it — rounded to the display precision
+  Home Assistant holds for the sensor, the user's own setting else the one its integration suggests —
+  instead of the raw state, so `25.25554847` reads `25.3` on the panel as it does on a dashboard
+  ([Items](docs/user/editor/items.md#fields))
 - Editor: a **Latest events** row's level badge sits on its message's first line again instead of
   4 px below it, where the warning and error discs read as dropped against the text, and the rail
   stops at the last badge's centre
@@ -195,7 +215,7 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 ### Breaking changes
 
 - Panel: the **Weather** and **Clock** panels no longer carry **Show temperature** or **Show home
-  temperature** — TFT 1.2.1 draws one top line instead of a temperature line and a line under the
+  temperature** — TFT 1.2.2 draws one top line instead of a temperature line and a line under the
   time, and both reading lines are filled by the panel's own entries, so a panel that showed a
   temperature adds the weather entity (or the room's sensor) to its **Top line**; the stored options
   are ignored, and the air pressure is drawn only where an entry's **Value** asks for it

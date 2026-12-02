@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from math import isfinite
 from typing import Any
 
 
@@ -39,6 +40,33 @@ def format_reading(value: Any, unit: Any) -> str:
         return text
     separator = "" if unit.startswith("°") or unit == "%" else " "
     return f"{text}{separator}{unit}"
+
+
+def round_reading(value: Any, precision: int | None) -> str:
+    """A numeric reading rounded to *precision* decimals, any other text as it is.
+
+    Home Assistant draws a sensor rounded to its display precision, so ``25.25554847``
+    with one decimal is ``25.3`` there; the panel rounds the same way, which also turns
+    ``-0.0`` into ``0.0``. A reading that is not a number (``on``, a date) and a missing
+    precision are left alone.
+
+    Args:
+        value: The reading as text.
+        precision: Decimals to draw it with, None to draw it as it is.
+
+    Returns:
+        str: The reading as it is drawn.
+    """
+    text = "" if value is None else str(value)
+    if precision is None or not text:
+        return text
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    if not isfinite(number):
+        return text
+    return f"{number:z.{precision}f}"
 
 
 def format_number(value: Any) -> str:

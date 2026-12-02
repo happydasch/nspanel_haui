@@ -187,8 +187,6 @@ a change to them is HMI and TFT work; the docs show the result
   so a navigation tile can show "two lights on in the kitchen" while still
   navigating there. Internal `navigate` items have no entity today, so `state`,
   `color` and `icon` cannot follow one.
-- **Decimals per item** — A per-item format so a verbose reading prints as `20.1`
-  instead of overflowing the tile, and a small unit keeps the digits it needs.
 - **Say so when an icon is unknown** — Log a warning, and mark the tile, when a
   template or override produces an icon the display does not know, instead of
   silently drawing the generic fallback glyph.

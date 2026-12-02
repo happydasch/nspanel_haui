@@ -345,9 +345,17 @@ class HAUIConnectionController(HAUIBase):
 
     def start_part(self) -> None:
         """Read heartbeat parameters from config and begin monitoring."""
-        raw = self.get("heartbeat_interval")
-        self._heartbeat_interval = max(float(raw) if raw else 5.0, 0.5)
-        self._overdue_factor = float(self.get("overdue_factor", 2.0))
+        interval = float(self.get("heartbeat_interval"))
+        if interval < 0.5:
+            # The device force-disconnects after two missed beats, which a
+            # shorter interval cannot be measured against.
+            self.log(
+                f"Heartbeat interval {interval}s is below the 0.5s floor; using 0.5s",
+                level="WARNING",
+            )
+            interval = 0.5
+        self._heartbeat_interval = interval
+        self._overdue_factor = float(self.get("overdue_factor"))
         self.log(
             f"Using heartbeat interval: {self._heartbeat_interval}s, "
             f"overdue factor: {self._overdue_factor}"

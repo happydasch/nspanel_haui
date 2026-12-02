@@ -121,6 +121,26 @@ def test_whole_current_temperature_prints_without_a_trailing_zero():
     assert 'tTemp.txt="21°C"' in app.cmds
 
 
+def test_an_entity_without_a_current_temperature_shows_no_reading():
+    """A missing reading is left blank; a made-up 0 would read as 0 °C."""
+    entity = _climate(current_temperature=None)
+    app, _page = _show(entity)
+
+    assert 'tTemp.txt=""' in app.cmds
+    assert not any(cmd.startswith('tTemp.txt="0') for cmd in app.cmds)
+
+
+def test_a_single_setpoint_step_without_a_declared_bound_is_not_sent():
+    """A missing min/max_temp cannot clamp the step, and must not read as 0."""
+    entity = _climate(temperature=21.0, min_temp=None, max_temp=None)
+    _app, page = _show(entity)
+
+    page.callback_function_component("bUp", "temp_up")
+    page.callback_function_component("bDown", "temp_down")
+
+    assert entity.calls == []
+
+
 def test_step_is_clamped_to_entity_range():
     entity = _climate(temperature=34.8)
     _app, page = _show(entity)
@@ -232,6 +252,31 @@ def test_range_step_defaults_to_one_degree_on_fahrenheit():
     page.callback_function_component("bUp2", "temp_high_up")
 
     assert entity.calls == [("set_temperature", {"target_temp_low": 66, "target_temp_high": 75})]
+
+
+def test_a_range_step_without_a_declared_bound_is_not_sent():
+    """A missing min/max_temp cannot clamp the step, and must not read as 0."""
+    entity = _range_climate(min_temp=None, max_temp=None)
+    _app, page = _show(entity)
+
+    page.callback_function_component("bDown1", "temp_low_down")
+    page.callback_function_component("bUp2", "temp_high_up")
+
+    assert entity.calls == []
+
+
+def test_a_range_step_that_clamps_against_nothing_still_steps():
+    """The two directions that need no bound keep working without one."""
+    entity = _range_climate(min_temp=None, max_temp=None)
+    _app, page = _show(entity)
+
+    page.callback_function_component("bUp1", "temp_low_up")
+    page.callback_function_component("bDown2", "temp_high_down")
+
+    assert entity.calls == [
+        ("set_temperature", {"target_temp_low": 19.5, "target_temp_high": 24}),
+        ("set_temperature", {"target_temp_low": 19, "target_temp_high": 23.5}),
+    ]
 
 
 def test_setpoint_layout_follows_each_state_update():

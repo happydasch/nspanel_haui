@@ -370,9 +370,17 @@ class ClimatePage(HAUIPage):
         if low is None or high is None:
             self.log(f"{fnc_name} ignored: entity has no target range", level="WARNING")
             return
-        min_temp = item.get_item_attr("min_temp", 0)
-        max_temp = item.get_item_attr("max_temp", 0)
+        min_temp = item.get_item_attr("min_temp")
+        max_temp = item.get_item_attr("max_temp")
         step = item.get_item_attr("target_temp_step", self._default_temp_step())
+        # The bound a step is clamped against has to come from the entity: a
+        # made-up 0 would send the setpoint to 0 degrees instead.
+        if fnc_name == "temp_low_down" and min_temp is None:
+            self.log(f"{fnc_name} ignored: entity reports no min_temp", level="WARNING")
+            return
+        if fnc_name == "temp_high_up" and max_temp is None:
+            self.log(f"{fnc_name} ignored: entity reports no max_temp", level="WARNING")
+            return
         if fnc_name == "temp_low_up":
             low = min(high, low + step)
         elif fnc_name == "temp_low_down":
@@ -390,7 +398,7 @@ class ClimatePage(HAUIPage):
         return 1.0 if self.app.get_temperature_unit() == "°F" else 0.5
 
     def update_climate_info(self, item: HAUIItem) -> None:
-        current_temp = item.get_item_attr("current_temperature", 0)
+        current_temp = item.get_item_attr("current_temperature")
         unit = self.app.get_temperature_unit()
         for component in (
             self.COMPONENTS.t_unit,
@@ -398,7 +406,12 @@ class ClimatePage(HAUIPage):
             self.COMPONENTS.t_unit_2,
         ):
             self.set_component_text(component, unit)
-        self.set_component_text(self.COMPONENTS.t_temp, f"{format_number(current_temp)}{unit}")
+        # an entity that reports no current temperature shows none of it, the way
+        # the unavailable branch above leaves the field empty
+        self.set_component_text(
+            self.COMPONENTS.t_temp,
+            "" if current_temp is None else f"{format_number(current_temp)}{unit}",
+        )
 
     def update_hvac_modes(self, item: HAUIItem) -> None:
         hvac_mode = item.get_item_state()
@@ -435,7 +448,12 @@ class ClimatePage(HAUIPage):
             )
         elif fnc_name == "temp_up":
             temp = haui_item.get_item_attr("temperature")
-            max_temp = haui_item.get_item_attr("max_temp", 0)
+            max_temp = haui_item.get_item_attr("max_temp")
+            if max_temp is None:
+                # the step is clamped to the entity's maximum; a made-up 0
+                # would send the setpoint to 0 degrees instead
+                self.log(f"{fnc_name} ignored: entity reports no max_temp", level="WARNING")
+                return
             target_temp_step = haui_item.get_item_attr(
                 "target_temp_step", self._default_temp_step()
             )
@@ -444,7 +462,10 @@ class ClimatePage(HAUIPage):
             haui_item.call_item_service("set_temperature", temperature=temp)
         elif fnc_name == "temp_down":
             temp = haui_item.get_item_attr("temperature")
-            min_temp = haui_item.get_item_attr("min_temp", 0)
+            min_temp = haui_item.get_item_attr("min_temp")
+            if min_temp is None:
+                self.log(f"{fnc_name} ignored: entity reports no min_temp", level="WARNING")
+                return
             target_temp_step = haui_item.get_item_attr(
                 "target_temp_step", self._default_temp_step()
             )

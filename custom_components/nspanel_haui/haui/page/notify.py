@@ -226,7 +226,7 @@ class NotifyPage(CommonNotifyPage):
 
     def render_panel(self, panel: HAUIPanel) -> None:
         # Keep the configured title as the base; _start_paging appends the page counter.
-        self._title = self.get("title", panel.get_title())
+        self._title = panel.get_title()
         self.set_title(self._title)
 
         # The icon decides which body widget the text and the picture take.

@@ -238,3 +238,22 @@ test('switching to Live drops the simulated states before leaving the sandbox', 
   assert.equal(dlg.hass.subscriptions.at(-1).message.type, 'nspanel_haui/live_panel/subscribe');
   dlg._stopSession();
 });
+
+test('the preview state carries the camera stream the session reports', async () => {
+  // The Diagnostics card is drawn from the last state the workspace reported: a
+  // streaming camera has to reach it, and a stream that ended has to leave.
+  const { dlg } = makeWorkspace({ active: true });
+  dlg.updated(new Map([['active', false]]));
+  await flush();
+  const state = () => dlg.events.filter(event => event.type === 'preview-state').at(-1).detail;
+  assert.equal(state().cameraStream, null);
+
+  dlg._session.cameraStream = { entity: 'camera.front', rate: 2.4, fps: 3 };
+  dlg.updated(new Map());
+  assert.equal(state().cameraStream.entity, 'camera.front');
+
+  dlg._session.cameraStream = null;
+  dlg.updated(new Map());
+  assert.equal(state().cameraStream, null);
+  dlg._stopSession();
+});

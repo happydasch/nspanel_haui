@@ -54,6 +54,10 @@ def _install_ha_stubs() -> None:
     storage.Store = type("Store", (), {})
     helpers.storage = storage
     helpers.entity_registry = entity_registry
+    # hub/esphome_helpers.py looks devices up in the device registry.
+    device_registry = MagicMock()
+    device_registry.async_entries_for_config_entry = MagicMock(return_value=[])
+    helpers.device_registry = device_registry
 
     ha = types.ModuleType("homeassistant")
     ha.helpers = helpers
@@ -71,6 +75,7 @@ def _install_ha_stubs() -> None:
         "homeassistant.helpers.config_validation": config_validation,
         "homeassistant.helpers.issue_registry": issue_registry,
         "homeassistant.helpers.entity_registry": entity_registry,
+        "homeassistant.helpers.device_registry": device_registry,
         "homeassistant.helpers.storage": storage,
         "homeassistant.data_entry_flow": data_entry_flow,
         "homeassistant.const": MagicMock(),

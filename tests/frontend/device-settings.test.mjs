@@ -217,21 +217,22 @@ test('the theme select keeps the stored theme while the library is still loading
   assert.deepEqual([...theme.options].map((option) => option.value), ['black']);
   assert.equal(theme.value, 'black');
 });
-test('a layout saved under its old name reads as its current one', () => {
-  // `E`/`EEEE` were the weekday layouts before they became translation keys; a panel
-  // stored under them has to show its layout, not an empty select.
-  for (const [stored, current] of [['E', 'weekday_short'], ['EEEE', 'weekday_full']]) {
-    const config = { ...DEVICE_CONFIG_DEFAULTS, date_format_locale: stored };
-    const root = render(settings({ config, _deviceConfigForm: config, section: 'general' }).dlg.render());
+test('the General group offers one time format and one date format', () => {
+  // Two format fields: no retired layout select, and no date level to pick.
+  const config = { ...DEVICE_CONFIG_DEFAULTS };
+  const { dlg } = settings({ config, _deviceConfigForm: config, section: 'general' });
+  const root = render(dlg.render());
 
-    const layout = root.querySelector('#dc-date_format_locale');
-    // The rendered selection, not `select.value`: happy-dom reports that getter stale.
-    const selected = [...layout.options]
-      .filter((option) => option.hasAttribute('selected'))
-      .map((option) => option.value);
-    assert.deepEqual(selected, [current], `${stored} reads as ${current}`);
-    assert.ok(![...layout.options].some((option) => option.value === stored), `${stored} is not offered`);
+  for (const id of ['dc-time_format', 'dc-date_format']) {
+    const select = root.querySelector(`#${id}`);
+    assert.ok(select, `${id} is in the General group`);
+    // The first entry is Default, so an untouched setting says what it means.
+    assert.equal([...select.options][0].value, '', `${id} starts at Default`);
   }
+  assert.equal(root.querySelector('#dc-date_format_locale'), null);
+  assert.equal(root.querySelector('#dc-clock_date_level'), null);
+  const presets = [...root.querySelector('#dc-date_format').options].map((option) => option.value);
+  assert.ok(presets.includes('%d.%m.'), 'the date format can hold a day and month');
 });
 
 

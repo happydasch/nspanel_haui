@@ -439,8 +439,10 @@ class HAUINavigationController(HAUIBase):
         self._fire_page_event("opened", panel)
 
         # if new panel has an unlock code set and panel is locked,
-        # open unlock panel instead
-        if panel.get("unlock_code", "") != "" and panel.get_state("locked", True):
+        # open unlock panel instead. A coded panel starts locked: its state only
+        # records a lock the user has since set, so an unset one is locked too.
+        locked = panel.get_state("locked")
+        if panel.get("unlock_code", "") != "" and (locked is None or locked):
             self.log(f"Unlock code set, locking panel {panel.id}")
             # lock new panel
             panel.set_state("locked", True)
@@ -743,11 +745,7 @@ class HAUINavigationController(HAUIBase):
             while len(self._stack) > 0:
                 panel, kwargs = self._stack.pop()
                 # if a unlock panel is set, check if it should be skipped (if not unlocked)
-                if (
-                    unlock_panel
-                    and panel.id == unlock_panel.id
-                    and panel.get_state("locked", False)
-                ):
+                if unlock_panel and panel.id == unlock_panel.id and panel.get_state("locked"):
                     continue
                 prev_panel, prev_kwargs = panel, kwargs
                 break
@@ -763,7 +761,7 @@ class HAUINavigationController(HAUIBase):
             unlock_panel is not None
             and prev_panel is not None
             and prev_panel.id == unlock_panel.id
-            and unlock_panel.get_state("locked", False)
+            and unlock_panel.get_state("locked")
         ):
             prev_panel, prev_kwargs = self._home_panel, {}
 

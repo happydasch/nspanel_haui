@@ -63,6 +63,7 @@ volume pair. The progress bar is the full-width strip right under the title bar.
 | Option | Description |
 |--------|-------------|
 | **Item** | The media player to control. Required. |
+| **Show cover art** | Paint the player's cover art in the sleeve; on unless you turn it off. With it off the sleeve keeps the player icon and no artwork is fetched. |
 | **Volume step** | How far the − / + pair moves the volume, in percent (1 to 50, 10 if you leave it alone). The slider stays the fine control and reaches any level in between. |
 | **Media favorites** | What the favorites button offers: media content ids (a streaming URL, a `spotify:track:…` id) or the entity ids of media players. A content id is played as music under its last path segment; an entity id plays whatever that player reports it was last playing. |
 | **Sonos favorites** | A sensor that holds your Sonos favorites (from the Sonos integration). With **Sonos favorites in source list** they join the list the cover opens, otherwise they join the favorites button. A Sonos player plays its favorites by their names; another player, like a Music Assistant one, has the name looked up in its library and plays the item it names. |
@@ -100,7 +101,8 @@ volume pair. The progress bar is the full-width strip right under the title bar.
   tracks cannot be painted over by the track that stopped. If a picture arrives missish — the
   display dropped part of it, or something wrote the sleeve while it was being painted — it is
   painted again whole, so the sleeve ends on the cover rather than on the icon over a half image;
-  only a picture that keeps failing leaves the player icon there.
+  only a picture that keeps failing leaves the player icon there. Turning **Show cover art** off
+  skips all of it: the sleeve keeps the player icon and nothing is fetched or painted.
 - **Favorites:** a Sonos player takes a favorite as one of its sources. A player that keeps a library
   instead — Music Assistant — has the favorite's name searched in that library, and the item carrying
   the name is played; a favorite the library does not hold is skipped and logged rather than handed
@@ -197,12 +199,6 @@ its own speed steps gets no buttons. The row runs the way the slider runs, the f
 its 100 % is. **Value buttons** says how many of them there are, and a button left without a value takes
 the even step over that range. A shorter row stays spread over the column: three buttons are the top,
 middle and bottom of it, and a single button sits in the middle.
-| **Settings** — the button between the up and down buttons: the fan's preset modes, oscillation and direction | The fan offers one of them |
-
-The fan has two power controls that both switch it on and off: the big tile in the middle of the page and
-the power icon in the title bar, which stays muted while the fan is off. The tile shares its place with
-the speed slider, so a running fan with a slider is switched off from the title bar while one stepped
-through its speeds keeps the tile.
 
 A fan with preset modes instead of a percentage is stepped through its presets with the up and down
 buttons, and the last preset is shown instead of a percentage. A fan with three speeds or fewer steps

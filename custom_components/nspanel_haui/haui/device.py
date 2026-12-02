@@ -12,7 +12,15 @@ from .device_config import DEVICE_CONFIG, is_portrait_model
 from .mapping.const import AUTO_SWITCHES, ESPAction, ESPEvent, NotifEvent
 from .mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING, SYS_PANEL_MAPPING
 from .schedule import ScheduleEntry, active_entry, next_boundary, snapshot
+from .utils.datetime import (
+    format_date,
+    format_datetime,
+    format_state_datetime,
+    format_time,
+    now,
+)
 from .utils.item import default_service
+from .utils.locale_data import DEFAULT_TIME_FORMAT, date_default
 from .utils.value import number_state
 
 if TYPE_CHECKING:
@@ -451,27 +459,67 @@ class HAUIDevice(HAUIBase):
         return self.get("locale")
 
     def get_time_format(self) -> str:
-        """The device's strftime time format, falling back to the hub default."""
+        """The device's time pattern: its own, the hub's, or the built-in one."""
         value = self.get("time_format")
         if value:
             return value
-        return self.app.device_config.get("time_format")
+        value = self.app.device_config.get("time_format")
+        return value or DEFAULT_TIME_FORMAT
 
     def get_date_format(self) -> str:
-        """The device's strftime date format, falling back to the hub default."""
+        """The device's date pattern: its own, the hub's, or the locale's own."""
         value = self.get("date_format")
         if value:
             return value
-        return self.app.device_config.get("date_format")
+        value = self.app.device_config.get("date_format")
+        return value or date_default(self.get_locale())
 
-    def get_date_format_locale(self) -> str:
-        """The device's locale date pattern, empty when a date format is set."""
-        if self.get("date_format"):
-            return ""
-        value = self.get("date_format_locale")
-        if value:
-            return value
-        return self.app.device_config.get("date_format_locale")
+    def format_time(self, value: datetime | None = None, *, without_ampm: bool = False) -> str:
+        """The time in the device's pattern; *without_ampm* drops its AM/PM marker.
+
+        Args:
+            value: The time to draw, the current time when omitted.
+            without_ampm: Format a narrower form, for a widget the full one does not fit.
+        """
+        pattern = self.get_time_format()
+        if without_ampm:
+            pattern = pattern.replace("%p", "").strip()
+        return format_time(value or now(self.app.get_timezone()), pattern)
+
+    def time_shows_ampm(self) -> bool:
+        """Whether the time pattern draws an AM/PM marker, i.e. it is a 12-hour clock."""
+        return "%p" in self.get_time_format()
+
+    def format_date(self, value: date | None = None) -> str:
+        """The date in the device's pattern, in the device's language.
+
+        Args:
+            value: The date to draw, today when omitted.
+        """
+        return format_date(
+            value or now(self.app.get_timezone()), self.get_date_format(), self.get_locale()
+        )
+
+    def format_datetime(self, value: datetime | None = None) -> str:
+        """A date followed by its time, each in the device's own pattern."""
+        when = value or now(self.app.get_timezone())
+        return format_datetime(
+            when, self.get_date_format(), self.get_time_format(), self.get_locale()
+        )
+
+    def format_state(self, state: str) -> str | None:
+        """An entity state holding a date, a time or both, in the device's formats.
+
+        Returns:
+            str | None: The formatted state, None when it holds no date or time.
+        """
+        return format_state_datetime(
+            state,
+            self.get_time_format(),
+            self.get_date_format(),
+            self.get_locale(),
+            self.app.get_timezone(),
+        )
 
     def get_slug(self) -> str:
         """The device name slugified like Home Assistant entity ids."""

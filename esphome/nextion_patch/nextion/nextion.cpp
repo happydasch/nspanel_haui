@@ -2,7 +2,6 @@
 
 #include <cinttypes>
 #include <cstring>
-#include <iterator>
 #include <new>
 
 #include "esphome/core/application.h"
@@ -61,20 +60,6 @@ bool Nextion::send_command_(const std::string &command) {
   if (!this->connection_state_.ignore_is_setup_ && !this->command_pacer_.can_send(now)) {
     ESP_LOGN(TAG, "Command spacing: delaying '%s'", command.c_str());
     return false;
-  }
-
-  // The command and its terminator leave in one piece - a partial write would leave the display parsing half an
-  // instruction - so wait until the UART can take all of it instead of writing into a buffer that cannot. With no
-  // transmit ring (the ESP-IDF default) uart_write_bytes() blocks until the hardware FIFO has taken the bytes, which
-  // stalls this component's phase and every component behind it; a caller that keeps the command in its queue entry
-  // (process_pending_in_queue_()) simply sends it one phase later. The setup/handshake commands bypass this, as they
-  // bypass the pacer.
-  if (!this->connection_state_.ignore_is_setup_) {
-    const size_t room = this->parent_->available_for_write();
-    if (room != SIZE_MAX && room < command.size() + DELIMITER_SIZE) {
-      ESP_LOGN(TAG, "UART full (%zu bytes free): delaying '%s'", room, command.c_str());
-      return false;
-    }
   }
 #endif  // USE_NEXTION_COMMAND_SPACING
 
@@ -422,21 +407,7 @@ void Nextion::process_pending_in_queue_() {
   size_t commands_sent = 0;
 #endif  // USE_NEXTION_MAX_COMMANDS_PER_LOOP
 
-  // A command is held in its entry until it reaches the wire and the queue is kept in transmit order, so
-  // everything still waiting is a run at the back. Find where that run starts from the back: this pass runs
-  // once per component phase - hundreds of times a second while a draw is acknowledged - and walking the
-  // whole queue from the front cost it the queue depth instead of the pending commands.
-  auto pending = this->nextion_queue_.end();
-  for (auto it = this->nextion_queue_.rbegin(); it != this->nextion_queue_.rend(); ++it) {
-    NextionQueue *item = *it;
-    if (item == nullptr || item->pending_command.empty()) {
-      break;  // Already sent, waiting for ACK - nothing before it is waiting either
-    }
-    pending = std::prev(it.base());  // This entry, as a forward iterator
-  }
-
-  for (auto it = pending; it != this->nextion_queue_.end(); ++it) {
-    NextionQueue *item = *it;
+  for (auto *item : this->nextion_queue_) {
     if (item == nullptr || item->pending_command.empty()) {
       continue;  // Already sent, waiting for ACK — skip, don't stop
     }

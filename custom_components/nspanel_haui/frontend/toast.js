@@ -1,22 +1,9 @@
 /**
  * NSPanel HAUI - haui-toast helpers.
- * Show and render the editor haui-toast message.
+ * Render the editor haui-toast message the store's ``showToast`` action set.
  */
 
 import { html } from './lit-import.js';
-
-export function showToast(host, message, type = "success") {
-  host._toast = { message, type };
-  setTimeout(() => {
-    if (
-      host._toast &&
-      host._toast.message === message &&
-      host._toast.type === type
-    ) {
-      host._toast = null;
-    }
-  }, 3000);
-}
 
 export function renderToast(host) {
   if (!host._toast) return "";

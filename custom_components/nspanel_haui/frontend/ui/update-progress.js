@@ -4,9 +4,7 @@ import { t } from '../localize.js';
 
 /**
  * @typedef {{ phase: string, phase_started_at: string, started_at: string|null,
- *   expected_seconds: number, byte_progress?: boolean,
- *   transferred_bytes?: number|null, total_bytes?: number|null,
- *   remaining_seconds?: number|null, measured_at?: string|null }} UpdateProgress
+ *   expected_seconds: number, countdown?: boolean }} UpdateProgress
  */
 
 /** The steps an install goes through, as the hub names them. */
@@ -37,35 +35,28 @@ function leftText(seconds) {
 }
 
 /**
- * What is left of an install, in seconds, or null while nothing measures it.
+ * What is left of an install, in seconds, or null when it has no countdown.
  *
- * A display install measures itself: the panel reports the byte position the
- * display acknowledged, the hub turns the reports into a remaining time and the
- * moment it measured it, and this counts that down between two polls. Until the
- * reports span enough time there is no number, and inventing one is exactly
- * what made a one-minute transfer look like a quarter of an hour. A firmware
- * install reports no bytes at all, so the hub's usual duration is its estimate.
+ * A firmware install has a known duration, so it counts down. A display
+ * install's model figure is only the timeout yardstick: the panel reports no
+ * transfer position, and showing the quarter-hour yardstick as a remaining
+ * time would call a one-minute transfer late from its first second.
  *
  * @param {UpdateProgress} progress
  * @param {number} elapsed
- * @param {number} now
  * @returns {number|null}
  */
-function remainingSeconds(progress, elapsed, now) {
-  if (progress.byte_progress !== true) return progress.expected_seconds - elapsed;
-  const remaining = progress.remaining_seconds;
-  if (typeof remaining !== 'number' || !Number.isFinite(remaining)) return null;
-  const measured = progress.measured_at ? Date.parse(progress.measured_at) : NaN;
-  const since = Number.isFinite(measured) ? Math.max(0, (now - measured) / 1000) : 0;
-  return Math.max(0, Math.round(remaining - since));
+function remainingSeconds(progress, elapsed) {
+  if (progress.countdown !== true) return null;
+  return Math.max(0, progress.expected_seconds - elapsed);
 }
 
 /**
  * Where a running firmware or display install is: its steps with the current
- * one marked, the time it has run and what is left. A display install's bar and
- * remaining time follow the bytes the panel acknowledged; a firmware install has
- * no such reports and follows the hub's usual duration. Both stay below done
- * until the device confirms the install.
+ * one marked, the time it has run and what is left. A firmware install counts
+ * down from its known duration; a display install's bar follows the yardstick
+ * but it shows only the elapsed time. Both stay below done until the device
+ * confirms the install.
  *
  * @param {{ progress: UpdateProgress|null|undefined, label: string, now?: number }} options
  */
@@ -79,21 +70,14 @@ export function updateProgress({ progress, label, now = Date.now() }) {
   const started = Date.parse(progress.started_at || progress.phase_started_at);
   const elapsed = Number.isFinite(started) ? Math.max(0, Math.round((now - started) / 1000)) : 0;
   const done = progress.phase === 'done';
-  const total = progress.total_bytes || 0;
-  const sent = progress.transferred_bytes || 0;
-  const measured = progress.byte_progress === true && total > 0;
-  const percent = done ? 100 : Math.min(95, Math.round(
-    (measured ? sent / total : elapsed / progress.expected_seconds) * 100,
-  ));
-  const left = done ? null : remainingSeconds(progress, elapsed, now);
+  const percent = done ? 100 : Math.min(
+    95, Math.round((elapsed / progress.expected_seconds) * 100),
+  );
+  const left = done ? null : remainingSeconds(progress, elapsed);
   const running = done ? '' : runningText(elapsed);
-  // Every byte acknowledged means the display is writing the file and will
-  // reboot; only the reconnect confirms the install itself.
-  const complete = measured && sent >= total;
   const estimate = done ? t('Done')
-    : complete ? t('Restarting and checking')
-      : left === null ? ''
-        : left > 0 ? leftText(left) : t('Taking longer than usual');
+    : left === null ? ''
+      : left > 0 ? leftText(left) : t('Taking longer than usual');
   const text = done || !running ? estimate : estimate ? `${running} · ${estimate}` : running;
   return html`<div class="haui-update-progress" role="progressbar" aria-label=${label}
     aria-valuemin="0" aria-valuemax="100" aria-valuenow=${String(percent)}

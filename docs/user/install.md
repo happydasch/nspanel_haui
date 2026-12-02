@@ -95,14 +95,17 @@ keep their own names and their device and entity ids, and the notify and update 
 
 | Setting | Example | Notes |
 |---------|---------|-------|
-| **Default time format** | `%H:%M` | A strftime pattern; `%H:%M` is 14:30, `%I:%M %p` is 2:30 PM |
-| **Default date format** | `%A, %d. %B %Y` | A strftime pattern with at least one `%` directive |
-| **Default locale-aware date layout** | `full` | Used while a panel's date format is **Default**; `full`, `long`, `medium`, `short`, `weekday_short` or `weekday_full` |
+| **Default time format** | `%H:%M` | One pattern for every clock and every timestamp's time; `%H:%M` is 14:30, `%I:%M %p` is 2:30 PM. Empty is `%H:%M` |
+| **Default date format** | `%d.%m.%Y` | One pattern for every date the panels draw, the date line under the clock included. Empty uses the date the language writes, e.g. `Donnerstag, 12. November 2026` |
 
-These three are what a panel uses while its own format is **Default**. A panel's own value wins, and
-an empty field keeps the built-in default instead of blanking the panels. The layout and the format
-are not the same thing: **Default date format** is an exact pattern, a layout is filled in with the
-panel's own language.
+These two are what a panel uses while its own format is **Default**, and each field left empty falls
+back to the built-in pattern instead of blanking the panels. Every field takes any
+[strftime](https://strftime.org/) pattern; the day and month names in it follow the panel's language.
+
+The date format is the only date pattern the panels draw. The two places with no room for it draw a
+form of their own: the date card shows the weekday and the day (`Thu 16`), and a daily forecast row
+shows the weekday, while an hourly row shows the hour. The editor offers presets for the same two
+settings, plus a free-text **Custom strftime…** entry.
 
 Per-panel settings, the theme library and the device order are not in this form; they need the
 editor's live preview and are changed there. Connection timings are not exposed: a wrong heartbeat

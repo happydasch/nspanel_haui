@@ -1,5 +1,5 @@
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from datetime import time as dt_time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -96,6 +96,10 @@ class DummyApp:
 
     def item_exists(self, entity_id):
         return False
+
+    def find_entity_id(self, domain, original_name):
+        """The hub resolves a built-in ESPHome entity; this fake knows none."""
+        return None
 
     def log(self, msg, *args, **kwargs):
         pass
@@ -884,11 +888,11 @@ def test_display_model_sync_uses_the_registry_resolved_entity_id() -> None:
     assert select.state == "Portrait"
 
 
-def test_display_model_sync_does_not_guess_a_slug_id_without_a_resolver() -> None:
+def test_display_model_sync_does_not_guess_a_slug_id_without_a_registry_match() -> None:
     """A missing registry match must not guess an ESPHome entity id."""
     select = _Select("Landscape")
     app = _SwitchApp({"select.nspanel_haui_display_model": select})
-    app.find_entity_id = None
+    app.find_entity_id = lambda domain, original_name: None
     device = HAUIDevice(app, {"name": "nspanel_haui", "display_model": "us"})
 
     device._sync_display_model()
@@ -1444,9 +1448,8 @@ def test_a_malformed_schedule_entry_raises_instead_of_being_skipped():
 # --- time and date formats ----------------------------------------------------
 
 _FORMATS = [
-    ("time_format", "get_time_format", "%I:%M %p"),
-    ("date_format", "get_date_format", "%m/%d/%Y"),
-    ("date_format_locale", "get_date_format_locale", "short"),
+    ("time_format", "%I:%M %p"),
+    ("date_format", "%A, %d. %B %Y"),
 ]
 
 
@@ -1456,24 +1459,46 @@ def _format_device(device_cfg, hub_cfg):
     return HAUIDevice(app, device_cfg)
 
 
-@pytest.mark.parametrize(("key", "getter", "value"), _FORMATS)
-def test_a_format_the_device_leaves_empty_takes_the_hub_default(key, getter, value):
+def _pattern(device, key: str) -> str:
+    """The pattern a format key resolves to on *device*."""
+    return device.get_time_format() if key == "time_format" else device.get_date_format()
+
+
+@pytest.mark.parametrize(("key", "value"), _FORMATS)
+def test_a_format_the_device_leaves_empty_takes_the_hub_default(key, value):
     device = _format_device({}, {key: value})
 
-    assert getattr(device, getter)() == value
+    assert _pattern(device, key) == value
 
 
-@pytest.mark.parametrize(("key", "getter", "value"), _FORMATS)
-def test_a_format_set_on_the_device_overrides_the_hub_default(key, getter, value):
+@pytest.mark.parametrize(("key", "value"), _FORMATS)
+def test_a_format_set_on_the_device_overrides_the_hub_default(key, value):
     device = _format_device({key: value}, {key: "hub default"})
 
-    assert getattr(device, getter)() == value
+    assert _pattern(device, key) == value
 
 
-def test_a_date_format_set_on_the_device_replaces_the_locale_date_layout():
-    device = _format_device({"date_format": "%m/%d/%Y"}, {"date_format_locale": "full"})
+def test_a_format_left_empty_everywhere_follows_the_language():
+    """Default is a 24-hour clock and the long date the language writes."""
+    from custom_components.nspanel_haui.haui.utils.locale_data import (
+        DEFAULT_TIME_FORMAT,
+        date_default,
+    )
 
-    assert device.get_date_format_locale() == ""
+    for locale in ("en_US", "de_DE", "sk_SK"):
+        device = _format_device({"locale": locale}, {})
+
+        assert device.get_time_format() == DEFAULT_TIME_FORMAT == "%H:%M"
+        assert device.get_date_format() == date_default(locale)
+
+
+def test_one_date_format_draws_every_date_the_display_shows():
+    """The clock line, a card and an entity state share the one pattern."""
+    device = _format_device({"locale": "de_DE", "date_format": "%d.%m.%Y"}, {})
+    when = datetime(2026, 11, 12, 14, 30, tzinfo=UTC)
+
+    assert device.format_date(when.date()) == "12.11.2026"
+    assert device.format_datetime(when) == "12.11.2026 14:30"
 
 
 def test_a_display_state_the_panel_never_reported_is_not_off():

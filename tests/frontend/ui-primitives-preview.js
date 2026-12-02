@@ -243,19 +243,19 @@ class UiPrimitivesPreview extends LitElement {
             ${settingsTile({ key: 'sounds', iconName: 'sound', label: 'Sounds', summary: 'Startup on · notifications off', nameOnly: true, onClick() {} })}
           </div>
         </section>
-        <section class="gallery-card"><h2>Update progress: measured, before any report, past its estimate, failed</h2>
+        <section class="gallery-card"><h2>Update progress: display elapsed, firmware countdown, past its estimate, failed</h2>
           ${updateProgress({ label: 'Display update', progress: {
             phase: 'transferring', started_at: new Date(Date.now() - 30000).toISOString(),
             phase_started_at: new Date(Date.now() - 24000).toISOString(), expected_seconds: 900,
-            byte_progress: true, transferred_bytes: 6220800, total_bytes: 12441600,
-            remaining_seconds: 24, measured_at: new Date(Date.now() - 4000).toISOString() } })}
+            countdown: false } })}
           ${updateProgress({ label: 'Display update', progress: {
             phase: 'transferring', started_at: new Date(Date.now() - 8000).toISOString(),
             phase_started_at: new Date(Date.now() - 7000).toISOString(), expected_seconds: 900,
-            byte_progress: true } })}
+            countdown: false } })}
           ${updateProgress({ label: 'Firmware update', progress: {
             phase: 'verifying', started_at: new Date(Date.now() - 400000).toISOString(),
-            phase_started_at: new Date(Date.now() - 20000).toISOString(), expected_seconds: 180 } })}
+            phase_started_at: new Date(Date.now() - 20000).toISOString(), expected_seconds: 180,
+            countdown: true } })}
           ${updateProgress({ label: 'Display update', progress: {
             phase: 'failed', started_at: null, phase_started_at: new Date().toISOString(), expected_seconds: 900 } })}
         </section>

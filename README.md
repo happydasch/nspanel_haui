@@ -9,8 +9,6 @@
 A flexible touchscreen UI for the Sonoff NSPanel, built on ESPHome. Everything is configured in a
 visual editor inside Home Assistant, with no YAML to write.
 
-<img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-device-preview-light.png" alt="NSPanel HAUI editor showing a landscape grid panel preview beside its connection, diagnostics, theme, updates and backup cards" width="100%">
-
 Requires Home Assistant 2026.11 or later.
 
 **[Documentation](https://happydasch.github.io/nspanel_haui/)** ·
@@ -51,8 +49,9 @@ Requires Home Assistant 2026.11 or later.
   and an idle page, configurable swipe gestures, and a schedule for brightness, dimming, display-off
   and notification sounds.
   ([Device settings](https://happydasch.github.io/nspanel_haui/user/editor/device.html))
-- **15 panel types in both layouts**: from clock, weather and grid to light, media, climate, cover,
-  vacuum, camera, timer, alarm and QR code, landscape or portrait, any panel PIN-protected.
+- **16 panel types in both layouts**: from clock, weather and grid to light, media, climate, cover,
+  fan, vacuum, camera, info, timer, alarm and QR code, landscape or portrait, any panel PIN-protected;
+  a light, cover or fan page also carries up to five one-tap preset buttons beside its slider.
   ([Panel types](https://happydasch.github.io/nspanel_haui/user/panels/index.html))
 
 Everything runs over the ESPHome native API on your own network; no cloud service is involved.
@@ -80,6 +79,8 @@ interface—no YAML required. Panel design, preview and device management are al
 
 The editor follows your Home Assistant theme. Each screen below is shown in the light and the dark theme.
 
+<img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-device-preview-light.png" alt="NSPanel HAUI editor showing a landscape grid panel preview beside its connection, diagnostics, theme, updates and backup cards" width="100%">
+
 <table>
   <tr>
     <td align="center" valign="top" width="50%">
@@ -97,10 +98,10 @@ The editor follows your Home Assistant theme. Each screen below is shown in the 
   </tr>
   <tr>
     <td align="center" valign="top" width="50%">
-      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-device-preview-light.png" alt="Living Room device in the light theme: a landscape grid panel preview beside the connection, diagnostics and backup cards and the themes, logs, updates and backups buttons" width="100%">
+      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-device-preview-light.png" alt="Living Room device in the light theme: a landscape grid panel preview beside the connection, diagnostics and backup cards and the action dock's Theme, Logs, Updates and Backups buttons" width="100%">
     </td>
     <td align="center" valign="top" width="50%">
-      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-device-preview-dark.png" alt="Bedroom device in the dark theme: a portrait clock panel preview beside the connection, diagnostics and backup cards and the themes, logs, updates and backups buttons" width="100%">
+      <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/editor-device-preview-dark.png" alt="Bedroom device in the dark theme: a portrait clock panel preview beside the connection, diagnostics and backup cards and the action dock's Theme, Logs, Updates and Backups buttons" width="100%">
     </td>
   </tr>
   <tr>
@@ -259,7 +260,7 @@ The editor follows your Home Assistant theme. Each screen below is shown in the 
 <img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/readme/panels.png" alt="Choose a panel type, add entities, swipe sideways between panels, tap for full controls" width="100%">
 
 A panel is one screen on the display. Add as many as you like and swipe between them. There are
-15 panel types and a set of built-in popups. Select one to see what it shows and how to set it up.
+16 panel types and a set of built-in popups. Select one to see what it shows and how to set it up.
 
 <table>
   <tr>
@@ -313,6 +314,11 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <sub>Open, stop, close and position</sub>
     </td>
     <td align="center" valign="top" width="25%">
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#fan"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/fan.png" alt="Fan on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#fan"><b>Fan</b></a><br>
+      <sub>Power, speed, presets, oscillation</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#vacuum"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/vacuum.png" alt="Vacuum on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#vacuum"><b>Vacuum</b></a><br>
       <sub>Start, dock, fan speed, locate</sub>
@@ -322,13 +328,13 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/entities.html#camera"><b>Camera</b></a><br>
       <sub>A camera's picture, kept current</sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#info"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/info.png" alt="Info on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#info"><b>Info</b></a><br>
       <sub>Your own text, or a picture you draw, with shortcuts</sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" valign="top" width="25%">
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#timer"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/timer.png" alt="Timer on the display" width="180"></a><br>
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#timer"><b>Timer</b></a><br>
@@ -344,21 +350,21 @@ A panel is one screen on the display. Add as many as you like and swipe between 
       <a href="https://happydasch.github.io/nspanel_haui/user/panels/tools.html#qr-code"><b>QR Code</b></a><br>
       <sub>Guest Wi-Fi as a QR code</sub>
     </td>
-    <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_notify.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_notify.png" alt="Notification on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_notify.html"><b>Notification</b></a><br>
-      <sub>Popup for messages from Home Assistant</sub>
-    </td>
   </tr>
   <tr>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_select.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_select.png" alt="Select on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_select.html"><b>Select</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popups.html#notify"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_notify.png" alt="Notification on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popups.html#notify"><b>Notification</b></a><br>
+      <sub>Popup for messages from Home Assistant</sub>
+    </td>
+    <td align="center" valign="top" width="25%">
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popups.html#select"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_select.png" alt="Select on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popups.html#select"><b>Select</b></a><br>
       <sub>Popup to choose from a list</sub>
     </td>
     <td align="center" valign="top" width="25%">
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_unlock.html"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_unlock.png" alt="Unlock on the display" width="180"></a><br>
-      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popup_unlock.html"><b>Unlock</b></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popups.html#unlock"><img src="https://raw.githubusercontent.com/happydasch/nspanel_haui/master/docs/assets/screens/landscape/popup_unlock.png" alt="Unlock on the display" width="180"></a><br>
+      <a href="https://happydasch.github.io/nspanel_haui/user/panels/popups.html#unlock"><b>Unlock</b></a><br>
       <sub>PIN popup for protected panels</sub>
     </td>
   </tr>
@@ -394,8 +400,8 @@ For custom firmware builds, see the
 
 ## Credits
 
-Inspired by [NSPanel Lovelace UI](https://github.com/joBr99/nspanel-lovelace-ui) by joBr99 and
-[NSPanel HA Blueprint](https://github.com/Blackymas/NSPanel_HA_Blueprint) by Blackymas.
+Inspired by [NSPanel Lovelace UI](https://github.com/joBr99/nspanel-lovelace-ui) by @joBr99 and
+[NSPanel HA Blueprint](https://github.com/Blackymas/NSPanel_HA_Blueprint) by @Blackymas.
 
 See the [GitHub contributors](https://github.com/happydasch/nspanel_haui/graphs/contributors)
 for everyone who contributed. Special thanks to @jameshiscott, who contributed the

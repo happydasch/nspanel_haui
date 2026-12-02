@@ -14,13 +14,15 @@ def rgb_brightness(rgb_color: tuple[int, int, int], brightness: int | None) -> l
 
     Args:
         rgb_color (list): RGB color to dim
-        brightness (int): Brightness value
+        brightness (int): Brightness value, or None when the entity reports none
 
     Returns:
         list[int, int, int]: Dimmed RGB color
     """
-    # rescale the 0-255 brightness so the colour is never lost
-    brightness = 0 if brightness is None else int(brightness)
+    # A light that reports no brightness (a colour-only bulb) is drawn as its own
+    # colour; dimming it to the floor would read as "almost off". A reported
+    # brightness is rescaled so the colour is never lost either.
+    brightness = 255 if brightness is None else int(brightness)
     brightness = int(scale(brightness, (0, 255), (96, 255)))
     red = rgb_color[0] / 255 * brightness
     green = rgb_color[1] / 255 * brightness

@@ -31,13 +31,10 @@ class ESPEvent(StrEnum):
     # A draw program finished (or was refused): ``{runs, ok, elapsed_ms}``.
     RES_DRAW = "esphome.res_draw"
     # TFT upload: the panel accepted the URL / could not install the file (its
-    # value is the reason). A successful upload reboots, so it fires no event.
+    # value is the reason, when the firmware names one). A successful upload
+    # reboots, so it fires no event.
     TFT_UPLOAD_STARTED = "esphome.tft_upload_started"
     TFT_UPLOAD_FAILED = "esphome.tft_upload_failed"
-    # The byte position the display acknowledged during a TFT transfer, as
-    # ``{sent},{total}``. Sent once per 5 % of the file from inside the
-    # blocking upload; the hub measures the remaining time from their rate.
-    TFT_UPLOAD_PROGRESS = "esphome.tft_upload_progress"
 
 
 # Touch gestures the display reports (the values of ``ESPEvent.GESTURE``).
@@ -250,10 +247,9 @@ PANEL_CONFIG: dict[str, Any] = {
 # default config
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    # common settings
-    "time_format": "%H:%M",
-    "date_format": "%A, %d. %B %Y",
-    "date_format_locale": "full",
+    # common settings; "" means the locale's own pattern (locale_data.DATE_DEFAULTS)
+    "time_format": "",
+    "date_format": "",
     # device related settings
     "device": copy.deepcopy(DEVICE_CONFIG),
     # multi-device settings (populated at runtime from options)

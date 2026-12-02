@@ -55,6 +55,10 @@ FULL_RECT: dict[str, Rect] = {
 #: The zoom button's function name: it toggles the whole-content picture.
 FNC_ZOOM = "zoom"
 
+#: Whether a panel starts with the picture over the whole content. The
+#: descriptor's default and the area a card render plans are the same one.
+DEFAULT_START_ENLARGED = False
+
 #: What the panel editor offers, in the order it lists it. The values are the
 #: profiles in ``image_stream.QUALITY``; the labels say what they buy, because
 #: "high" on its own does not tell a user that the picture is a third as grainy
@@ -117,7 +121,7 @@ class CameraPage(EntityBarMixin, HAUIPage):
             PageOption(
                 key="start_enlarged",
                 kind="bool",
-                default=False,
+                default=DEFAULT_START_ENLARGED,
                 label=_("Start enlarged"),
                 description=_("Start with the picture over the whole content, its buttons hidden."),
                 section=_("Display"),

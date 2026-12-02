@@ -18,6 +18,7 @@ test('the device settings choose their option labels in the language loaded afte
     'European (standard)': 'Europäisch (Standard)',
     'Default (24-hour)': 'Standard (24 Stunden)',
     'Default (locale-based)': 'Standard (sprachabhängig)',
+    'Day and month (14.03.)': 'Tag und Monat (14.03.)',
   };
   const hass = { fetchWithAuth: async () => ({ ok: true, json: async () => translations }) };
 
@@ -27,9 +28,14 @@ test('the device settings choose their option labels in the language loaded afte
   assert.equal(displayModelOptions()[0].label, 'Europäisch (Standard)');
   assert.equal(timeFormatOptions()[0].label, 'Standard (24 Stunden)');
   assert.equal(dateFormatOptions()[0].label, 'Standard (sprachabhängig)');
+  assert.equal(dateFormatOptions()[1].label, 'Tag und Monat (14.03.)');
   // The values are what the device stores, so they never follow the language.
   assert.deepEqual(
     logLevelOptions().map((option) => option.value),
     ['CRITICAL', 'ERROR', 'WARNING', 'INFO', 'DEBUG'],
+  );
+  assert.deepEqual(
+    dateFormatOptions().map((option) => option.value).filter(Boolean),
+    ['%d.%m.', '%d.%m.%Y', '%m/%d/%Y', '%b %d, %Y', '%d %B %Y', '%A, %d. %B %Y'],
   );
 });

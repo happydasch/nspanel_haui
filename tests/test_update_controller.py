@@ -7,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import requests
-import time_machine
 
 from custom_components.nspanel_haui.haui.controller import release_source, update
 from custom_components.nspanel_haui.haui.controller.update import HAUIUpdateController
@@ -1738,8 +1737,8 @@ def test_the_panel_starting_the_upload_rearms_the_install_timeout(monkeypatch):
     assert ctrl.get_update_state()["state"] == "installing"
 
 
-def test_the_panels_upload_failure_carries_its_reason(monkeypatch):
-    """The panel names why it could not install; the hub stops waiting for it."""
+def test_the_panels_upload_failure_stops_the_install(monkeypatch):
+    """The stock uploader reports no reason; the hub stops waiting for it."""
     ctrl, app, _ = _updater(monkeypatch, {"yaml_version": "0.4.2", "tft_version": "0.4.2"})
     ctrl.install_tft_url(DEV_TFT_URL)
     timeout = ctrl._install_timeout_timer
@@ -1749,8 +1748,8 @@ def test_the_panels_upload_failure_carries_its_reason(monkeypatch):
 
     state = ctrl.get_update_state()
     assert state["state"] == "error"
-    assert "The panel could not install the TFT" in state["last_error"]
-    assert "HTTP 404" in state["last_error"]
+    assert state["last_error"] == "The panel could not install the TFT"
+    assert "HTTP 404" not in state["last_error"]
     assert ctrl._install_timeout_timer is None
     assert ctrl._install_verify_timer is None
     assert timeout not in app.timers
@@ -3631,164 +3630,26 @@ def test_a_started_upload_keeps_the_size_it_started_with(monkeypatch):
     assert _progress(ctrl, "tft")["expected_seconds"] == small
 
 
-# --- the panel's own byte reports (measured transfer rate) -------------------
-
-_UPLOAD_START = datetime.datetime(2026, 11, 30, 12, 0, 0, tzinfo=datetime.UTC)
+# --- the estimate's countdown ------------------------------------------------
 
 
-def _upload_report(ctrl, seconds, sent, total=update.TFT_REFERENCE_BYTES):
-    """The panel acknowledges ``sent`` of ``total`` bytes ``seconds`` into the transfer."""
-    with time_machine.travel(_UPLOAD_START + datetime.timedelta(seconds=seconds), tick=False):
-        ctrl.process_event(_tft_event(ESPEvent.TFT_UPLOAD_PROGRESS, f"{sent},{total}"))
-
-
-def test_the_panels_byte_reports_give_the_remaining_time(monkeypatch):
-    """Half a megabyte a second measured beats the file's quarter-hour yardstick."""
+def test_a_display_install_has_no_countdown(monkeypatch):
+    """The display cannot report its position: its yardstick is not a countdown."""
     ctrl, app, _ = _outdated_tft(monkeypatch)
     ctrl.install_tft("0.4.0")
 
-    _upload_report(ctrl, 2, 1_048_576)
-    _upload_report(ctrl, 6, 3_145_728)
-
     progress = _progress(ctrl, "tft")
-    measured_bytes = 3_145_728 - 1_048_576
-    assert progress["byte_progress"] is True
-    assert progress["transferred_bytes"] == 3_145_728
-    assert progress["total_bytes"] == update.TFT_REFERENCE_BYTES
-    assert progress["remaining_seconds"] == round(
-        (update.TFT_REFERENCE_BYTES - 3_145_728) / (measured_bytes / 4)
-    )
-    assert progress["remaining_seconds"] < 60
-    assert progress["measured_at"].startswith("2026-11-30T12:00:06")
+    assert progress["countdown"] is False
+    assert progress["expected_seconds"] == update.TFT_EXPECTED_SECONDS
 
 
-def test_a_single_report_is_not_a_rate(monkeypatch):
-    """One position says nothing about the speed; the editor shows no time then."""
-    ctrl, app, _ = _outdated_tft(monkeypatch)
-    ctrl.install_tft("0.4.0")
-
-    _upload_report(ctrl, 0, 0)
-
-    progress = _progress(ctrl, "tft")
-    assert progress["transferred_bytes"] == 0
-    assert progress["total_bytes"] == update.TFT_REFERENCE_BYTES
-    assert progress["remaining_seconds"] is None
-
-
-def test_a_transfer_that_restarts_is_measured_from_its_new_positions(monkeypatch):
-    """A retry sends the file again: bytes the first attempt moved are no rate."""
-    ctrl, app, _ = _outdated_tft(monkeypatch)
-    ctrl.install_tft("0.4.0")
-    _upload_report(ctrl, 0, 0)
-    _upload_report(ctrl, 4, 4_194_304)
-
-    _upload_report(ctrl, 5, 4096)
-
-    progress = _progress(ctrl, "tft")
-    assert progress["transferred_bytes"] == 4096
-    # The retry's first position is a single sample again.
-    assert progress["remaining_seconds"] is None
-
-
-def test_a_rate_window_forgets_a_slow_start(monkeypatch):
-    """Bytes moved more than the window ago do not drag the current rate down."""
-    ctrl, app, _ = _outdated_tft(monkeypatch)
-    ctrl.install_tft("0.4.0")
-    _upload_report(ctrl, 0, 0)
-    _upload_report(ctrl, 1, 1024)  # a crawl while the display wakes up
-    _upload_report(ctrl, 10, 1_048_576)
-    _upload_report(ctrl, 40, 11_534_336)
-
-    progress = _progress(ctrl, "tft")
-
-    # The last 30 s moved 10.5 MB, not the whole transfer's average.
-    assert progress["remaining_seconds"] == round(
-        (update.TFT_REFERENCE_BYTES - 11_534_336) / ((11_534_336 - 1_048_576) / 30)
-    )
-    assert progress["remaining_seconds"] < 10
-
-
-def test_the_total_the_panel_reports_wins_over_the_hubs_reading(monkeypatch):
-    """The panel read the size off the file it downloads; that is what it moves."""
-    url = "https://dl/repair/0.4.0/nspanel_haui_repair.tft"
-    ctrl, app, _ = _outdated_tft(monkeypatch, sizes={url: 465_028})
-    ctrl.install_tft_url(url)
-
-    _upload_report(ctrl, 0, 0, total=470_000)
-
-    assert _progress(ctrl, "tft")["total_bytes"] == 470_000
-
-
-def test_an_unreadable_byte_report_is_ignored(monkeypatch):
-    """A position that cannot be true is not measured, and does not clear a real one."""
-    ctrl, app, _ = _outdated_tft(monkeypatch)
-    ctrl.install_tft("0.4.0")
-    _upload_report(ctrl, 2, 1_048_576)
-    _upload_report(ctrl, 6, 3_145_728)
-    logged: list = []
-    ctrl.log = lambda message, level=None: logged.append((message, level))
-
-    for report in ("", "abc", "5,4", "-1,100", "100", "100,0"):
-        ctrl.process_event(_tft_event(ESPEvent.TFT_UPLOAD_PROGRESS, report))
-
-    progress = _progress(ctrl, "tft")
-    assert progress["transferred_bytes"] == 3_145_728
-    assert progress["remaining_seconds"] == round(
-        (update.TFT_REFERENCE_BYTES - 3_145_728) / ((3_145_728 - 1_048_576) / 4)
-    )
-    assert [level for _, level in logged] == ["WARNING"] * 6
-
-
-def test_a_byte_report_outside_an_install_is_ignored(monkeypatch):
-    """A direct ``upload_tft_url`` call reports too; it is not the editor's install."""
-    ctrl, app, _ = _updater(monkeypatch, {"yaml_version": "0.4.2", "tft_version": "0.4.2"})
-
-    _upload_report(ctrl, 0, 1024)
-
-    assert ctrl._upload_samples == []
-    assert _progress(ctrl, "tft") is None
-
-
-def test_a_finished_install_forgets_its_transfer(monkeypatch):
-    """The measurement belongs to the install: its end clears the positions."""
-    ctrl, app, _ = _outdated_tft(monkeypatch)
-    ctrl.install_tft("0.4.0")
-    _upload_report(ctrl, 2, 1_048_576)
-    _upload_report(ctrl, 6, 3_145_728)
-
-    ctrl.process_event(_device_state(yaml_version="0.4.0", tft_version="0.4.0"))
-
-    progress = _progress(ctrl, "tft")
-    assert progress["phase"] == "done"
-    assert progress["transferred_bytes"] is None
-    assert progress["remaining_seconds"] is None
-    assert ctrl._upload_samples == []
-
-
-def test_a_failed_install_forgets_its_transfer(monkeypatch):
-    """A timeout after a stall leaves no bytes behind for the next attempt."""
-    ctrl, app, _ = _outdated_tft(monkeypatch)
-    ctrl.install_tft("0.4.0")
-    _upload_report(ctrl, 2, 1_048_576)
-
-    _fail_tft(ctrl)
-
-    progress = _progress(ctrl, "tft")
-    assert progress["phase"] == "failed"
-    assert progress["transferred_bytes"] is None
-    assert ctrl._upload_samples == []
-
-
-def test_a_firmware_install_has_no_byte_progress(monkeypatch):
-    """The OTA reports nothing, so its only estimate is the model figure."""
+def test_a_firmware_install_counts_down(monkeypatch):
+    """The OTA has a known duration, so the editor can count it down."""
     ctrl, app, _ = _auto_firmware(monkeypatch)
     ctrl._start_firmware_install("https://dl/0.4.2.bin", "md5", "0.4.2", manual=False)
 
     progress = _progress(ctrl, "firmware")
-    assert progress["byte_progress"] is False
-    assert progress["transferred_bytes"] is None
-    assert progress["total_bytes"] is None
-    assert progress["remaining_seconds"] is None
+    assert progress["countdown"] is True
     assert progress["expected_seconds"] == update.FIRMWARE_EXPECTED_SECONDS
 
 

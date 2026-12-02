@@ -6,20 +6,19 @@ and inside temperature and any entities the panel lists.  Only the time card is
 on by default, so nothing cycles until the panel enables more cards.  Every
 card is fitted to its widget with the display font's glyph widths, so a card
 that would be clipped switches to a shorter form ("21°C" -> "21°") or, with no
-shorter form left, to a smaller font (the date card always keeps its weekday:
-"Mon 16").  The card on screen redraws as soon as its source changes.
+shorter form left, to a smaller font.  The date card carries the weekday and the
+day (``Thu 16``): the line below it already holds the whole date.  The card on
+screen redraws as soon as its source changes.
 """
 
 from __future__ import annotations
 
-import zoneinfo
 from collections.abc import Callable
-from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 from ...mapping.descriptor import PageOption, _
-from ...utils.datetime import format_datetime, get_date_localized, get_time_localized
+from ...utils.datetime import format_date, now
 from ...utils.text import TextBox, fit_line, fits_line, has_glyphs
 from ...utils.value import format_number
 
@@ -265,18 +264,18 @@ class CycleCardsMixin:
     def _card_texts(self, card: Card) -> tuple[list[str], str]:
         """The card's big text, preferred form first, and the line below it."""
         if card.kind == "time":
-            timezone = self.app.get_timezone()
-            timeformat = self.app.device.get_time_format()
-            times = [get_time_localized(timeformat, timezone)]
-            if "%p" in timeformat:
-                times.append(get_time_localized(timeformat.replace("%p", "").strip(), timezone))
-            return times, self._date_text(timezone)
+            device = self.app.device
+            times = [device.format_time()]
+            if device.time_shows_ampm():
+                times.append(device.format_time(without_ampm=True))
+            return times, self._date_text()
         if card.kind == "date":
-            timezone = self.app.get_timezone()
-            now = datetime.now(zoneinfo.ZoneInfo(timezone))
-            weekday = format_datetime(now, "%a", "E", self.get_locale())
-            # no day-only form: the weekday is what the card adds to the time card
-            return [f"{weekday} {now.day}"], self._date_text(timezone)
+            # The weekday and the day: the line below the card has the whole date.
+            when = now(self.app.get_timezone())
+            return (
+                [f"{format_date(when, '%a', self.get_locale())} {when.day}"],
+                self.app.device.format_date(when),
+            )
         if card.kind == "outside_temperature":
             outside = (
                 self._weather_item.get_item_attr("temperature", "")
@@ -293,11 +292,9 @@ class CycleCardsMixin:
             return self._item_texts(card.item), card.item.get_name()
         raise ValueError(f"Unknown cycle card: {card}")
 
-    def _date_text(self, timezone: str) -> str:
-        device = self.app.device
-        return get_date_localized(
-            device.get_date_format(), device.get_date_format_locale(), device.get_locale(), timezone
-        )
+    def _date_text(self) -> str:
+        """The line below the card: the date in the device's pattern."""
+        return self.app.device.format_date()
 
     def _temperature_texts(self, value: Any, unit: str) -> list[str]:
         """``21°C``, then ``21°`` for a widget too narrow for the unit; ``--`` when unknown."""

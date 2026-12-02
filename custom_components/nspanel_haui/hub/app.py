@@ -636,7 +636,7 @@ class NSPanelHAUI(HAAdapter):
         # Active state listeners on the current page
         active_listeners = []
         if nav is not None and nav.page is not None:
-            meta = getattr(nav.page, "_listener_meta", {})
+            meta = nav.page._listener_meta
             for handle, entry in meta.items():
                 active_listeners.append(
                     {

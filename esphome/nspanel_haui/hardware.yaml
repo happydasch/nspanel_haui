@@ -25,7 +25,8 @@ uart:
   # buffer size of 0 (the default) makes every write wait until the 128-byte
   # hardware FIFO has taken all of it, i.e. ~6 ms for the 600-byte burst one
   # unpaced phase sends (``draw_window`` in image.yaml) - with every component,
-  # the scheduler tail and the next phase behind it. The nextion patch writes
-  # only what this ring has room for, so a write never has to block.
+  # the scheduler tail and the next phase behind it. A 1024-byte ring holds one
+  # such phase, so its writes copy and return; the draw ACK pace keeps the ring
+  # drained between phases.
   tx_buffer_size: 1024
   id: haui_uart

@@ -13,7 +13,12 @@ import asyncio
 import logging
 from typing import Any
 
-from ...haui.page.camera import CameraPage, picture_rect, quality_profile
+from ...haui.page.camera import (
+    DEFAULT_START_ENLARGED,
+    CameraPage,
+    picture_rect,
+    quality_profile,
+)
 from ...haui.page.notify import NotifyPage, body_widget
 from ...haui.page.notify import picture_rect as notify_picture_rect
 from ...haui.picture.image_program import Rect
@@ -127,7 +132,10 @@ async def _async_camera_frame(
     if not entity_id:
         # Nothing configured: the page says so itself and fetches nothing.
         return []
-    rect = picture_rect(app.device.is_portrait, bool(panel_config.get("start_enlarged", False)))
+    rect = picture_rect(
+        app.device.is_portrait,
+        bool(panel_config.get("start_enlarged", DEFAULT_START_ENLARGED)),
+    )
     return await _async_snapshot_frame(app, entity_id, rect, quality)
 
 

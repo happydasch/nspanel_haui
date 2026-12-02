@@ -51,6 +51,7 @@ make help                            # every shortcut
 | `make format`, `make lint`, `make typecheck`, `make typecheck-frontend` | `ruff format` / `ruff check` / `mypy` / `tsc` over the `// @ts-check` modules |
 | `make docs` | `zensical build --strict` |
 | `make hmi-check` / `make screens-check` | both HMI specs, generated layouts and preview coverage / the docs screen PNGs |
+| `make image-preview` | what `show_image` draws for an image file, tile by tile (`ARGS="logo.png --x 20"`) |
 | `make esphome-config` | universal ESPHome config (needs `requirements-esphome.txt`; conflicts with the dev environment) |
 | `make esphome-compile` / `make esphome-size` | compile a firmware config (`CONFIG=esphome/nspanel_haui_dev.yaml` for the dev one) and check the image against its app partition |
 | `make ha-venv-setup` → `make ha-venv-start`, `make ha-docker-up` | throwaway Home Assistant instances under the git-ignored `.dev/` |

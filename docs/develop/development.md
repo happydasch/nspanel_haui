@@ -35,6 +35,7 @@ Activate `.venv` in every shell that runs a `make` target: the system `python` a
 | `make docs` | `zensical build --strict`; a broken page link fails it |
 | `make hmi-check` | Both HMI layout specs, the generated layouts and preview coverage |
 | `make screens-check` | `docs/screens.html` and its PNGs against a fresh render (needs Chrome) |
+| `make image-preview` | Render what `show_image` would paint for an image file, tile by tile (`ARGS="logo.png --x 20"`, `scripts/image_program/README.md`) |
 | `make version-check` | The integration version against its firmware mirrors |
 | `make generated-check` | Icon cheatsheet and locale files are current |
 | `make esphome-config`, `make esphome-compile`, `make esphome-size` | Firmware validation, build and partition fit, in the ESPHome environment |
@@ -140,7 +141,7 @@ With the `ports` mapping the container sits on Docker's bridge network, which mD
 
 ### Display and preview
 
-`make hmi-check` covers both HMI specs, the generated layouts and the preview coverage; `make screens-check` compares `docs/screens.html` and its PNGs with a fresh render. A change to the page lifecycle, the display commands, the WebSocket delivery or the simulator replay also needs the focused regression set:
+`make hmi-check` covers both HMI specs, the generated layouts and the preview coverage; `make screens-check` compares `docs/screens.html` and its PNGs with a fresh render. `make image-preview ARGS="logo.png"` replays what `show_image` would draw for that file offline, in the display's own colours, as one tile per progressive pass (`scripts/image_program/README.md`). A change to the page lifecycle, the display commands, the WebSocket delivery or the simulator replay also needs the focused regression set:
 
 ```bash
 pytest tests/test_live_panel.py tests/test_page_weather.py tests/test_card_renders.py

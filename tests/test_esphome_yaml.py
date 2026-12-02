@@ -38,11 +38,6 @@ def _component_default_ms(key: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _nextion_source() -> str:
-    """The vendored component's C++, which the firmware's draw path relies on."""
-    return (ROOT.parent / "nextion_patch" / "nextion" / "nextion.cpp").read_text()
-
-
 def _load_tagged(path: Path) -> dict:
     """Parse ESPHome YAML, keeping custom tags (``!remove`` …) as ``"!<tag>"``."""
 
@@ -308,103 +303,32 @@ def test_buzzer_is_silenced_before_every_main_loop_stall():
     assert upload.index("script.execute: suspend_activities") < upload.index("upload_tft()")
 
 
-def test_the_panel_reports_a_tft_upload_it_could_not_start():
-    """A failed upload names its cause; a successful one reboots instead.
+def test_a_failed_high_speed_upload_is_retried_at_115200():
+    """A display that links at 921600 may not hold a transfer at that rate.
 
-    Without the failure event the hub could only guess from its install
-    timeout, twenty minutes later.
+    The fallback lives in the firmware, not the component: the display is
+    power-cycled, its command results are re-enabled from the YAML, and the
+    same URL is uploaded at 115200. Only a failure that survives that retry is
+    reported, so the hub does not wait for the install timeout.
     """
     upload = _read("scripts_common.yaml").split("- id: prepare_tft_upload")[1]
     assert upload.index('"esphome.tft_upload_started"') < upload.index("upload_tft()")
-    assert upload.index("upload_tft()") < upload.index('"esphome.tft_upload_failed"')
-    # The reason the uploader recorded travels with the event.
-    assert "tft_upload_error()" in upload
-
-
-def test_the_panel_reports_the_bytes_it_acknowledged_during_a_transfer():
-    """The upload blocks the main loop, so its position comes from inside it.
-
-    Without the reports the hub could only estimate a transfer from the shipped
-    file's duration (a quarter of an hour), which a current panel beats several
-    times over.
-    """
-    upload = _read("scripts_common.yaml").split("- id: prepare_tft_upload")[1]
-    # Registered before the blocking call, or the first report has nowhere to go.
-    assert upload.index("add_upload_progress_callback") < upload.index("upload_tft()")
-    assert '"esphome.tft_upload_progress"' in upload
-    # `homeassistant.event` writes to the API socket directly, which reaches the
-    # hub while the panel's own loop is blocked; the payload is `{sent},{total}`.
-    assert 'snprintf(payload, sizeof(payload), "%" PRIu32 ",%" PRIu32, sent, total)' in upload
-
-    patch = ROOT.parent / "nextion_patch" / "nextion"
-    # The component coalesces the reports and sends them per acknowledged chunk.
-    assert (
-        "upload_progress_callback_.call(sent, total)" in (patch / "nextion_upload.cpp").read_text()
-    )
-    esp32 = (patch / "nextion_upload_esp32.cpp").read_text()
-    # A report follows each acknowledged chunk, and one follows the position the
-    # display asked to resume from, so bytes it discarded are never a rate.
-    chunk_report = (
-        "this->report_upload_progress_("
-        "static_cast<uint32_t>(this->tft_size_) - this->content_length_);"
-    )
-    assert esp32.count(chunk_report) == 2
-    assert f"{chunk_report}{chr(10)}      recv_string.clear();" in esp32
-    # One report per 5 % of the file, not one per 4 KB chunk.
-    assert "this->upload_progress_step_ = static_cast<uint32_t>(this->tft_size_) / 20;" in esp32
-
-
-def test_a_transfer_the_display_cannot_hold_falls_back_to_the_safe_baud():
-    """The 921600 link is fast; a display that cannot transfer at it is not lost.
-
-    A failed transfer leaves the Nextion waiting for data, so the retry has to
-    power-cycle it; a successful one reboots, which is why the fallback only
-    ever runs after a failure.
-    """
-    upload = _read("scripts_common.yaml").split("- id: prepare_tft_upload")[1]
+    assert "return !id(haui_disp).upload_tft();" in upload
     assert upload.index("upload_tft()") < upload.index("upload_tft(115200)")
+    # The fallback is only for a link that is faster than the safe rate.
+    assert "id(haui_uart).get_baud_rate() > 115200" in upload
+    # A failed transfer leaves the display waiting for data: power-cycle it,
+    # then restore the command results its power-on defaults drop.
     assert "switch.turn_off: screen_power" in upload
     assert "switch.turn_on: screen_power" in upload
-    # The retry re-runs the transfer the hub is waiting on, so the install
-    # timeout is re-armed the same way the first attempt armed it.
+    assert 'send_command_printf("bkcmd=3")' in upload
+    # Both attempts re-arm the hub's install timeout; a failure is reported once.
     assert upload.count('"esphome.tft_upload_started"') == 2
-    assert '"esphome.tft_upload_failed"' in upload
-
-
-def test_only_a_failure_the_display_caused_is_retried():
-    """A download or heap error repeats at any rate, and a retry costs a transfer."""
-    upload = _read("scripts_common.yaml").split("- id: prepare_tft_upload")[1]
-    guard = upload.split("- if:")[1].split("then:")[0]
-    assert "tft_upload_display_fault()" in guard
-    # Nothing to fall back to when the link already runs at the safe rate.
-    assert "get_baud_rate() > 115200" in guard
-
-    patch = ROOT.parent / "nextion_patch" / "nextion"
-    # The display's own failures are the ones a lower rate can fix; the vendor's
-    # other paths (a `404`, an exhausted heap) stay unmarked.
-    assert (
-        'return fail_display("the display refused the upload (power-cycle it to recover)");'
-        in (patch / "nextion_upload_esp32.cpp").read_text()
-    )
-    source = (patch / "nextion_upload_esp32.cpp").read_text()
-    assert "tft_upload_display_fault_ = true;" in source
-    # Cleared per attempt, so a stale mark cannot make a download error look
-    # like a rate the display cannot hold.
-    assert "tft_upload_display_fault_ = false;" in source
-    assert "bool tft_upload_display_fault() const" in (patch / "nextion.h").read_text()
-
-
-def test_a_tft_upload_asks_a_power_cycled_display_for_returns():
-    """The retry power-cycles the display, which resets it to no command results.
-
-    Same lesson as the boot scan's probe: a display that was just power-cycled
-    answers nothing without `bkcmd=3`, so the upload re-enables returns with its
-    other wake-up commands.
-    """
-    source = (ROOT.parent / "nextion_patch" / "nextion" / "nextion_upload_esp32.cpp").read_text()
-    upload = source.split("bool Nextion::upload_tft(")[1]
-    wake_up = upload[: upload.index("whmi-wris")]
-    assert 'this->send_command_("bkcmd=3");' in wake_up
+    assert upload.count('"esphome.tft_upload_failed"') == 2
+    # The project-specific component APIs stay out of the firmware.
+    assert "tft_upload_error()" not in upload
+    assert "tft_upload_display_fault()" not in upload
+    assert "add_upload_progress_callback" not in upload
 
 
 def test_native_ota_is_encrypted_with_the_api_key():
@@ -465,14 +389,12 @@ def test_universal_image_keeps_its_wifi_across_firmware_updates():
 
 
 def test_the_nextion_patch_travels_with_the_package_that_uses_it():
-    """The patch and the YAML that calls it are always one tree.
+    """The patch and the YAML that ships it are always one tree.
 
     A git source let a build pair a fresh ``display.yaml`` with an older patch
-    ("[tft_upload_http_buffer_size_tx] is an invalid option"), and once the patch
-    grew C++ the YAML calls, a panel installed from ``dev`` failed to compile
-    against the patch of ``master``: "no member named
-    'tft_upload_display_fault'". A local path resolves against the config's own
-    directory, so a remote package compiles the patch fetched beside it.
+    ("[tft_upload_http_buffer_size_tx] is an invalid option"). A local path
+    resolves against the config's own directory, so a remote package compiles
+    the patch fetched beside it.
     """
     for config in ("nspanel_haui.yaml", "nspanel_haui_dev.yaml", "nspanel_haui_universal.yaml"):
         text = (ROOT.parent / config).read_text()
@@ -894,17 +816,16 @@ def test_one_unpaced_phase_sends_no_more_than_the_draw_window():
     assert window <= per_phase
 
 
-def test_a_phase_of_writes_never_has_to_block_the_loop():
+def test_the_transmit_ring_holds_one_unpaced_phase():
     """The display UART needs a transmit ring as big as one unpaced phase.
 
     ESP-IDF's ``tx_buffer_size`` defaults to 0, and that means
     ``uart_write_bytes()`` waits until the 128-byte hardware FIFO has taken the
     whole write. One unpaced phase - ``max_commands_per_loop`` fills of up to 40
     bytes - was therefore ~6 ms of the component loop, with every other
-    component and the next phase behind it. The vendored component defers a
-    command the ring has no room for instead of writing into a full one, so the
-    ring has to hold a whole phase: a smaller one would only turn blocking into
-    deferring.
+    component and the next phase behind it. A ring of 1024 bytes holds one such
+    phase, so its writes copy and return; the draw ACK pace drains the ring
+    between phases.
     """
     ring = _count(_read("hardware.yaml"), "tx_buffer_size")
     window = int(_substitution(_read("image.yaml"), "draw_window"))
@@ -912,36 +833,6 @@ def test_a_phase_of_writes_never_has_to_block_the_loop():
     assert ring is not None, "the display UART has no transmit ring; every write blocks"
     assert per_phase is not None
     assert ring >= window * 40 and ring >= per_phase * 40
-
-
-def test_the_component_waits_for_room_in_the_uart_ring():
-    """A command and its terminator go out in one piece, so wait for the room.
-
-    A partial write would leave the display parsing half an instruction, so the
-    component defers the whole command and the queue entry keeps it for the next
-    phase. The setup and handshake commands are exempt: nothing retries them, and
-    they run on a link that was just reset.
-    """
-    source = _nextion_source()
-    send = source.split("bool Nextion::send_command_", 1)[1].split("\n}", 1)[0]
-    assert "this->parent_->available_for_write()" in send
-    assert "command.size() + DELIMITER_SIZE" in send
-    assert "if (!this->connection_state_.ignore_is_setup_) {" in send
-
-
-def test_a_pending_pass_costs_the_pending_commands_not_the_queue_depth():
-    """The pass runs once per component phase - and a draw ACKs one per fill.
-
-    Walking the queue from the front made that pass cost the queue depth (up to
-    ``max_queue_size``) hundreds of times a second. The commands still waiting
-    are a run at the back, which is where the walk starts now.
-    """
-    pending = _nextion_source().split("void Nextion::process_pending_in_queue_()", 1)[1]
-    pending = pending.split("\n}\n", 1)[0]
-    assert "this->nextion_queue_.rbegin()" in pending
-    assert "for (auto *item : this->nextion_queue_)" not in pending
-    # Still transmitted in order, bounded by the component's own per-phase cap.
-    assert "max_commands_per_loop_" in pending
 
 
 def test_the_draw_poll_leaves_the_uart_as_the_slower_one():

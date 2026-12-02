@@ -882,6 +882,16 @@ def test_the_next_tracks_cover_takes_the_sleeve_when_the_player_stops():
     assert app.covers == [{"url": second, "rect": page.icon_rect, "runs": ["fill 12,76,170,170,9"]}]
 
 
+def test_a_panel_that_turns_the_cover_art_off_keeps_the_icon():
+    """Showing the player's cover is the panel's choice, and it is on unless set off."""
+    app = _cover_app(_PICTURE)
+
+    _show_cover(app, show_cover_art=False)
+
+    assert app.cover_requests == []
+    assert _icon_commands(app)
+
+
 def test_firmware_without_a_draw_action_keeps_the_icon():
     """An old firmware would be sent a program it cannot paint."""
     app = _cover_app(_PICTURE, device_info={})

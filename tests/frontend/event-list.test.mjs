@@ -52,6 +52,17 @@ test('Latest events keeps warnings and errors only, lists a repeated message onc
   assert.doesNotMatch(text, /View logs/);
 });
 
+test('each level badge carries a glyph of its own, so the shape tells it apart from the colour', () => {
+  const root = render(eventList({ events: [
+    { line: '[2026-01-01T12:00:00Z] WARNING Entity missing' },
+    { line: '[2026-01-01T12:00:01Z] ERROR Template failed' },
+  ] }));
+  const [warning, error] = [...root.querySelectorAll('ol[role="list"] > li')];
+  const glyph = (item) => item.querySelector('.haui-event-node ha-icon').getAttribute('icon');
+  assert.equal(glyph(warning), 'mdi:alert');
+  assert.equal(glyph(error), 'mdi:alert-octagon');
+});
+
 test('a screen reader hears each event\'s level and a machine-readable time', () => {
   const root = render(eventList({ events: [
     { deviceName: 'Kitchen', line: '[2026-01-01 12:00:00,123] ERROR Template failed' },

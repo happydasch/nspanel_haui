@@ -43,29 +43,17 @@
         "data": {
           "name": "Nazwa huba",
           "time_format": "Domyślny format czasu",
-          "date_format": "Domyślny format daty",
-          "date_format_locale": "Domyślny układ daty zależny od języka"
+          "date_format": "Domyślny format daty"
         },
         "data_description": {
-          "date_format_locale": "Używany, gdy format daty panelu jest domyślny."
+          "time_format": "Każdy zegar i każdy znacznik czasu. Puste zachowuje czas języka; wzór strftime, np. %H:%M lub %I:%M %p.",
+          "date_format": "Każda data na wyświetlaczu, także wiersz pod zegarem. Puste zachowuje datę języka; wzór strftime, np. %d.%m.%Y."
         }
       }
     },
     "error": {
       "empty_name": "Nadaj hubowi nazwę.",
       "invalid_format": "Użyj wzorca strftime z co najmniej jedną dyrektywą % (na przykład %H:%M)."
-    }
-  },
-  "selector": {
-    "date_format_locale": {
-      "options": {
-        "full": "Pełny",
-        "long": "Długi",
-        "medium": "Średni",
-        "short": "Krótki",
-        "weekday_short": "Dzień tygodnia (krótki)",
-        "weekday_full": "Dzień tygodnia (pełny)"
-      }
     }
   },
   "services": {

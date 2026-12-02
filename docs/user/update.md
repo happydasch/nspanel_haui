@@ -24,13 +24,12 @@ a newer one.
 3. **Update the firmware.** Press **Install** on the panel's **HAUI Firmware** update
    (`update.<device>_haui_firmware`). The panel downloads it and restarts.
 4. **Wait for the display.** About a minute after the panel reconnects, the hub installs the required
-   TFT and the panel restarts once more when it is done. The display reports each acknowledged chunk,
-   so the **Updates** sidebar follows the transfer itself: a full ~12 MB file at 921600 bps is about a
-   minute, and the remaining time it shows comes from the rate the transfer actually runs at, not from
-   a fixed guess. Until the panel has reported enough of the transfer to measure it (and on firmware
-   from before this report), the sidebar shows only how long the install has run. A panel whose boot
-   scan fell back to 115200 bps takes several minutes longer, and the small repair file is well under a
-   minute, which has far fewer chunks to write.
+   TFT and the panel restarts once more when it is done. The **Updates** sidebar shows the install's
+   steps and how long it has run. A full ~12 MB file at 921600 bps is about a minute; the sidebar
+   shows only the elapsed time, because the panel reports no transfer position. A panel whose boot
+   scan fell back to 115200 bps takes several minutes longer, and the small repair file is well under
+   a minute, which has far fewer chunks to write. If a fast transfer fails, the panel power-cycles the
+   display and sends the same file again at 115200 automatically.
 
 The firmware update can appear before you have updated the integration, because both ship with the
 same release. Update the integration first anyway.

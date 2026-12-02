@@ -10,7 +10,6 @@ from ..mapping.icon_mapping import (
     SIMPLE_TYPE_MAPPING,
 )
 from .color import rgb565_to_rgb, rgb_brightness, rgb_to_rgb565
-from .datetime import format_state_datetime
 from .icon import get_icon, get_icon_name_by_state
 from .value import format_number
 
@@ -363,15 +362,7 @@ def _value_vacuum(entity: Any, item_state: str | None, haui_item: HAUIItem) -> s
 
 
 def _value_datetime(entity: Any, item_state: str | None, haui_item: HAUIItem) -> str:
-    device = haui_item.app.device
-    text = format_state_datetime(
-        item_state or "",
-        device.get_time_format(),
-        device.get_date_format(),
-        device.get_date_format_locale(),
-        device.get_locale(),
-        haui_item.app.get_timezone(),
-    )
+    text = haui_item.app.device.format_state(item_state or "")
     # unknown and unavailable hold no date: shown translated like any state
     return haui_item.translate_item_state() if text is None else text
 

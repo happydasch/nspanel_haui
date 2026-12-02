@@ -246,8 +246,12 @@ class HAUIItem(HAUIConfigAccess):
         if isinstance(state, str) and state.startswith("["):
             try:
                 state = json.loads(state)
-            except json.JSONDecodeError, TypeError:
-                pass
+            except (json.JSONDecodeError, TypeError) as exc:
+                self.log(
+                    f"State override {state!r} is not a JSON path ({exc}); "
+                    "the attribute is read under that literal key",
+                    level="WARNING",
+                )
         return self._entity.get_entity_attr(state, None)
 
     def call_item_service(self, service: str, **kwargs: Any) -> None:

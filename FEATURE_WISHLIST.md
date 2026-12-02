@@ -351,21 +351,20 @@ capacity allows, not tied to a horizon.
 ### Firmware and dependencies
 
 - **Remove the vendored Nextion patch** — ESPHome 2026.11.0 (released
-  2026-11-18) carries two of the fixes this patch used to add: the
-  numeric-response delivery
-  ([esphome#17744](https://github.com/esphome/esphome/pull/17744)) and the TFT
+  2026-11-18) carries the numeric-response delivery
+  ([esphome#17744](https://github.com/esphome/esphome/pull/17744)), the TFT
   upload buffer option
-  ([esphome#21435](https://github.com/esphome/esphome/pull/21435)), both verified
-  in the tag's own `nextion` sources. Two local changes are left: the TFT upload
-  retry (`upload_first_chunk_sent_` is never reset upstream) and the per-upload
-  detail 0.5.4 and 0.5.7 report — the named `tft_upload_error_` reasons and the
-  `tft_upload_display_fault()` flag that decides whether a failure is worth
-  retrying at 115200 bps. The flag is worth filing upstream with the retry, since
-  a lower rate is a caller's decision; the error strings are ours either way.
-  Left open by the v0.5 cycle, since no released ESPHome carries the retry yet;
-  after one does: bump `min_version` and `requirements-esphome.txt` together,
-  delete the directory and its `external_components` blocks and re-validate the
-  firmware config and a compile. *Area: Dependencies.*
+  ([esphome#21435](https://github.com/esphome/esphome/pull/21435)) and the
+  command pacer as stock. One local change is left: the TFT upload first-chunk
+  reset (`upload_first_chunk_sent_` is never reset upstream). The named
+  `tft_upload_error_` reasons and the `tft_upload_display_fault()` flag were
+  removed; the 115200-bps retry now lives in `prepare_tft_upload`, which
+  power-cycles the display and calls the stock `upload_tft(115200)`, so the
+  firmware publishes a generic failure event only when that also fails. File the
+  reset upstream; after a released ESPHome carries it, bump `min_version` and
+  `requirements-esphome.txt` together, delete the directory and its
+  `external_components` blocks, and re-validate the firmware config and a
+  compile. *Area: Dependencies.*
 
 ### Release tooling
 

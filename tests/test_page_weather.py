@@ -1,5 +1,7 @@
 """Weather page rendering with incomplete data."""
 
+from datetime import datetime
+
 import pytest
 
 from custom_components.nspanel_haui.haui.mapping.color import (
@@ -8,17 +10,30 @@ from custom_components.nspanel_haui.haui.mapping.color import (
     Theme,
 )
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
+from custom_components.nspanel_haui.haui.utils.datetime import format_date, format_time
 from custom_components.nspanel_haui.haui.utils.icon import parse_icon
+from custom_components.nspanel_haui.haui.utils.locale_data import date_default
 
 _ENTITY_ID = "weather.home"
 
 
 class _Device:
+    """The device's formats: the locale's date, and a 24-hour clock."""
+
     def get(self, key, default=None):
         return {}.get(key, default)
 
     def get_slug(self):
         return "panel"
+
+    def get_locale(self):
+        return "en_US"
+
+    def format_date(self, value=None):
+        return format_date(value or datetime.now(), date_default("en_US"), "en_US")
+
+    def format_time(self, value=None, *, without_ampm=False):
+        return format_time(value or datetime.now(), "%H:%M")
 
 
 class _State:
@@ -48,6 +63,9 @@ class _App:
 
     def log(self, msg, **kwargs):
         pass
+
+    def get_timezone(self):
+        return "UTC"
 
     def call_service(self, service, **kwargs):
         return {"result": {"response": {_ENTITY_ID: {"forecast": self.forecast}}}}
@@ -97,7 +115,7 @@ def _weather_page(app, attrs):
     page.cmds = []
     page.send_cmd = page.cmds.append
     page.get_color = lambda key: 0
-    page.get_locale = lambda: "en"
+    page.get_locale = lambda: "en_US"
     page._weather_item = _WeatherItem(attrs)
     for name in ["t_main_icon", "t_main_text", "t_sub_text"]:
         component = getattr(WeatherPage.COMPONENTS, name)
@@ -112,6 +130,26 @@ def _forecast(day):
         "temperature": 10 + day,
         "templow": day,
     }
+
+
+def test_a_daily_forecast_labels_its_slots_with_the_weekday():
+    """A daily row names its weekday: the only label the narrow widget holds."""
+    page = _weather_page(_App(forecast=[_forecast(1)]), {})
+    page._forecast_type = "daily"
+
+    page.render_forecast()
+
+    assert 'f1Name.txt="Thu"' in page.cmds
+
+
+def test_an_hourly_forecast_labels_its_slots_with_the_time():
+    """An hourly row is identified by its hour, not by the weekday it falls on."""
+    page = _weather_page(_App(forecast=[_forecast(1)]), {})
+    page._forecast_type = "hourly"
+
+    page.render_forecast()
+
+    assert 'f1Name.txt="00:00"' in page.cmds
 
 
 def test_short_forecast_clears_unused_slots():

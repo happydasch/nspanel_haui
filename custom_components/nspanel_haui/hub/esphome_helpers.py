@@ -79,16 +79,16 @@ def is_haui_device(hass: Any, entry: Any) -> bool:
        that have connected at least once but are currently offline.
     """
     # Strategy 1: device registry — authoritative, works offline.
-    try:
-        from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import device_registry as dr
 
+    try:
         dev_reg = dr.async_get(hass)
         entry_id = getattr(entry, "entry_id", None)
         if entry_id:
             for dev_entry in dr.async_entries_for_config_entry(dev_reg, entry_id):
                 if _is_haui_registry_device(dev_entry):
                     return True
-    except ImportError, AttributeError, KeyError, TypeError:
+    except AttributeError, KeyError, TypeError:
         _LOGGER.debug("is_haui_device device registry check failed", exc_info=True)
 
     # Strategy 2: ESPHome runtime device_info (device currently online).
@@ -114,10 +114,9 @@ def is_haui_device(hass: Any, entry: Any) -> bool:
     # Entity + device registry entries persist across HA restarts (stored
     # in the HA database), so this works for devices that have connected at
     # least once in the past but are currently offline.
-    try:
-        from homeassistant.helpers import device_registry as dr
-        from homeassistant.helpers import entity_registry as er
+    from homeassistant.helpers import entity_registry as er
 
+    try:
         ent_reg = er.async_get(hass)
         entry_id = getattr(entry, "entry_id", None)
         if entry_id:
@@ -132,7 +131,7 @@ def is_haui_device(hass: Any, entry: Any) -> bool:
                     continue
                 if _is_haui_registry_device(dev):
                     return True
-    except ImportError, AttributeError, KeyError, TypeError:
+    except AttributeError, KeyError, TypeError:
         _LOGGER.debug("is_haui_device entity registry check failed", exc_info=True)
 
     return False
@@ -237,10 +236,7 @@ def resolve_ha_device_id(hass: Any, node_name: str) -> str | None:
         Device registry UUID string, or ``None`` if the device is not
         yet registered (e.g. ESPHome integration has not finished loading).
     """
-    try:
-        from homeassistant.helpers import device_registry as dr
-    except ImportError:
-        return None
+    from homeassistant.helpers import device_registry as dr
 
     entry = find_esphome_entry(hass, node_name)
     if entry is not None:
@@ -264,14 +260,10 @@ def lookup_device_registry_name(hass: Any, node_name: str) -> str:
     if not normalize_device_name(node_name):
         return node_name
 
-    try:
-        from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import device_registry as dr
 
+    try:
         dev_reg = dr.async_get(hass)
-    except ImportError, AttributeError:
-        return node_name
-
-    try:
         entry = find_esphome_entry(hass, node_name)
         entry_id = getattr(entry, "entry_id", None)
         if entry_id:
@@ -280,8 +272,10 @@ def lookup_device_registry_name(hass: Any, node_name: str) -> str:
                     return dev_entry.name_by_user
                 if dev_entry.name:
                     return dev_entry.name
-    except AttributeError, KeyError, TypeError:
-        pass
+    except (AttributeError, KeyError, TypeError) as exc:
+        # The card would show the node name instead of the name the user gave
+        # the device in Home Assistant.
+        _LOGGER.warning("Could not read the device registry name of %s: %s", node_name, exc)
 
     return node_name
 

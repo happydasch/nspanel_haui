@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,16 +13,23 @@ from custom_components.nspanel_haui.haui.config_models import validate_device_co
 from custom_components.nspanel_haui.haui.device_config import (
     DEVICE_CONFIG,
     DEVICE_CONFIG_FIELDS,
+    FORMAT_PRESETS,
     HUB_OPTION_KEYS,
+    LEGACY_FORMAT_KEYS,
+    MAX_FORMAT_LENGTH,
     apply_hub_options,
     apply_panel_store,
     find_store_device,
     hub_options,
+    is_portrait_model,
     merge_store_fields,
+    migrate_legacy_formats,
     populate_devices_from_store,
-    tft_filename_for_model,
     validate_config,
+    validate_format,
 )
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 # ============================================================================
 # DEVICE_CONFIG template integrity
@@ -111,17 +120,18 @@ def test_device_config_fields_excludes_identity() -> None:
 
 
 @pytest.mark.parametrize(
-    ("display_model", "filename"),
+    ("display_model", "portrait"),
     [
-        ("eu", "nspanel_haui.tft"),
-        ("us", "nspanel_haui_portrait.tft"),
-        (None, "nspanel_haui.tft"),
-        ("bogus", "nspanel_haui.tft"),
+        ("eu", False),
+        ("us", True),
+        ("US", True),
+        (None, False),
+        ("bogus", False),
     ],
 )
-def test_each_display_model_names_its_tft(display_model: str | None, filename: str) -> None:
-    """An unknown or missing model keeps updating with the landscape TFT."""
-    assert tft_filename_for_model(display_model) == filename
+def test_only_the_us_model_is_portrait(display_model: str | None, portrait: bool) -> None:
+    """An unknown or missing model stays in the default landscape layout."""
+    assert is_portrait_model(display_model) is portrait
 
 
 @pytest.mark.parametrize("stored", [None, ""])
@@ -275,17 +285,23 @@ def test_hub_options_keep_only_known_keys_with_a_value() -> None:
     options = {
         "time_format": "%I:%M %p",
         "date_format": "   ",
-        "date_format_locale": "long",
+        "date_format_full": "%A, %d. %B %Y",
         "theme_id": "dark",
     }
 
-    assert hub_options(options) == {"time_format": "%I:%M %p", "date_format_locale": "long"}
+    assert hub_options(options) == {"time_format": "%I:%M %p"}
     assert hub_options(None) == {}
     assert hub_options({"time_format": None}) == {}
 
 
+def test_hub_options_fold_a_hub_saved_before_the_one_date_format() -> None:
+    """The retired layout counts only without a stored pattern, and needs a language."""
+    assert hub_options({"date_format": "%d.%m.%Y"}) == {"date_format": "%d.%m.%Y"}
+    assert hub_options({"date_format_locale": "full"}) == {}
+
+
 def test_apply_hub_options_overlays_the_root_and_leaves_the_rest() -> None:
-    """The hub's display formats sit in the root, where an empty device value falls back."""
+    """The hub defaults sit in the root, where an empty device value falls back."""
     from custom_components.nspanel_haui.haui.mapping.const import DEFAULT_CONFIG
 
     cfg = copy.deepcopy(DEFAULT_CONFIG)
@@ -294,6 +310,76 @@ def test_apply_hub_options_overlays_the_root_and_leaves_the_rest() -> None:
     assert cfg["time_format"] == "%I:%M %p"
     assert cfg["date_format"] == DEFAULT_CONFIG["date_format"]
     assert cfg["update"] == DEFAULT_CONFIG["update"]
+
+
+# ============================================================================
+# formats
+# ============================================================================
+
+
+def test_a_format_is_a_pattern_with_a_directive_or_nothing() -> None:
+    """Blank means Default; a typed pattern needs one directive and a sane length."""
+    assert validate_format("")
+    assert validate_format("%H:%M")
+    assert validate_format("%A, %d. %B %Y")
+    assert not validate_format("HH:MM")
+    assert not validate_format("%" + "d" * MAX_FORMAT_LENGTH)
+
+
+def test_the_presets_are_the_ones_the_editor_offers() -> None:
+    """``frontend/constants.js`` mirrors this list; the fixture keeps the two honest."""
+    fixture = json.loads((FIXTURES / "format_presets.json").read_text(encoding="utf-8"))
+
+    assert {kind: list(presets) for kind, presets in FORMAT_PRESETS.items()} == fixture
+
+
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        # a weekday layout named a weekday and nothing else
+        ({"date_format_locale": "weekday_full", "locale": "en_US"}, "%A"),
+        ({"date_format_locale": "weekday_short", "locale": "de_DE"}, "%a"),
+        ({"date_format_locale": "E", "locale": "sk_SK"}, "%a"),
+        ({"date_format_locale": "EEEE", "locale": "sk_SK"}, "%A"),
+        # a length becomes the long date of the device language
+        ({"date_format_locale": "full", "locale": "de_DE"}, "%A, %d. %B %Y"),
+        ({"date_format_locale": "short", "locale": "en_US"}, "%A, %B %d, %Y"),
+        # a stored pattern is the pattern, so the retired layout never wins
+        ({"date_format": "%Y-%m-%d", "date_format_locale": "full"}, "%Y-%m-%d"),
+    ],
+)
+def test_a_retired_date_layout_becomes_the_one_date_format(stored, expected) -> None:
+    cfg: dict[str, Any] = dict(stored)
+
+    assert migrate_legacy_formats(cfg) is True
+
+    assert cfg["date_format"] == expected
+    assert not set(cfg) & set(LEGACY_FORMAT_KEYS)
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        # hub options carry no language
+        {"date_format_locale": "medium"},
+        # a name no layout ever had
+        {"date_format_locale": "nonsense", "locale": "sk_SK"},
+    ],
+)
+def test_a_layout_without_a_language_or_a_length_is_dropped(stored) -> None:
+    cfg: dict[str, Any] = dict(stored)
+
+    assert migrate_legacy_formats(cfg) is True
+
+    assert "date_format" not in cfg
+    assert not set(cfg) & set(LEGACY_FORMAT_KEYS)
+
+
+def test_a_config_without_the_retired_keys_is_left_alone() -> None:
+    cfg: dict[str, Any] = {"time_format": "%H:%M"}
+
+    assert migrate_legacy_formats(cfg) is False
+    assert cfg == {"time_format": "%H:%M"}
 
 
 # ============================================================================

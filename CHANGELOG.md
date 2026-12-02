@@ -18,6 +18,10 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   happens to use — a player's own step is not in its state, so a 1 % player and a 10 % player used to
   feel like two different pages; a player that publishes no volume level keeps stepping itself
   ([Media](docs/user/panels/entities.md#media))
+- Panel: a **Media** panel has **Show cover art** (on unless turned off), so a panel can keep the
+  player icon in the sleeve instead of the album cover — no artwork is fetched or painted then, which
+  is what a slow link or a player with artwork you do not want in the sleeve needs
+  ([Media](docs/user/panels/entities.md#media))
 
 - Panel: a **Cover** panel whose cover has a tilt gives the header's secondary right button to
   switching the slider between the position and the tilt — lit while it sets the tilt, with the status
@@ -52,9 +56,21 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   so a cover reads open to closed and a lamp's colour temperature warm to cool down the row; a shorter
   row keeps its place on the column, three buttons taking its top, middle and bottom and one its middle
   ([Entity panels](docs/user/panels/entities.md#light))
+- Display: TFT **1.2.0** carries the **Fan** page and the five **value buttons** beside the slider on
+  the **Light**, **Cover** and **Fan** pages in both layouts, draws every slider's cursor as a
+  1-pixel line across its track instead of a knob or a flat bar, and lays the light page out around
+  its colour wheel with the reading under the slider
+  ([Entity panels](docs/user/panels/entities.md#light))
 
 ### Changed
 
+- Formats: **one time format and one date format** replace the old `time_format`, `date_format` and
+  `date_format_locale` triple — every clock and timestamp draws the time pattern, every date the
+  display shows draws the date pattern (see [Device](docs/user/editor/device.md#language-and-formats)),
+  and the two places with no room for it keep their own compact form: the date card shows the weekday
+  and the day and a daily forecast row its weekday, as before. A stored `date_format` is kept as it
+  is and a stored layout becomes the matching pattern, so dates look as they did; an `en_US` panel now
+  reads the date in its own order (`November 12, 2026`) instead of the German one
 - Editor: the Panels view's **panel details card is one surface** — its heading paints on the card
   ground like the Device screen's cards, and the panel's actions (Edit, Duplicate, Delete) close it
   in the card's footer instead of trailing its facts ([Editor architecture](docs/develop/frontend.md#device-screen-regions))
@@ -69,13 +85,24 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   shares its place with the speed slider, so a running fan with a slider is switched off from the header,
   and the settings list moved to that freed middle button so a fan with presets keeps it on both
   orientations ([Entity panels](docs/user/panels/entities.md#fan))
+- Firmware: a **TFT install uses the stock Nextion uploader** — the vendored component now carries only
+  the first-chunk retry fix, and a transfer that fails at the fast link rate is power-cycled and retried
+  once at 115200 from the firmware, so one TFT works on both fast and slow displays; a failure that
+  survives the retry publishes a generic event and the panel's ESPHome log has the detailed cause, and
+  the editor shows the elapsed install time without a countdown
+  ([ESPHome component](docs/develop/esphome.md))
 
 ### Fixed
 
+- Editor: the Diagnostics card's **Camera stream** group is there in **Simulated** mode too — its
+  numbers came from the panel's own status, which knows nothing about the stream the virtual app
+  draws on the preview, so previewing a camera panel showed the picture with no rate, fills or drops;
+  the virtual app now reports its stream the way the panel's app does, the card shows the numbers of
+  the app the preview draws with, and **Copy report** carries them
+  ([Camera panel](docs/user/panels/entities.md#camera))
 - Panel: a **Fan** panel's up and down steps, speed slider and settings button responded to no touch at
   all — the page registered them hidden and left touch switched off when it showed them, so `tsw …,0`
   reached the display; a shown control is now touchable
-- Editor: an install's **remaining time is measured, not guessed** — the panel reports the byte position the display acknowledged (`esphome.tft_upload_progress`, once per 5 % of the file from inside the blocking upload), so the **Updates** sidebar's bar and countdown follow the transfer's real rate and a full display file reads about a minute instead of the old quarter-hour estimate; until the reports give a rate — and on firmware that sends none — the sidebar shows the elapsed time alone ([Update process](docs/develop/update-process.md#progress))
 - Panel: a **Media** panel's favorites start on a player that keeps no source per favorite — a Music Assistant player has the favorite's name searched in its own library (`music_assistant.search`, once per name) and plays the item that carries it, where it used to be asked for a source and failed with `Source '<name>' not found for player`; a favorite its library does not hold is skipped with a warning instead of being handed to the player's fuzzy search, and a Sonos player still selects its favorite as a source ([Media](docs/user/panels/entities.md#media)).
 - Panel: a **Media** panel's cover is no longer rubbed out while it is painted — the sleeve's widget is the picture's from the pass' first fill to its last acknowledgement, so a title, a volume tick, a refresh or the page's own theme colours write nothing into `tIcon` until the picture is there, an icon that has to replace a cover is written once the pass is over (no `ref` over a half-painted rectangle), a pass the display did not take whole leaves the icon instead of half an image, and leaving the panel cuts the pass short instead of painting the old track over the next page ([The media sleeve](docs/develop/nextion.md#the-media-sleeve)).
 - Panel: a **Media** panel's cover is no longer wiped when the player publishes no `entity_picture` for a moment between tracks — the player icon is the fallback for a sleeve with no picture, so a picture that blinks away, or that arrives a moment after the next track's title, leaves the cover that is up and is not fetched a second time, while a failed fetch or a re-entered panel still puts the icon back, and a pass that lands after the page moved on writes nothing; the sleeve changes with the player's **state**, not with `entity_picture` — a player publishes the next track's art a moment before it says the track changed, so pressing next no longer draws the next cover over a song that is still playing; the sleeve shows whatever cover the player publishes, playing or paused, so a paused song keeps its cover and a player that is paused when the page opens gets its cover too, while the icon only goes in when the player publishes no picture — cutting the pass that was still painting, because a pass is seconds of bands and the ones it still owes would land over what comes next, and the next cover takes the sleeve at the stop between two tracks; a picture the hub could not draw is remembered, so it is not fetched again on every update of a player that sits there paused; a **pause** leaves the sleeve alone altogether — a paused player still holds its song, so its cover stays even when it stops publishing `entity_picture` for a moment or republishes the same art under another URL (a refetch would paint the rectangle from its first fill and read as a reset), while the next track it is moved to takes the sleeve; a player's picture path with no internal URL to resolve it against is answered with the error instead of leaving the last track's cover up for ever, and the sleeve is not written at all while a picture it asked for is on its way — the program is streamed straight to the display while the page's own writes wait in a batch, so the icon used to land under the pass and repaint the cover that had started, which also showed in a media card; a cover that arrives broken — the display dropped bands of it, or a write still reached the sleeve while it was painted, from the theme's `tIcon.pco` to a page rendered again — is **painted again whole** instead of being settled on, because the icon over a half-drawn cover is the one thing the sleeve must never show; only a picture that keeps failing leaves the icon ([The media sleeve](docs/develop/nextion.md#the-media-sleeve)).
@@ -99,6 +126,11 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   area shows, a closed popup cuts the one painting its picture, and every page switch cuts the pass
   before `goto_page` instead of at the display's acknowledgement, a page too late for the bands already
   on their way ([A draw paces itself instead](docs/develop/nextion.md#a-draw-paces-itself-instead))
+- Editor: **Latest events** marks a warning and an error with a filled glyph of its own in the level
+  badge — an error is an octagon, so the shape says which level it is and not the amber or red alone —
+  and the mark is small enough (11 px in the 19 px disc) that the tint rings it, where the same thin
+  outline triangle filled the disc to its edge and read as a clipped circle rather than a warning
+  ([Fleet screen regions](docs/develop/frontend.md#fleet-screen-regions))
 
 ## [0.6.1] — 2026-11-30
 

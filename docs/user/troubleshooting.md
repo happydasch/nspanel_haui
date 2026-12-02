@@ -52,32 +52,33 @@ upload at once. Install again, one panel at a time; the ESPHome log shows the er
 `[E][nextion.upload]` lines ending in `Upload failed`. The display may be blank or half-drawn until an
 upload succeeds.
 
-### The install fails at once and names a reason
+### The install fails at once
 
-Firmware that reports upload failures shows the panel's own reason instead of waiting 20 minutes, and
-the ESPHome log repeats it as `TFT upload failed: …`:
+The hub checks the URL before it asks the panel to install, so most reasons come from the hub rather
+than the display. The panel itself reports only that the upload failed; its ESPHome log has the cause:
 
-| Reason | Cause | Fix |
-|--------|-------|-----|
-| `the server answered HTTP 404` (or another `4xx`/`5xx`) | The `url` does not serve a file to the panel | Check the address from another device; it must be reachable from the panel, not only from your browser |
-| `the server does not support range requests` | The host answers the whole file to every request; the panel downloads in ranges | Serve the file from Home Assistant's `www` folder (`/local/…`) or another host that supports ranges |
-| `the file size … is out of range` | Smaller than 4 KiB or bigger than 128 MiB — usually an HTML error page instead of a `.tft` | Point `url` at the `.tft` file itself |
-| `the panel has no network connection` | The panel lost Wi-Fi before the download started | Check its Wi-Fi and try again |
-| `the display refused the upload` | The display is half-finished uploading, or the firmware runs against a display carrying another program. The panel has power-cycled the display and retried at 115200 bps | Power-cycle the panel and install again; if it refuses at once every time, see below |
-| `an upload is already running` | A second request arrived while the first transfer was running | Wait for it, or power-cycle the panel if it never finishes |
+| What you see | Cause | Fix |
+|--------------|-------|-----|
+| `The TFT URL answered HTTP 404` (or another `4xx`/`5xx`) | The `url` does not serve a file to the panel | Check the address from another device; it must be reachable from the panel, not only from your browser |
+| `The server ignores range requests and answers the whole file` | The host answers the whole file to every request; the panel downloads in ranges | Serve the file from Home Assistant's `www` folder (`/local/…`) or another host that supports ranges |
+| `The TFT file is … bytes; the display can take at most …` | Smaller than 4 KiB or bigger than 128 MiB — usually an HTML error page instead of a `.tft` | Point `url` at the `.tft` file itself |
+| `The panel could not install the TFT` (no reason) | The stock uploader could not finish the transfer; the panel's ESPHome log has `[E][nextion.upload]` lines with the cause | Power-cycle the panel and install again; if it fails at once every time, see below |
 | `A TFT install started at … is still running` | The hub refused a second install because one is in flight | Wait, or power-cycle the panel to clear an upload that never finishes |
 
-A `url` that Home Assistant cannot read is not one of these: the hub warns and starts the install
-anyway, because the panel's network can differ from Home Assistant's.
+The install retries a failed high-speed transfer once at 115200 bps automatically, so a slow display
+should still receive the file; a failure after that retry is the one reported. A `url` that Home
+Assistant cannot read is not one of these: the hub warns and starts the install anyway, because the
+panel's network can differ from Home Assistant's.
 
 ### The panel refuses every TFT upload
 
 The display is not answering the hub at all. The tell is a combination, not one line:
 `Checking installed version: required=0.4.5 installed=` (the display never delivered
 `system.tftVersion`), `Page event not received within timeout` (it never acknowledged a page change
-either, and this appears *before* the install starts), and `the display refused the upload
-(power-cycle it to recover)` on every attempt. Together they mean the display is not running the HAUI
-TFT — typically a panel still on the stock Sonoff firmware — or it is wedged in upload mode.
+either, and this appears *before* the install starts), and `[E][nextion.upload] Upload failed` on
+every attempt while the hub shows `The panel could not install the TFT`. Together they mean the
+display is not running the HAUI TFT — typically a panel still on the stock Sonoff firmware — or it is
+wedged in upload mode.
 
 1. **Cut power** to the panel for a few seconds. An ESPHome restart does not clear the display's upload
    state; only its own power cycle does.

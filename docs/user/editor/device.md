@@ -41,15 +41,23 @@ is part of the file, so there is no speed variant of the same layout.
 **Language** sets the display language and how dates, times and numbers are formatted: `en_US`,
 `de_DE`, `nl_NL`, `pl_PL`, `fr_FR` or `sk_SK`.
 
-**Time format** and **Date format** apply to every panel. Presets cover 24-hour, US 12-hour and
-12-hour without AM/PM; **Custom strftime…** accepts any [strftime](https://strftime.org/) format.
-**Default** inherits the hub's own format. **Locale-aware date layout** is used while **Date format**
-is at its default: Full, Long, Medium, Short or a weekday form, with translated day and month names;
-**Use hub default** inherits the hub's layout.
+There is **one time format** and **one date format**. **Time format** draws every clock and every
+timestamp's time; **Date format** draws every date. Presets cover 24-hour, US 12-hour and 12-hour
+without AM/PM for the time, and a numeric, a month-name and a weekday form for the date; **Custom
+strftime…** accepts any [strftime](https://strftime.org/) pattern, and the day and month names in it
+follow the device language. **Default** inherits the hub's own format, and when that is empty too the
+built-in pattern is used: `%H:%M` for the time, and the long date the language writes for the date.
 
-Date, time and datetime entities, `input_datetime` and `event` entities, and sensors with the `date`
-or `timestamp` device class use these formats. A narrow field, such as a row value, may cut a long
-date; choose **Short** or a numeric format for those. For Slovak, set the device language to
+| Where it appears | What it draws |
+|------------------|---------------|
+| The big time on the Clock and Weather panels | **Time format**, and the hour of an hourly forecast row |
+| The line under the big time | **Date format** |
+| Date, time and datetime entities, `input_datetime` and `event` entities, and sensors with the `date` or `timestamp` device class | **Date format**, then **Time format** |
+| The date card (the card after the time card) | The weekday and the day, e.g. `Thu 16` |
+| A daily forecast row | The weekday |
+
+The last two have room for nothing more: the date card paints into the big time widget, and a forecast
+label is 82 px wide in landscape and 58 px in portrait. For Slovak, set the device language to
 **Slovenčina** and the Home Assistant profile to Slovak. ClockTwo has its own clock language: English,
 German or Polish.
 

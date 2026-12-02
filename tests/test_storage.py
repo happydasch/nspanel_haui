@@ -96,6 +96,16 @@ def test_migrate_is_a_noop_without_legacy_keys() -> None:
     assert cfg == {"idle_panel": "blank", "show_idle_button": True}
 
 
+def test_migrate_folds_the_retired_date_layout_into_the_one_date_format() -> None:
+    """A stored layout becomes the date format; a stored pattern wins over it."""
+    cfg = {"locale": "de_DE", "date_format": "%d.%m.%Y", "date_format_locale": "full"}
+
+    assert migrate_device_config_keys(cfg) is True
+
+    assert cfg == {"locale": "de_DE", "date_format": "%d.%m.%Y"}
+    assert migrate_device_config_keys(cfg) is False
+
+
 def test_migrate_turns_0_4_7_sequences_into_gestures_after_the_fixed_swipes() -> None:
     """0.4.7 had fixed single swipes (the defaults) and ``gesture_sequences``."""
     cfg = {

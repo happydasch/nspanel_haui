@@ -20,7 +20,7 @@ Current weather, the time and date, optionally a forecast, and up to two more va
 | **Item** | — | The weather entity. Optional; without one the panel shows the time and date, with no weather or forecast. |
 | **Info items** | — | Up to 2 entities shown below the weather, for example indoor temperature, humidity or CO2. |
 | **Background** | Dark Color | **Dark Color**, **Light Color** or a decorative picture. |
-| **Forecast type** | Off | **Off**, **Daily** or **Hourly**. |
+| **Forecast type** | Off | **Off**, **Daily** or **Hourly**. A daily row is labelled with its weekday, an hourly row with the time. |
 | **Show weather** | On | Show the large weather icon. |
 | **Show temperature** | On | Show the temperature. |
 | **Show home temperature** | Off | Show the inside temperature next to the weather. |
@@ -49,6 +49,7 @@ The time and date in large letters, optionally the weather and up to 6 buttons.
 | **Inside temperature sensor** | Built-in sensor | Empty uses the NSPanel's built-in temperature sensor. |
 | **Weather icon color** | Color | **Color** colours the icon by condition, **Monochrome** uses the text colour. |
 | **Items** | — | Up to 6 entities shown as buttons at the bottom. |
+| **Info items** | — | Up to 2 entities, each drawn as its icon and value under the weather block; its **Icon** and **Value** fields decide what is shown. |
 | **Show notifications** | On | Show the notification bell. |
 
 ## Cycle cards
@@ -61,7 +62,7 @@ skip to the next card; on the Weather panel you cannot. Only the time card is on
 | Option | Default | Description |
 |--------|---------|-------------|
 | **Show time** | On | The time with the date below it |
-| **Show date** | Off | A separate date card: weekday and day (for example "Mon 16") with the full date below |
+| **Show date** | Off | A separate date card: the weekday and the day (for example "Thu 16") with the clock date format below |
 | **Show outside temperature** | Off | The temperature of the weather entity; skipped when the panel has no weather entity |
 | **Show inside temperature** | Off | The inside temperature, from the **Inside temperature sensor** |
 | **Card entities** | — | Up to 4 entities as extra cards: the value in large letters, the entity's name below. Change them with the item's **Name** and **Value** fields. |

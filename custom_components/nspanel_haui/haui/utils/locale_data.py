@@ -1,77 +1,41 @@
-"""Locale data for date formatting.
+"""Locale data for the date and time formats.
 
-Provides day/month names and format patterns for supported locales.
-Replaces babel.dates.format_date with hardcoded CLDR-based data.
+Provides the day and month names of the supported locales and the date pattern
+each locale suggests.  Every lookup is strict: a locale outside
+`LOCALE_OPTIONS` is a broken setting and raises a KeyError naming it, instead of
+quietly drawing another language's dates.
 """
 
-# Format tokens:
-#   {DOW}   = full weekday name
-#   {DOWA}  = abbreviated weekday name
-#   {DAY}   = day of month (1-31, unpadded)
-#   {MON}   = full month name
-#   {MONA}  = abbreviated month name
-#   {YEAR}  = full year (4-digit)
-
-# The pattern names double as the `date_format_locale` selector's option values,
-# which Home Assistant validates as translation keys (lowercase, no leading or
-# trailing separator) - hence the weekday-only layouts are not CLDR's `E`/`EEEE`.
-LOCALE_PATTERNS = {
-    "sk_SK": {
-        "full": "{DOW} {DAY}. {MON} {YEAR}",
-        "long": "{DAY}. {MON} {YEAR}",
-        "medium": "{DAY}. {MONA} {YEAR}",
-        "short": "{DAY}. {MONA} {YEAR}",
-        "weekday_short": "{DOWA}",
-        "weekday_full": "{DOW}",
-    },
-    "en_US": {
-        "full": "{DOW}, {MON} {DAY}, {YEAR}",
-        "long": "{MON} {DAY}, {YEAR}",
-        "medium": "{MONA} {DAY}, {YEAR}",
-        "short": "{MONA} {DAY}, {YEAR}",  # CLDR uses M/d/yy but we keep names for consistency
-        "weekday_short": "{DOWA}",
-        "weekday_full": "{DOW}",
-    },
-    "de_DE": {
-        "full": "{DOW}, {DAY}. {MON} {YEAR}",
-        "long": "{DAY}. {MON} {YEAR}",
-        "medium": "{DAY}. {MONA} {YEAR}",
-        "short": "{DAY}.{MON}.{YEAR}",  # numeric-ish format
-        "weekday_short": "{DOWA}",
-        "weekday_full": "{DOW}",
-    },
-    "nl_NL": {
-        "full": "{DOW} {DAY} {MON} {YEAR}",
-        "long": "{DAY} {MON} {YEAR}",
-        "medium": "{DAY} {MONA} {YEAR}",
-        "short": "{DAY}-{MON}-{YEAR}",  # numeric-ish
-        "weekday_short": "{DOWA}",
-        "weekday_full": "{DOW}",
-    },
-    "pl_PL": {
-        "full": "{DOW}, {DAY} {MON} {YEAR}",
-        "long": "{DAY} {MON} {YEAR}",
-        "medium": "{DAY} {MONA} {YEAR}",
-        "short": "{DAY}.{MON}.{YEAR}",  # numeric-ish
-        "weekday_short": "{DOWA}",
-        "weekday_full": "{DOW}",
-    },
-    "fr_FR": {
-        "full": "{DOW} {DAY} {MON} {YEAR}",
-        "long": "{DAY} {MON} {YEAR}",
-        "medium": "{DAY} {MONA} {YEAR}",
-        "short": "{DAY}/{MON}/{YEAR}",  # numeric-ish
-        "weekday_short": "{DOWA}",
-        "weekday_full": "{DOW}",
-    },
+# The date pattern a locale suggests: the weekday, the day, the month and the
+# year.  A panel's own pattern and the hub default win over it; it is what
+# "Default (locale-based)" means.
+DATE_DEFAULTS: dict[str, str] = {
+    "en_US": "%A, %B %d, %Y",
+    "de_DE": "%A, %d. %B %Y",
+    "nl_NL": "%A %d %B %Y",
+    "pl_PL": "%A, %d %B %Y",
+    "fr_FR": "%A %d %B %Y",
+    "sk_SK": "%A %d. %B %Y",
 }
 
-# A panel or hub stored before the rename keeps its weekday-only layout instead
-# of silently falling back to the strftime date format.
-LEGACY_PATTERN_NAMES = {
-    "E": "weekday_short",
-    "EEEE": "weekday_full",
-}
+# The clock shown when nothing is set: 24-hour, in every language.
+DEFAULT_TIME_FORMAT = "%H:%M"
+
+
+def date_default(locale: str) -> str:
+    """The date pattern a locale suggests.
+
+    Args:
+        locale: One of ``LOCALE_OPTIONS``.
+
+    Returns:
+        str: The strftime pattern.
+
+    Raises:
+        KeyError: The locale is not one this build knows.
+    """
+    return DATE_DEFAULTS[locale]
+
 
 # Day names indexed by Python weekday (0=Monday, 6=Sunday)
 # Each entry: (full_names_list, abbreviated_names_list)
@@ -262,10 +226,11 @@ def get_day_name(locale: str, weekday: int, abbreviated: bool = False) -> str:
 
     Returns:
         Localized day name string
+
+    Raises:
+        KeyError: The locale is not one this build knows.
     """
-    names = DAY_NAMES.get(locale)
-    if names is None:
-        names = DAY_NAMES["en_US"]
+    names = DAY_NAMES[locale]
     idx = 1 if abbreviated else 0
     return names[idx][weekday]
 
@@ -280,38 +245,10 @@ def get_month_name(locale: str, month: int, abbreviated: bool = False) -> str:
 
     Returns:
         Localized month name string
+
+    Raises:
+        KeyError: The locale is not one this build knows.
     """
-    names = MONTH_NAMES.get(locale)
-    if names is None:
-        names = MONTH_NAMES["en_US"]
+    names = MONTH_NAMES[locale]
     idx = 1 if abbreviated else 0
     return names[idx][month - 1]
-
-
-def normalize_pattern_name(babel_format: str) -> str:
-    """Return the current name of a locale date layout.
-
-    Args:
-        babel_format: A layout name such as "full", or one stored before the
-            weekday layouts became translation keys ("E", "EEEE")
-
-    Returns:
-        The layout's current name
-    """
-    return LEGACY_PATTERN_NAMES.get(babel_format, babel_format)
-
-
-def get_pattern(locale: str, babel_format: str) -> str | None:
-    """Return the token pattern for a given locale and layout name.
-
-    Args:
-        locale: Locale string (e.g. "en_US", "de_DE")
-        babel_format: Layout name (e.g. "full", "weekday_short")
-
-    Returns:
-        Token pattern string, or None if format is not recognized
-    """
-    patterns = LOCALE_PATTERNS.get(locale)
-    if patterns is None:
-        patterns = LOCALE_PATTERNS["en_US"]
-    return patterns.get(normalize_pattern_name(babel_format))

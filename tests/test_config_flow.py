@@ -146,7 +146,6 @@ _make_ha_stubs()
 # Now safe to import
 from custom_components.nspanel_haui import _build_config_dict  # noqa: E402, I001
 from custom_components.nspanel_haui.config_flow import (  # noqa: E402
-    DATE_FORMAT_LOCALE_OPTIONS,
     NSPanelHAUIConfigFlow,
     NSPanelHAUIHubOptionsFlow,
 )
@@ -469,6 +468,16 @@ class TestBuildConfigDict:
         assert result["time_format"] == "%I:%M %p"
         assert result["date_format"] == DEFAULT_CONFIG["date_format"]
         assert "unrelated" not in result
+
+    def test_a_hub_saved_before_the_one_date_format_keeps_its_date(self):
+        """The stored pattern wins over the retired layout and reaches the root."""
+        result = _build_config_dict(
+            {"name": "hub", "devices": [{"name": "dev1"}]},
+            device_name="dev1",
+            hub_options={"date_format": "%d.%m.%Y", "date_format_locale": "full"},
+        )
+
+        assert result["date_format"] == "%d.%m.%Y"
 
     def test_hub_name_supersedes_the_name_the_entry_was_created_with(self):
         """A hub renamed through Home Assistant's options flow names the config."""
@@ -914,76 +923,62 @@ class TestHubOptionsFlow:
 
     def test_the_form_prefills_the_built_in_defaults(self):
         """An untouched hub shows what a panel inherits today."""
+        from custom_components.nspanel_haui.haui.device_config import FORMAT_OPTION_KEYS
         from custom_components.nspanel_haui.haui.mapping.const import DEFAULT_CONFIG
 
         result = self._run(self._make_flow(_OptionsEntry()).async_step_init())
 
         values = _form_values(result)
         assert values["name"] == "NSPanel HAUI Hub"
-        assert values["time_format"] == DEFAULT_CONFIG["time_format"]
-        assert values["date_format"] == DEFAULT_CONFIG["date_format"]
-        assert values["date_format_locale"] == DEFAULT_CONFIG["date_format_locale"]
+        for key in FORMAT_OPTION_KEYS:
+            assert values[key] == DEFAULT_CONFIG[key] == "", key
 
     def test_the_form_prefills_the_stored_options(self):
         """A saved option is shown as saved, not as the built-in default."""
-        entry = _OptionsEntry(options={"time_format": "%I:%M %p", "date_format_locale": "long"})
+        entry = _OptionsEntry(options={"time_format": "%I:%M %p", "date_format": "%A, %d. %B %Y"})
 
         result = self._run(self._make_flow(entry).async_step_init())
 
         values = _form_values(result)
         assert values["time_format"] == "%I:%M %p"
-        assert values["date_format_locale"] == "long"
+        assert values["date_format"] == "%A, %d. %B %Y"
 
-    def test_the_form_prefills_a_layout_saved_before_the_rename(self):
-        """A hub saved with the old weekday layout keeps it, under its new name."""
-        entry = _OptionsEntry(options={"date_format_locale": "E"})
+    def test_the_form_prefills_a_hub_saved_before_the_one_date_format(self):
+        """A stored date pattern is shown as the date format it now is."""
+        entry = _OptionsEntry(options={"date_format": "%d.%m.%Y"})
 
         result = self._run(self._make_flow(entry).async_step_init())
 
-        assert _form_values(result)["date_format_locale"] == "weekday_short"
+        assert _form_values(result)["date_format"] == "%d.%m.%Y"
 
-    def test_the_form_offers_the_editor_s_locale_date_layouts(self):
-        """The editor's per-device dropdown and this form offer the same layouts."""
-        integration = Path(__file__).parent.parent / "custom_components" / "nspanel_haui"
-        source = (integration / "frontend" / "views" / "device-settings.js").read_text(
-            encoding="utf-8"
-        )
+    def test_the_editor_edits_every_format_this_form_sets(self):
+        """The editor's fields and this form cover the same formats."""
+        from custom_components.nspanel_haui.haui.device_config import FORMAT_OPTION_KEYS
 
-        missing = [
-            value for value in DATE_FORMAT_LOCALE_OPTIONS if f'value: "{value}"' not in source
-        ]
+        root = Path(__file__).parent.parent
+        source = (
+            root
+            / "custom_components"
+            / "nspanel_haui"
+            / "frontend"
+            / "views"
+            / "device-settings.js"
+        ).read_text(encoding="utf-8")
+
+        missing = [key for key in FORMAT_OPTION_KEYS if f'"dc-{key}"' not in source]
         assert missing == []
 
-        # The selector's option values are translation keys, so every catalog the
-        # form is served in has to name exactly these layouts: one left behind
-        # renders a blank choice in that language.
-        catalogs = [
-            integration / "strings.json",
-            *sorted((integration / "translations").glob("*.json")),
-        ]
-        for catalog in catalogs:
-            options = (
-                json.loads(catalog.read_text(encoding="utf-8"))
-                .get("selector", {})
-                .get("date_format_locale", {})
-                .get("options", {})
-            )
-            assert sorted(options) == sorted(DATE_FORMAT_LOCALE_OPTIONS), catalog.name
-
-    def test_every_offered_layout_has_a_pattern_in_every_locale(self):
-        """An offered layout renders, instead of falling back to the strftime format."""
+    def test_every_locale_has_a_default_date_pattern(self):
+        """A panel nobody translated falls back, instead of drawing strftime's %x."""
+        from custom_components.nspanel_haui.haui.device_config import LOCALE_OPTIONS
         from custom_components.nspanel_haui.haui.utils.locale_data import (
-            LOCALE_PATTERNS,
-            get_pattern,
+            DEFAULT_TIME_FORMAT,
+            date_default,
         )
 
-        missing = [
-            (locale, name)
-            for locale in LOCALE_PATTERNS
-            for name in DATE_FORMAT_LOCALE_OPTIONS
-            if get_pattern(locale, name) is None
-        ]
+        missing = [locale for locale, _label in LOCALE_OPTIONS if not date_default(locale)]
         assert missing == []
+        assert DEFAULT_TIME_FORMAT
 
     def test_saving_renames_the_hub_and_stores_the_formats_once(self):
         """One entry write: the title carries the name, the options the formats."""
@@ -994,8 +989,7 @@ class TestHubOptionsFlow:
                 {
                     "name": "  Downstairs  ",
                     "time_format": "%I:%M %p",
-                    "date_format": "",
-                    "date_format_locale": "long",
+                    "date_format": "%d.%m.",
                     "unknown_field": "dropped",
                 }
             )
@@ -1004,11 +998,14 @@ class TestHubOptionsFlow:
         assert flow.hass.config_entries.updates == [
             {
                 "title": "Downstairs",
-                "options": {"time_format": "%I:%M %p", "date_format_locale": "long"},
+                "options": {"time_format": "%I:%M %p", "date_format": "%d.%m."},
             }
         ]
         assert result["type"] == "create_entry"
-        assert result["data"] == {"time_format": "%I:%M %p", "date_format_locale": "long"}
+        assert result["data"] == {
+            "time_format": "%I:%M %p",
+            "date_format": "%d.%m.",
+        }
 
     def test_a_blank_name_keeps_the_form_open(self):
         """A hub without a name is not saved, and nothing is written."""
@@ -1025,6 +1022,18 @@ class TestHubOptionsFlow:
         flow = self._make_flow(_OptionsEntry())
 
         result = self._run(flow.async_step_init({"name": "Hub", "time_format": "HH:MM"}))
+
+        assert result["type"] == "form"
+        assert result["errors"] == {"base": "invalid_format"}
+        assert flow.hass.config_entries.updates == []
+
+    def test_a_date_format_without_a_directive_keeps_the_form_open(self):
+        """Every format field is validated, not only the time."""
+        flow = self._make_flow(_OptionsEntry())
+
+        result = self._run(
+            flow.async_step_init({"name": "Hub", "date_format": "Saturday, 14. March 2026"})
+        )
 
         assert result["type"] == "form"
         assert result["errors"] == {"base": "invalid_format"}

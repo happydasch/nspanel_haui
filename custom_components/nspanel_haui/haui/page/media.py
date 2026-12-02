@@ -100,6 +100,14 @@ class MediaPage(HAUIPage):
                 section=_("Media Player"),
             ),
             PageOption(
+                key="show_cover_art",
+                kind="bool",
+                default=True,
+                label=_("Show cover art"),
+                description=_("Paint the player's cover art in the sleeve instead of its icon."),
+                section=_("Media Player"),
+            ),
+            PageOption(
                 key="volume_step",
                 kind="int",
                 default=VOLUME_STEP_DEFAULT,
@@ -280,12 +288,14 @@ class MediaPage(HAUIPage):
         self.set_media_item(item)
         # set title
         self._title = self._panel_title(panel, item, self.translate("Media"))
-        # a panel whose firmware has no draw action cannot paint a cover; it gets
-        # the icon instead, and says once why
-        self._cover_supported = firmware_supports_draw_runs(
+        # a panel can turn the cover art off, and a panel whose firmware has no draw
+        # action cannot paint one: both keep the icon in the sleeve, and only the
+        # firmware says why - the panel that turned it off asked for this
+        show_cover = bool(self.option(panel, "show_cover_art"))
+        self._cover_supported = show_cover and firmware_supports_draw_runs(
             (self.app.device.device_info or {}).get("yaml_version")
         )
-        if not self._cover_supported:
+        if show_cover and not self._cover_supported:
             self.log(
                 "media cover: this panel's firmware cannot draw an image, so the icon "
                 "stays in place of the player's cover art. Update the firmware to show it.",
@@ -392,6 +402,10 @@ class MediaPage(HAUIPage):
         issued in the same render would land under the pass. ``_cover_ready`` starts
         that pass and ``_cover_drawn`` settles it; nothing else writes the sleeve, and
         the icon only comes back through ``_show_icon``, which cuts the pass first.
+
+        A panel that turns the cover art off (``show_cover_art``) never claims the
+        sleeve: ``_cover_supported`` is false for it, so the icon is what gets written
+        here and no picture is fetched at all.
         """
         item = self._media_item
         if item is None:

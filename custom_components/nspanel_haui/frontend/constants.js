@@ -57,7 +57,6 @@ export const DEVICE_CONFIG_DEFAULTS = {
   auto_navigate_home_timeout: 0,
   time_format: "",
   date_format: "",
-  date_format_locale: "",
   theme_id: "dark",
   gestures: [
     { swipes: ["swipe_left"], action: "next_panel", timeframe: 3 },
@@ -162,9 +161,10 @@ export function isPortraitModel(displayModel) {
 }
 
 /**
- * Time format presets for the device config dialog.  An empty string value
- * means "inherit the hub-level default" (matching DEVICE_CONFIG).  Built per
- * call, so the labels follow the language the editor loaded.
+ * Time format presets for the device config dialog.  The same pattern draws every
+ * clock and every timestamp's time.  An empty string value means "Default": the
+ * built-in 24-hour clock.  Built per call, so the labels follow the language the
+ * editor loaded.
  * @returns {{value: string, label: string}[]}
  */
 export function timeFormatOptions() {
@@ -177,18 +177,20 @@ export function timeFormatOptions() {
 }
 
 /**
- * Date format presets for the device config dialog.  An empty string value
- * means "inherit the hub-level default".  Built per call, so the labels follow
- * the language the editor loaded.
+ * Date format presets.  An empty string value means "Default": the date the
+ * language suggests.  Built per call, so the labels follow the language the
+ * editor loaded.
  * @returns {{value: string, label: string}[]}
  */
 export function dateFormatOptions() {
   return [
     { value: "", label: t("Default (locale-based)") },
-    { value: "%m/%d/%Y", label: t("US numeric (03/14/2026)") },
-    { value: "%B %d, %Y", label: t("US long (March 14, 2026)") },
+    { value: "%d.%m.", label: t("Day and month (14.03.)") },
     { value: "%d.%m.%Y", label: t("European numeric (14.03.2026)") },
-    { value: "%Y-%m-%d", label: t("ISO (2026-03-14)") },
+    { value: "%m/%d/%Y", label: t("US numeric (03/14/2026)") },
+    { value: "%b %d, %Y", label: t("US long (Mar 14, 2026)") },
+    { value: "%d %B %Y", label: t("Month name (14 March 2026)") },
+    { value: "%A, %d. %B %Y", label: t("Long with weekday (Saturday, 14. March 2026)") },
   ];
 }
 

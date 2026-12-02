@@ -147,8 +147,12 @@ def test_a_date_or_time_state_is_shown_in_the_device_formats(
 
 
 def test_a_date_follows_the_language_while_the_formats_are_left_at_default() -> None:
-    assert _value("date.holiday", "2026-12-24", locale="de_DE") == "Donnerstag, 24. Dezember 2026"
+    """Default is the language's own long date and a 24-hour clock, for every row."""
+    assert _value("date.holiday", "2026-12-24") == "Thursday, December 24, 2026"
+    assert _value("date.holiday", "2026-12-24", locale="de_DE") == ("Donnerstag, 24. Dezember 2026")
+    assert _value("date.holiday", "2026-12-24", locale="pl_PL") == "czwartek, 24 grudnia 2026"
     assert _value("time.wake_up", "18:45:00") == "18:45"
+    assert _value("time.wake_up", "18:45:00", locale="de_DE") == "18:45"
 
 
 def test_a_timestamp_sensor_without_a_date_shows_its_state_like_any_sensor() -> None:

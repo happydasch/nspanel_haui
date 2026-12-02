@@ -44,8 +44,8 @@ substitutions:
   tft_update_url: https://github.com/happydasch/nspanel_haui/raw/master/nextion/nspanel_haui.tft
 
 # Vendored nextion override (local source, so CI and the release build validate
-# this checkout); remove it once every fix in nextion_patch/README.md ships in a
-# released ESPHome.
+# this checkout); remove it once the TFT upload first-chunk reset in
+# nextion_patch/README.md ships in a released ESPHome.
 external_components:
   - source:
       type: local

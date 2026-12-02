@@ -93,6 +93,14 @@ export class PanelSession {
     // Widget name -> entity id on the current page, for the hover tooltip.
     this.entityMap = {};
     this.iconChars = {};
+    /**
+     * What the app's camera stream is doing, as the hub reports it: the numbers
+     * the Diagnostics card shows in Simulated mode, where this app draws the
+     * preview (Live mode reads the panel's own status instead). Null while no
+     * camera streams on the app.
+     * @type {object|null}
+     */
+    this.cameraStream = null;
     this._queue = [];
     this._unsubscribe = null;
     this._sendChain = Promise.resolve();
@@ -233,6 +241,13 @@ export class PanelSession {
         break;
       case 'entities':
         this.entityMap = message.map;
+        break;
+      case 'camera_stream':
+        // The stream this app draws, for the Diagnostics card: a Simulated
+        // preview's picture is the virtual app's, and the panel's own status has
+        // nothing to say about it.
+        this.cameraStream = message.stream || null;
+        this.onUpdate();
         break;
       case 'physical': {
         const physical = {

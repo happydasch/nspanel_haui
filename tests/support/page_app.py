@@ -187,6 +187,10 @@ class PageApp:
     def config_entry_ids(self, domain: str) -> list[str]:
         return self.config_entries.get(domain, [])
 
+    def find_entity_id(self, domain: str, original_name: str) -> str | None:
+        """The hub resolves an ESPHome entity by its authored name; the fake has none."""
+        return None
+
     @property
     def cmds(self) -> list[str]:
         return self.controller["esphome"].cmds

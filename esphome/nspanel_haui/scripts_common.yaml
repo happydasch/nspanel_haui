@@ -116,16 +116,11 @@ script:
           id(haui_rtttl).stop();
 
   # Start a TFT upload: suspend activities, set the URL, run the blocking upload.
-  # The upload reboots the panel on success (so there is no success event); a
-  # failure publishes why, so the Hub reports it instead of timing out.
-  #
-  # The transfer runs at the rate the display link runs at, 921600 with a current
-  # TFT. A display that answers commands but cannot sustain a transfer at that
-  # rate is retried once at 115200, which every TFT before 0.4.6 and the stock
-  # one use: a failed transfer leaves the display waiting for data, so the retry
-  # power-cycles it first. Only the display's own failures are retried - a
-  # download or heap error repeats at any rate, and a retry costs another full
-  # transfer.
+  # The upload reboots the panel on success (so there is no success event). At
+  # high speed it may fail on a display that cannot hold the transfer; the
+  # display is then power-cycled and the same file is sent at 115200, which every
+  # Nextion can take. The retry re-arms the hub's install timeout, and a failure
+  # that is still there publishes one generic event (the component logs why).
   - id: prepare_tft_upload
     parameters:
       url: std::string
@@ -135,48 +130,35 @@ script:
           id(haui_disp).set_tft_url(url.c_str());
           id(publish_event_native).execute("esphome.tft_upload_started", url);
       - script.execute: suspend_activities
-      # The upload blocks the main loop, so its acknowledged position is
-      # published from inside the transfer: `homeassistant.event` writes
-      # straight to the API socket, which the Hub reads while the panel is busy.
-      # The component coalesces the reports to one per 5 % of the file, so this
-      # is ~20 events, not one per 4 KB chunk. The Hub derives the remaining
-      # time from their rate; a firmware that sends none is measured from
-      # nothing rather than guessed.
-      - lambda: |-
-          id(haui_disp).add_upload_progress_callback([](uint32_t sent, uint32_t total) {
-            char payload[32];
-            snprintf(payload, sizeof(payload), "%" PRIu32 ",%" PRIu32, sent, total);
-            id(publish_event_native).execute("esphome.tft_upload_progress", std::string(payload));
-          });
-      - lambda: |-
-          id(haui_disp).upload_tft();
-      # Only a failure gets here: a successful upload reboots the panel.
       - if:
           condition:
-            lambda: |-
-              return id(haui_disp).tft_upload_display_fault() &&
-                     id(haui_uart).get_baud_rate() > 115200;
+            lambda: return !id(haui_disp).upload_tft();
           then:
-            - lambda: |-
-                ESP_LOGW("haui",
-                         "Transfer at %" PRIu32 " bps failed (%s); power-cycling "
-                         "the display and retrying at 115200 bps",
-                         id(haui_uart).get_baud_rate(),
-                         id(haui_disp).tft_upload_error().c_str());
-                // The Hub re-arms its install timeout on every start event, so a
-                // retry that outlives the first window is still an install.
-                id(publish_event_native).execute("esphome.tft_upload_started", url);
-            - switch.turn_off: screen_power
-            - delay: 2s
-            - switch.turn_on: screen_power
-            - delay: 3s
-            - lambda: |-
-                id(haui_disp).upload_tft(115200);
-      - if:
-          condition:
-            lambda: return !id(haui_disp).tft_upload_error().empty();
-          then:
-            - lambda: |-
-                auto reason = id(haui_disp).tft_upload_error();
-                ESP_LOGE("haui", "TFT upload failed: %s", reason.c_str());
-                id(publish_event_native).execute("esphome.tft_upload_failed", reason);
+            - if:
+                condition:
+                  lambda: return id(haui_uart).get_baud_rate() > 115200;
+                then:
+                  - lambda: |-
+                      ESP_LOGW("haui",
+                               "TFT upload at %" PRIu32 " bps failed; retrying at 115200 bps",
+                               id(haui_uart).get_baud_rate());
+                      id(publish_event_native).execute("esphome.tft_upload_started", url);
+                  # A failed transfer leaves the display waiting for data, and a
+                  # fresh boot returns it to its power-on defaults.
+                  - switch.turn_off: screen_power
+                  - delay: 2s
+                  - switch.turn_on: screen_power
+                  - delay: 3s
+                  # Power-on defaults answer no `get`; ask for the results the
+                  # upload handshake waits for, as the boot scan's probe does.
+                  - lambda: |-
+                      id(haui_disp).send_command_printf("bkcmd=3");
+                  - delay: 300ms
+                  - lambda: |-
+                      if (!id(haui_disp).upload_tft(115200)) {
+                        ESP_LOGE("haui", "TFT upload failed at 115200 bps");
+                        id(publish_event_native).execute("esphome.tft_upload_failed", "");
+                      }
+                else:
+                  - lambda: |-
+                      id(publish_event_native).execute("esphome.tft_upload_failed", "");

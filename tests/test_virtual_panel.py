@@ -36,7 +36,7 @@ from custom_components.nspanel_haui.haui.page.unlock import UnlockPage
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
 from custom_components.nspanel_haui.haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
 from custom_components.nspanel_haui.hub import camera_stream
-from custom_components.nspanel_haui.web.preview import panel_cards
+from custom_components.nspanel_haui.web.preview import panel_cards, virtual_app
 from custom_components.nspanel_haui.web.preview.sample_data import sample_snapshot
 from custom_components.nspanel_haui.web.preview.virtual_app import InertUpdateController
 from custom_components.nspanel_haui.web.preview.virtual_panel import VirtualPanelHost
@@ -1331,6 +1331,87 @@ def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
         _run(env, host.async_stop())
 
 
+def _camera_page_env(env, monkeypatch, *, report_interval=None):
+    """A device whose home panel is a camera, with one viewer and a snapshot stub."""
+
+    if report_interval is not None:
+        monkeypatch.setattr(virtual_app, "STREAM_REPORT_INTERVAL", report_interval)
+    panel = {"type": "camera", "key": "front", "item": {"item": "camera.front"}}
+    env._states["camera.front"] = _State("idle", {"friendly_name": "Front"})
+    env.async_create_task = env.loop.create_task
+    image = BytesIO()
+    Image.new("RGB", (64, 48), (255, 0, 0)).save(image, format="PNG")
+
+    async def snapshot(_stream):
+        return image.getvalue()
+
+    monkeypatch.setattr(camera_stream.CameraStream, "_snapshot", snapshot)
+    messages: list[dict] = []
+    host = _open(env, _config([panel], home_panel="front"), messages.append)
+    return host, messages
+
+
+def _stream_reports(messages):
+    """The camera-stream reports a viewer received (``{"type": "camera_stream"}``)."""
+    return [message for message in messages if message["type"] == "camera_stream"]
+
+
+def _publish(env, host, command):
+    """Send one display command through the app's controller, as a page does."""
+    _run(
+        env,
+        host.app.async_run_on_worker(
+            lambda: host.app.controller["esphome"].send_cmd("send_command", command)
+        ),
+    )
+
+
+def test_a_simulated_camera_stream_reports_its_numbers_to_the_editor(env, monkeypatch):
+    """The Diagnostics card reads a camera stream's numbers from a status payload.
+
+    The panel's own app answers that poll, and a Simulated preview draws on the
+    virtual app instead: the numbers of the picture in front of the user are the
+    virtual app's, so the preview is told them with its display output - and told
+    that the stream is gone when it ends, or the card would keep numbers nobody
+    is drawing any more.
+    """
+    # The report is held back to one a second for the card's sake; a test drives
+    # every message itself.
+    host, messages = _camera_page_env(env, monkeypatch, report_interval=0.0)
+    try:
+        _wait(lambda: any(command.startswith("fill ") for command in _commands(messages)))
+        _wait(lambda: any(report["stream"] for report in _stream_reports(messages)))
+        stream = _stream_reports(messages)[-1]["stream"]
+        assert stream["entity"] == "camera.front"
+        assert stream["fps"] == QUALITY[DEFAULT_QUALITY].fps
+        rect = picture_rect(False)
+        assert stream["rect"] == {"x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h}
+        _run(env, camera_stream.stop_stream(host.app))
+        _publish(env, host, "vis tView,1")
+        _wait(lambda: _stream_reports(messages)[-1]["stream"] is None)
+    finally:
+        _run(env, camera_stream.stop_stream(host.app))
+        _run(env, host.async_stop())
+
+
+def test_a_camera_stream_is_reported_once_a_second(env, monkeypatch):
+    """A frame's numbers move several times a second, and the editor draws the
+    Diagnostics card again for each report of them: the numbers go out once a
+    second, not once a frame."""
+    clock = [1000.0]
+    monkeypatch.setattr(virtual_app, "monotonic", lambda: clock[0])
+    host, messages = _camera_page_env(env, monkeypatch)
+    try:
+        _wait(lambda: any(report["stream"] for report in _stream_reports(messages)))
+        reports = len(_stream_reports(messages))
+        _publish(env, host, "vis tView,1")
+        _publish(env, host, "vis tView,0")
+        assert len(_stream_reports(messages)) == reports
+    finally:
+        _run(env, camera_stream.stop_stream(host.app))
+        _run(env, host.async_stop())
+
+
 def _camera_frame(host, panel):
     """Plan a camera card's picture the way ``async_render`` does."""
     return panel_cards._async_camera_frame(getattr(host, "app", None), host._panel_source, panel)
@@ -1997,6 +2078,9 @@ class _DrawApp:
     """Just enough app for the sandbox firmware's draw path: its timers fire by hand."""
 
     def __init__(self):
+        # A camera stream is looked up by its app's name (``stream_snapshot``): the
+        # firmware proxy reports the stream of the app it plays for.
+        self.name = "draw-app"
         self.timers: dict[str, Callable[..., None]] = {}
         self.events: list[dict] = []
         self.controller: dict = {}

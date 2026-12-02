@@ -2,6 +2,7 @@ import './support/browser.mjs';
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   dateFormatOptions,
@@ -10,6 +11,11 @@ import {
   logLevelOptions,
   timeFormatOptions,
 } from '../../custom_components/nspanel_haui/frontend/constants.js';
+
+/** The presets Python offers, the list the fixture pins for both sides. */
+const PRESETS = JSON.parse(
+  readFileSync(new URL('../fixtures/format_presets.json', import.meta.url), 'utf8'),
+);
 
 test('the display model dropdown offers the two effective layouts', () => {
   // A US panel mounted landscape is functionally the default landscape layout
@@ -22,23 +28,28 @@ test('the display model dropdown offers the two effective layouts', () => {
   assert.ok(displayModelOptions().some((o) => o.value === 'us'));
 });
 
-test('time and date format presets include US 12-hour and US date forms', () => {
-  assert.ok(
-    timeFormatOptions().some((o) => o.value === '%I:%M %p'),
-    'US 12-hour AM/PM preset',
-  );
-  assert.ok(timeFormatOptions().some((o) => o.value === '%H:%M'));
-  assert.ok(dateFormatOptions().some((o) => o.value === '%m/%d/%Y'), 'US numeric date');
-  assert.ok(dateFormatOptions().some((o) => o.value === '%B %d, %Y'), 'US long date');
-  // Empty value = inherit hub default
+test('the presets are the ones Python offers', () => {
+  // Same order and values as FORMAT_PRESETS in haui/device_config.py: a user's
+  // saved pattern has to read the same in both places.
+  const values = (options) => options().map((option) => option.value).filter(Boolean);
+  assert.deepEqual(values(timeFormatOptions), PRESETS.time);
+  assert.deepEqual(values(dateFormatOptions), PRESETS.date);
+});
+
+test('every format list starts at Default', () => {
+  // Empty means the locale's own pattern, so the first entry is always Default.
   assert.equal(timeFormatOptions()[0].value, '');
   assert.equal(dateFormatOptions()[0].value, '');
 });
 
-test('device config defaults carry the new keys', () => {
+test('the device config defaults carry the two format keys', () => {
   assert.equal(DEVICE_CONFIG_DEFAULTS.display_model, 'eu');
-  assert.equal(DEVICE_CONFIG_DEFAULTS.time_format, '');
-  assert.equal(DEVICE_CONFIG_DEFAULTS.date_format, '');
+  for (const key of ['time_format', 'date_format']) {
+    assert.equal(DEVICE_CONFIG_DEFAULTS[key], '', key);
+  }
+  assert.equal(DEVICE_CONFIG_DEFAULTS.date_format_short, undefined);
+  assert.equal(DEVICE_CONFIG_DEFAULTS.clock_date_level, undefined);
+  assert.equal(DEVICE_CONFIG_DEFAULTS.date_format_locale, undefined);
   assert.equal(DEVICE_CONFIG_DEFAULTS.idle_panel_extra, '');
   assert.equal(DEVICE_CONFIG_DEFAULTS.stale_data_seconds, 0);
   assert.equal(DEVICE_CONFIG_DEFAULTS.log_level, 'INFO');

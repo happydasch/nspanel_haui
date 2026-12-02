@@ -13,7 +13,7 @@ from homeassistant.components.http.decorators import require_admin
 from homeassistant.helpers.http import HomeAssistantView
 
 from ..haui.config_models import PanelValidationError, validate_device_config, validate_panels
-from ..haui.device_config import DEVICE_CONFIG_FIELDS
+from ..haui.device_config import DEVICE_CONFIG, DEVICE_CONFIG_FIELDS
 from ..haui.mapping.color import BUILTIN_THEMES, validate_themes
 from ..hub.esphome_helpers import lookup_device_registry_name
 from ..hub.storage import (
@@ -139,7 +139,7 @@ def _device_yaml_data(dev_data: dict[str, Any], store_data: dict[str, Any]) -> d
     result = _strip_empty_configs(dev_data)
     config = result.get("config", {})
     themes = store_data.get("themes", {})
-    active_id = config.get("theme_id", "dark")
+    active_id = config.get("theme_id", DEVICE_CONFIG["theme_id"])
     used = {
         active_id,
         *(
@@ -319,7 +319,7 @@ class DeviceSettingsView(HomeAssistantView):
             store_dev = _store_device(data, device)
             _keep_skipped_firmware_version(known, store_dev.get("config") or {})
 
-            theme_id = known.get("theme_id", "dark")
+            theme_id = known.get("theme_id", DEVICE_CONFIG["theme_id"])
             if theme_id not in {**data.get("themes", {}), **BUILTIN_THEMES}:
                 raise ApiError(f"Unknown color theme {theme_id!r}", 400)
 

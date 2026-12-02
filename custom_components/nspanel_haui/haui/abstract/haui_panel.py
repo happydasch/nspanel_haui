@@ -38,7 +38,7 @@ class HAUIPanel(HAUIConfigAccess):
     @property
     def theme(self) -> Theme:
         """This panel's theme override, or the device theme."""
-        theme_id = self.get("theme_id", "")
+        theme_id = self.get("theme_id")
         return self.app.theme_library.theme(theme_id) if theme_id else self.app.theme
 
     def get_type(self) -> str:
@@ -58,7 +58,7 @@ class HAUIPanel(HAUIConfigAccess):
         Returns:
             bool: True if the panel should appear in navigation
         """
-        return self.get_state("show_in_navigation", self.get("show_in_navigation", True))
+        return self.get_state("show_in_navigation", self.get("show_in_navigation"))
 
     def get_title(self, default_title: str | None = None) -> str:
         """Returns the title of this panel.
@@ -76,7 +76,7 @@ class HAUIPanel(HAUIConfigAccess):
         """
         if default_title is None:
             default_title = self._get_type_label()
-        title = self.get("title", "")
+        title = self.get("title")
         if title == "":
             title = default_title
         return title

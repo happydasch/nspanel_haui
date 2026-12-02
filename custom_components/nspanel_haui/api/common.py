@@ -12,6 +12,7 @@ from aiohttp import web
 from homeassistant.helpers.http import HomeAssistantView
 
 from ..const import DOMAIN
+from ..haui.device_config import DEVICE_CONFIG
 from ..haui.mapping.color import BUILTIN_THEMES
 
 _LOGGER = logging.getLogger(__name__)
@@ -178,7 +179,7 @@ def used_theme_ids(store: dict[str, Any]) -> set[str]:
             continue
         config = device.get("config", {})
         if isinstance(config, dict):
-            theme_id = config.get("theme_id", "dark")
+            theme_id = config.get("theme_id", DEVICE_CONFIG["theme_id"])
             if isinstance(theme_id, str) and theme_id:
                 used.add(theme_id)
         for panel in device.get("panels", []):

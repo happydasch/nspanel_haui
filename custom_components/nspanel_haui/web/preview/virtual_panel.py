@@ -19,6 +19,7 @@ from typing import Any
 
 from ...haui.mapping.const import ESPEvent, ESPResponse
 from ...haui.version import get_integration_version
+from ...hub.camera_stream import stream_snapshot
 from . import panel_cards
 from .home_stream import HomeStream
 from .panel_follow import PanelFollow
@@ -205,6 +206,11 @@ class VirtualPanelHost:
             sink({"type": "idle", "active": proxy.idle})
             sink({"type": "entities", "map": proxy.entities})
         sink({"type": "sandbox", "changed": self.app.sandbox.has_changes})
+        stream = stream_snapshot(self.app)
+        if stream is not None:
+            # A viewer that attaches while a camera streams starts with the
+            # numbers the card would otherwise wait a beat for.
+            sink({"type": "camera_stream", "stream": stream})
         page = self.app.controller["navigation"].page
         if page is not None:
             sink({"type": "commands", "commands": page.load_commands})

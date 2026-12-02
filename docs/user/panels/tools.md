@@ -69,7 +69,7 @@ A keypad for an `alarm_control_panel` entity and up to 4 buttons for its arm mod
 | **Keypad button background**, **Keypad text color** | Your own keypad colours. Empty uses the selected theme. |
 | **Hidden arm modes** | Arm modes that are not offered, even if the entity supports them. |
 | **Show action icons** | Show an icon in front of each action when there is room. |
-| **Arm and disarm button colors** | Your own text and background colours for the action buttons. Empty uses the selected theme. |
+| **Arm and disarm button colors** | Four fields — **Arm button text color**, **Arm button background**, **Disarm button text color** and **Disarm button background** — for the action buttons. Empty uses the selected theme. |
 
 | Part | Description |
 |------|-------------|

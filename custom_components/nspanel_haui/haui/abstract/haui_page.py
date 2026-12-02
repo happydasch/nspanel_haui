@@ -504,11 +504,6 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
             add(component, item)
         return result
 
-    def _entity_ids(self, values: list) -> list[str]:
-        """Entity IDs of the string-or-dict config values that have one."""
-        ids = (self._extract_entity_id(value) for value in values)
-        return [entity_id for entity_id in ids if entity_id]
-
     def _item_from_ref(self, value: Any) -> HAUIItem | None:
         """Build an item for a string-or-dict entity reference, or None if it has no ID."""
         entity_id = self._extract_entity_id(value)

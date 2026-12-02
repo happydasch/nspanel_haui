@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import zoneinfo
 from datetime import datetime
 from functools import partial
 from typing import Any
@@ -14,7 +15,7 @@ from ..abstract.mixins.cycle_cards_mixin import CARD_OPTIONS, Card, CardBox, Cyc
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icon_mapping import WEATHER_MAPPING
 from ..mapping.icons import ICO_MESSAGE
-from ..utils.datetime import format_datetime
+from ..utils.datetime import format_date
 from ..utils.icon import get_icon, parse_icon
 from ..utils.text import TextBox
 from ..utils.value import format_number
@@ -438,7 +439,16 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
         forecast_val = getattr(self.COMPONENTS, f"f{forecast_idx}_val")
         forecast_subval = getattr(self.COMPONENTS, f"f{forecast_idx}_subval")
         fdate = dp.parse(data["datetime"])
-        name = format_datetime(fdate, "%a", "E", self.get_locale())
+        if fdate.tzinfo is not None:
+            # A stored forecast time is shown in Home Assistant's time zone, like
+            # every other timestamp the panels draw.
+            fdate = fdate.astimezone(zoneinfo.ZoneInfo(self.app.get_timezone()))
+        # An hourly row is labelled with its time; a daily row with its weekday,
+        # the only form that fits the narrow label widget.
+        if self._forecast_type == "hourly":
+            name = self.app.device.format_time(fdate)
+        else:
+            name = format_date(fdate, "%a", self.get_locale())
         condition = data.get("condition", "")
         icon = WEATHER_MAPPING.get(condition, "")
         icon = get_icon(icon) or ""

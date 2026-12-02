@@ -80,7 +80,10 @@ export function onPreviewState(host, event) {
   }
   if (!previous || previous.idle !== detail.idle || previous.ready !== detail.ready
       || previous.canInteract !== detail.canInteract || previous.mode !== detail.mode
-      || previous.sandboxChanged !== detail.sandboxChanged) {
+      || previous.sandboxChanged !== detail.sandboxChanged
+      // A streaming camera reports its numbers about once a second: the
+      // Diagnostics card is redrawn for each of them.
+      || previous.cameraStream !== detail.cameraStream) {
     host.requestUpdate();
   }
 }
@@ -180,6 +183,14 @@ export function renderDeviceScreen(host) {
   });
   const preview = state.ui.preview;
   const previewState = host.__previewState || {};
+  const simulated = (previewState.mode || preview.mode) !== 'live';
+  // The Diagnostics card describes the app the preview shows. In Simulated mode
+  // that is the device's virtual app: its camera stream draws the preview, and the
+  // device's own status knows nothing about it, so the numbers the preview session
+  // reports take the place of the status' own.
+  const shownStatus = simulated && status
+    ? { ...status, camera_stream: previewState.cameraStream || null }
+    : status;
   // Every open sidebar stays rendered and the topmost one is shown, so a nested
   // editor keeps the draft below it.
   const sidebarKinds = state.ui.overlays.map((overlay) => overlay.kind).filter(isSidebarOverlayKind);
@@ -260,7 +271,7 @@ export function renderDeviceScreen(host) {
     ? panelSideCard(host._panelSideModel(device, status))
     : deviceDetails({
           name,
-          status,
+          status: shownStatus,
           statusError: host._deviceStatusError,
           hass: host.hass,
           onLogs: () => host._openLogs(name),
@@ -272,7 +283,7 @@ export function renderDeviceScreen(host) {
             device.config.theme_id, host._builtinThemes, host._customThemes,
           ),
           onEditTheme: () => host._openTheme(device.config.theme_id),
-          onCopyReport: () => host._copyDiagnostics(name, status),
+          onCopyReport: () => host._copyDiagnostics(name, shownStatus),
           detailsExpanded: host._detailsExpanded,
           onToggleDetails: () => host._toggleDetails(),
           diagnosticsExpanded: host._diagnosticsExpanded,

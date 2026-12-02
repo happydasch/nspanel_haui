@@ -80,6 +80,16 @@ The header icon is a green check or an alert with the number of issues: the pane
   page, disconnects, late heartbeats, the entities of the current page) and **Copy report**, a text
   report for a bug report without network name, IP address or entity ids — it repeats the display
   link as a `Display link: … bps` line.
+
+While a camera stream runs, the card carries a **Camera stream** group as well: the frames a second
+the panel confirmed against the rate its **Picture quality** asks for, the block size the display is
+at against the one the page gave it, what a frame costs (**Fills a frame**, **Snapshot**, **Plan**,
+**Draw time**), and the **Still frames** and **Frames dropped** counters. They are the numbers
+**Copy report** puts in a bug report ([Camera panel](../panels/entities.md#camera)). In **Simulated**
+mode they are the preview's own stream — the app the preview draws with, whose picture the panel's
+status knows nothing about — so a camera panel can be judged from the editor while the panel shows
+something else; **Copy report** carries those numbers then, and the panel's own in **Live** mode.
+
 ### Backups
 
 **Backup file** exports this device's settings and panels to `<device key>.yaml` and imports such a

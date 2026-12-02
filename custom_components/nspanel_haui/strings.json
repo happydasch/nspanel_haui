@@ -43,29 +43,17 @@
         "data": {
           "name": "Hub name",
           "time_format": "Default time format",
-          "date_format": "Default date format",
-          "date_format_locale": "Default locale-aware date layout"
+          "date_format": "Default date format"
         },
         "data_description": {
-          "date_format_locale": "Used when a panel's date format is Default."
+          "time_format": "Every clock and every timestamp. Empty keeps the language's own time; enter a strftime pattern such as %H:%M or %I:%M %p.",
+          "date_format": "Every date the display draws, including the line under the clock. Empty keeps the language's own date; enter a strftime pattern such as %d.%m.%Y."
         }
       }
     },
     "error": {
       "empty_name": "Give the hub a name.",
       "invalid_format": "Use a strftime pattern with at least one % directive (for example %H:%M)."
-    }
-  },
-  "selector": {
-    "date_format_locale": {
-      "options": {
-        "full": "Full",
-        "long": "Long",
-        "medium": "Medium",
-        "short": "Short",
-        "weekday_short": "Weekday (short)",
-        "weekday_full": "Weekday (full)"
-      }
     }
   },
   "services": {

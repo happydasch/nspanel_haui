@@ -112,6 +112,15 @@ _STATE_ICON_MAPPINGS: dict[str, dict[str, str]] = {
 }
 
 
+# The open/stop/close icons of a cover the mapping names no device class for;
+# what the plain arrow classes of ``COVER_MAPPING`` carry anyway.
+_GENERIC_COVER_ACTION_ICONS: dict[str, str] = {
+    "open": "arrow-up",
+    "stop": "stop",
+    "close": "arrow-down",
+}
+
+
 def get_icon_name_by_state(
     item_type: str, item_state: str, device_class: str | None = None
 ) -> str | None:
@@ -161,10 +170,15 @@ def get_icon_name_by_action(
     """
     action_icon = None
     if item_type == "cover":
-        if action == "open" and device_class in COVER_MAPPING:
-            action_icon = COVER_MAPPING[device_class][2]
-        elif action == "close" and device_class in COVER_MAPPING:
-            action_icon = COVER_MAPPING[device_class][4]
-        elif action == "stop" and device_class in COVER_MAPPING:
-            action_icon = COVER_MAPPING[device_class][3]
+        # A cover whose device class names nothing (Home Assistant leaves it
+        # None) keeps the plain arrows rather than a window's shutters.
+        icons = COVER_MAPPING.get(device_class or "")
+        if icons is None:
+            action_icon = _GENERIC_COVER_ACTION_ICONS.get(action)
+        elif action == "open":
+            action_icon = icons[2]
+        elif action == "close":
+            action_icon = icons[4]
+        elif action == "stop":
+            action_icon = icons[3]
     return action_icon

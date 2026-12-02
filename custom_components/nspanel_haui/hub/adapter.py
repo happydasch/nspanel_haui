@@ -452,7 +452,7 @@ class HAAdapter:
         threshold = logging.INFO
         device = getattr(self, "device", None)
         if device is not None:
-            threshold_name = str(device.get("log_level", "INFO") or "INFO").upper()
+            threshold_name = str(device.get("log_level")).upper()
             threshold = getattr(logging, threshold_name, logging.INFO)
         if level < threshold:
             return
@@ -838,12 +838,14 @@ class HAAdapter:
             try:
                 return str(tmpl.async_render())
             except Exception as exc:  # noqa: BLE001
-                _LOGGER.debug("render_template error: %s", exc)
+                _LOGGER.warning("render_template failed for %r: %s", template_str, exc)
                 return template_str
 
         try:
             return _run_on_loop(self._loop, _render())
         except Exception:  # noqa: BLE001
+            # The panel draws the template's source text instead of its value.
+            _LOGGER.warning("render_template could not run for %r", template_str, exc_info=True)
             return template_str
 
     # state listeners
@@ -982,9 +984,8 @@ class HAAdapter:
 
         # Parse "now+N" pattern - if matched, fire the first callback after
         # N seconds via async_call_later, then switch to recurring
-        # async_track_time_interval.  All other start values (None,
-        # timedelta, datetime, utcnow) use the existing
-        # async_track_time_interval path for backward compatibility.
+        # async_track_time_interval.  Every other start value (0, None) uses
+        # the recurring path from the start.
         _now_plus: int | None = None
         if isinstance(start, str):
             m = re.match(r"^now\+(\d+)$", start)

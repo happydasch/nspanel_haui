@@ -28,11 +28,14 @@ _ENTITIES = {
 
 
 class _Device:
+    """The device as the cycle cards see it: one time pattern and one date pattern."""
+
     is_portrait = False
 
     def __init__(self):
         self.device_info = {}
         self.time_format = "%H:%M"
+        self.date_format = "%A, %d %B"
 
     def get(self, key, default=None):
         return default
@@ -43,14 +46,18 @@ class _Device:
     def get_time_format(self):
         return self.time_format
 
-    def get_date_format(self):
-        return "%A, %d %B"
+    def time_shows_ampm(self):
+        return "%p" in self.time_format
 
-    def get_date_format_locale(self):
-        return "EEEE, d MMMM"
+    def format_time(self, value=None, *, without_ampm=False):
+        pattern = self.time_format.replace("%p", "").strip() if without_ampm else self.time_format
+        return (value or datetime.now(UTC)).strftime(pattern)
+
+    def format_date(self, value=None):
+        return (value or datetime.now(UTC)).strftime(self.date_format)
 
     def get_locale(self):
-        return "en"
+        return "en_US"
 
 
 class _Blinker:
@@ -168,7 +175,7 @@ def _show(monkeypatch, cls, app=None, **config):
     page.send_cmd = page.cmds.append
     page.get_color = lambda key: 0
     page.translate = lambda text: text
-    page.get_locale = lambda: "en"
+    page.get_locale = lambda: "en_US"
     panel = _Panel(config)
     panel.theme = page.app.theme
     page.panel = panel
@@ -299,8 +306,8 @@ def _time_font(page):
 
 
 @pytest.mark.parametrize(("cls", "font"), [(ClockPage, 6), (WeatherPage, 4)])
-def test_date_card_keeps_the_weekday_in_a_smaller_font(monkeypatch, cls, font):
-    """ "Mon 16" is wider than tTime on both pages in landscape (fonts 7 and 6)."""
+def test_the_date_card_is_fitted_to_its_widget(monkeypatch, cls, font):
+    """The weekday and day fit the clock's wide tTime; the weather page draws them smaller."""
     page = _show(monkeypatch, cls, **_WEATHER, **_CARDS)
 
     assert _show_card(page, "date") == ("Mon 16", "Monday, 16 November")
@@ -332,6 +339,15 @@ def test_twelve_hour_time_drops_am_pm_when_too_wide(monkeypatch):
     page = _show(monkeypatch, WeatherPage, app=app, **_WEATHER)
 
     assert _show_card(page, "time")[0] == "09:41"
+
+
+def test_the_date_line_under_the_card_is_the_one_date_format(monkeypatch):
+    """The line takes whatever pattern the device resolves, with no level of its own."""
+    app = _App()
+    app.device.date_format = "%Y-%m-%d"
+    page = _show(monkeypatch, ClockPage, app=app, **_WEATHER)
+
+    assert _show_card(page, "time")[1] == "2026-11-16"
 
 
 def test_outside_temperature_card(monkeypatch):

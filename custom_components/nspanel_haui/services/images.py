@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 from ..haui.picture.image_program import (
     MAX_RECOMMENDED_CELL_PX,
-    RUN_BUDGET,
     ImageProgramError,
     Rect,
     clear_run,
@@ -271,8 +270,10 @@ async def _handle_show_image(hass: HomeAssistant, call: ServiceCall) -> None:
     # Every target's rectangle is checked before anything is read.
     rects = {dev_name: _image_rect(app, call) for dev_name, app in targets}
     data = await _read_image(hass, call)
-    budget: int = call.data.get("quality", RUN_BUDGET)
-    progressive: bool = call.data.get("progressive", True)
+    # Both are in the schema with a declared default, and a call site that defaults
+    # them again could disagree with it.
+    budget: int = call.data["quality"]
+    progressive: bool = call.data["progressive"]
 
     for dev_name, app in targets:
         rect = rects[dev_name]

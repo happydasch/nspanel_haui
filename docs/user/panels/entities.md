@@ -257,45 +257,60 @@ better.
 | **Start enlarged** | Off | Open with the picture over the whole content below the header and its shortcut buttons hidden. The magnifier in the header switches it either way. |
 | **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait). Tap one to switch it, or to open its panel. |
 
-The quality sets target detail and update cadence; separate fill budgets limit per-frame updates
-and whole-picture paints:
+The quality sets what the picture is drawn at and how often a frame arrives:
 
 | Quality | Drawn in | Tries for | Best for |
 |---------|----------|-----------|----------|
-| **High** | 1-pixel target; detailed pictures may use 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| **High** | 1-pixel blocks, or a block or two coarser when the frame is busy | 1 frame a second | a still camera, the most detail the display draws |
 | **Medium** | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
 | **Low** | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
-*High* targets the display's own pixels and can keep a detailed still at two-pixel blocks when a
-one-pixel picture would take too many fills; simpler scenes reach one pixel. Its progressive startup
-shows the same snapshot in coarse-to-fine passes while the panel draws the detail. A high-quality
-picture pass may use up to ten seconds of the panel's time (the progressive layers add up to about
-1.7 seconds); *Medium* and *Low* spend five and three seconds. A scene that moves too much for its
-update budget can still coarsen temporarily, then asks for the missing detail again after it calms.
+A picture is drawn from the frame's own cells, at **one** block size: no block of it carries a colour the
+frame does not have there, so nothing is smoothed or merged into flat patches, and no part of it is
+sharper than the rest. The block size is the quality's own unless the frame is too busy for the time the
+picture may take — a busy photograph then lands a block or two coarser, evenly, rather than in pieces at
+two different sizes. A frame's updates are bounded by the panel's time — 650 blocks a second, so a
+second's worth at **High**, a third of one at *Medium* — and a frame that does not fit is finished over
+the passes after it rather than in one long program. The picture arrives in two or three coarse layers
+(about a second) before that.
+
+At **High** a still picture ends at two-pixel blocks: a busy frame is painted first at the density its
+time allows (three-pixel blocks), and once the scene is calm the same picture is painted again whole at
+two. That second pass takes 20–35 seconds, happens once, within a second or two of the scene calming,
+and never while the picture is moving.
 
 What to expect:
 
 - **A still scene is free.** Nothing is sent, and the picture is never redrawn on a timer — a slow
   drift is corrected block by block. The area is painted whole only when it has to be: the first
-  frame, or a repair after the display woke or something else drew over it.
-- **Each pass adds to the one before it.** A stream starts with a coarse layer and sharpens from
-  there, and every pass after the first sends only the blocks whose colour the panel does not already
-  have — so nothing is painted twice, and the picture is never redrawn to become finer.
-- **A busy scene does not lose its detail for good.** A camera that pans or a light switching on makes
-  the panel draw coarser blocks to keep up; after a few calm frames the blocks the coarse picture got
-  wrong are painted at the block size the quality asks for — the detail is added over the picture, so
-  the area is not redrawn and nothing flashes.
-- **A frame is dropped, not queued.** The next snapshot is fetched while the panel paints this one,
+  frame, a repair after the display woke or something else drew over it, or the single detail pass
+  **High** adds to a still picture.
+- **A picture arrives coarse, then whole.** A stream starts with two or three coarse layers so the
+  area is never empty, and then paints the picture itself in one pass at its block size. From then on
+  a pass sends only the blocks that changed by more than a step the display cannot resolve, so nothing
+  is painted twice.
+- **A busy scene keeps its updates.** A camera that pans or a light switching on fills the pass with
+  what moved, the changes a viewer notices first, and the rest of that frame follows in the next pass —
+  the picture keeps its block size while it does.
+- **High ends a still picture at two-pixel blocks.** A photograph at **High** is painted in three-pixel
+  blocks first, because two-pixel blocks of it would take 21 seconds before anything appeared; once the
+  scene is calm it gets those two-pixel blocks in one more pass, 13 700 fills and about 21 s of drawing.
+  A scene that keeps moving never pays for it, and a smooth one (a sky, a wall, a glow) is painted in
+  one-pixel blocks from the start.
+- **A block is never a guess.** Every rectangle the panel paints carries a colour the frame has at that
+  spot, so a smooth wall or a sky is a fine staircase of the frame's own steps, not a patchwork of
+  averages.
+- **A frame is dropped, not queued.** The next frame is prepared while the panel paints this one,
   and a frame that arrives while the display is still busy is skipped; the one after it follows as
   soon as the display is free.
 - **The numbers are in the editor.** While the picture runs, the device's **Diagnostics** card shows
-  the frames a second it manages against the ones the quality aims for, what a frame costs, and
-  whether a busy scene coarsened it.
+  the frames a second it manages against the ones the quality aims for, what a frame costs, and the
+  block size the picture was drawn at.
 - **The magnifier** shows the picture over the whole content below the header and hides the shortcut
   buttons. An enlarged picture does not time out or dim, and the area the small layout leaves goes
   back to the page background.
-- **Until the first snapshot** the picture area stays empty, then sharpens the picture in stages. A
-  panel without a camera never fetches one and says so in the log.
+- **Until the first snapshot** the picture area stays empty, then fills in coarse layers before the
+  picture. A panel without a camera never fetches one and says so in the log.
 - **A card or thumbnail of this page shows the picture**, replayed from the blocks the panel received;
   one of a camera panel no device is showing is drawn from a fresh snapshot.
 

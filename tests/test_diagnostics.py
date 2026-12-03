@@ -93,7 +93,7 @@ def test_a_panel_with_a_camera_stream_reports_what_it_draws(monkeypatch) -> None
     stream.rect = Rect(65, 68, 320, 240)
     stream.fps = 3.0
     stream.age = 42.0
-    stream.cell = 3  # what the page asked for
+    stream.settings.cell = 3  # what the page asked for
     stream.planner.cell = 4  # what a busy scene left the display with
     stream.planner.band = 28
     stream.averages.return_value = {

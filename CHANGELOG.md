@@ -9,6 +9,55 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Camera stream: a picture is painted in the frame's own colours — every block carries a colour the
+  camera sent, and neighbouring blocks are never merged because they look alike, which is what turned
+  a sky or a wall into flat patches with hard edges
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: one frame is one bounded pass — a frame that changed more than a pass carries is
+  finished over the passes after it, its most visible block first, and it keeps the block size the
+  picture was drawn at, so a busy picture stays current without a long program that holds the display
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the next pass is planned while the panel paints the last one — the snapshot, the
+  decode and the plan overlap the paint instead of sitting between two passes, and a frame that several
+  passes are planned from is decoded once
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: **High** aims at the display's own pixel — a smooth scene (a sky, a wall, a glow) is
+  drawn block for block as the panel can show it, and a frame too busy for the time a picture may take
+  lands a block or two coarser instead of in pieces at two sizes
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: **High** spends one more pass on a picture once the scene is calm — the same picture,
+  whole, at two-pixel blocks, so a photograph is not stuck at the three-pixel density its first pass
+  had to give up; a moving scene never pays for it, and the Diagnostics card says whether that pass is
+  still to come, has landed, or the area's own size puts it out of reach
+  ([Camera](docs/user/panels/entities.md#camera))
+
+### Fixed
+
+- Camera stream: the Live preview and a camera card get their picture again — the page replay that
+  seeds them held one 12 000-fill picture, less than a two-pixel whole paint (13 700 fills at the
+  camera page's own area, 23 300 enlarged), so it trimmed the picture while recording it and could no
+  longer describe the area at all ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the extra pass of **High** is no longer starved by a live camera — it waited for a
+  frame with nothing in it at all, and a real camera moves a few cells every second, so the picture
+  stayed at three pixels for ever; a frame whose changes fit a quarter of a pass now lets the whole pass
+  take its place ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the extra pass can reach two pixels on every rectangle the camera page has — one
+  program's ceiling was below what two pixels of a photograph cost there, so the pass gave up without
+  saying so ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a pass longer than 12 seconds is awaited for its own length instead of being abandoned
+  and repainted — the whole-picture pass and the extra detail pass both outlast that, so every one of
+  them was declared lost and the picture never reached the density it was painted at
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a picture is drawn at one block size from edge to edge — the quality's own, or the
+  finest the time a picture may take can afford — instead of staying on the blocks of the startup
+  layers and being sharpened patch by patch, so a photographic frame no longer shows hard-edged
+  patches, an 8–32 pixel mosaic under part of its own detail, or — on a dark scene — one flat rectangle
+  ([Camera](docs/user/panels/entities.md#camera))
+
 ## [0.6.2] — 2026-12-02
 
 ### Added

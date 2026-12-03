@@ -190,6 +190,14 @@ function streamTile(stream, hass) {
   if (!stream) return nothing;
   const confirmed = Number(stream.completed) || 0;
   const coarser = Number(stream.cell) > Number(stream.requested_cell);
+  // The detail pass is what a coarser picture may still gain, so it is not the same
+  // warning: `pending` is a pass that comes with the next calm frame and `added` is one
+  // that landed, while `skipped` is the size of the area, not a fault of the stream.
+  const detail = stream.detail === 'pending'
+    ? t('{cell} px, with the next calm frame').replace('{cell}', String(stream.detail_cell))
+    : stream.detail === 'added'
+      ? t('{cell} px, added').replace('{cell}', String(stream.detail_cell))
+      : stream.detail === 'skipped' ? t('not reachable at this size') : '';
   const dropped = ['busy', 'idle', 'stale', 'failed']
     .reduce((sum, key) => sum + (Number(stream[key]) || 0), 0);
   // A whole paint at High takes seconds, so the rate is worth showing only once a
@@ -211,7 +219,8 @@ function streamTile(stream, hass) {
       [t('Block size'), coarser
         ? t('{cell} px, coarsened from {asked} px').replace('{cell}', String(stream.cell))
           .replace('{asked}', String(stream.requested_cell))
-        : blocks, coarser ? 'is-warning' : ''],
+        : blocks, coarser && !detail ? 'is-warning' : ''],
+      ...(detail ? [[t('Detail'), detail, stream.detail === 'skipped' ? '' : 'is-good']] : []),
       [t('Fills a frame'), String(Number(stream.fills) || 0)],
       [t('Snapshot'), `${Number(stream.snapshot_ms) || 0} ms`],
       [t('Plan'), `${Number(stream.plan_ms) || 0} ms`],

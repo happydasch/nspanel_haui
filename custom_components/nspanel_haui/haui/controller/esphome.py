@@ -24,6 +24,7 @@ from ..picture.draw_wire import (
     run_packer,
 )
 from ..picture.image_program import Rect
+from ..picture.image_stream import MAX_PAINT_RUNS
 
 #: Seconds a slice gets on top of its own drawing time before the hub sends the
 #: next one without a report: a fence lost to a busy event loop must not wedge
@@ -41,11 +42,14 @@ DRAW_PIPELINE_DEPTH: Final = 2
 #: a decade, but an overflow into negative numbers would match no report at all.
 MAX_DRAW_SEQ: Final = 2_000_000_000
 
-#: Fills the page replay holds before its oldest ones are dropped. This is the
-#: size of one detailed whole paint (``image_stream.MAX_FIRST_FRAME_RUNS``), not
-#: of a stream: a page a camera draws on is shown for hours and never repaints its
-#: rectangle whole (``camera_stream.start_page_stream``).
-REPLAY_FILLS: Final = 12000
+#: Fills the page replay holds before its oldest ones are dropped. It has to hold one
+#: whole program the hub may send - a camera's whole paint is bounded by
+#: ``image_stream.MAX_PAINT_RUNS`` - plus the page's own widget commands. A bound below
+#: one program trims the picture while it is being recorded: the replay then has holes,
+#: ``picture_commands`` refuses to describe the area, and a Live viewer or a card is
+#: seeded with nothing at all (``_trim_replay`` clears ``_replay_whole``).
+REPLAY_PAGE_FILLS: Final = 4000
+REPLAY_FILLS: Final = MAX_PAINT_RUNS + REPLAY_PAGE_FILLS
 
 
 class HAUIESPHomeController(HAUIBase):
@@ -80,6 +84,10 @@ class HAUIESPHomeController(HAUIBase):
         self._fills: dict[str, tuple[tuple[int, int, int, int], int]] = {}
         # The number the last recorded fill was given.
         self._fill_seq = 0
+        self._fill_seq = 0
+        #: The last ``_fill_seq`` the replay dropped for room. A pass that painted while
+        #: this moved lost fills of its own, so it cannot claim its area is whole.
+        self._trimmed_through = 0
         # The rectangle a completed whole pass has repainted since the fills were
         # last trimmed: what the replay still describes completely, if anything.
         self._replay_whole: tuple[int, int, int, int] | None = None
@@ -347,7 +355,11 @@ class HAUIESPHomeController(HAUIBase):
         overflow = len(self._fills) - REPLAY_FILLS
         if overflow <= 0:
             return
-        for target in list(islice(self._fills, overflow)):
+        dropped = list(islice(self._fills, overflow))
+        for target in dropped:
+            written = self._fills.get(target)
+            if written is not None:
+                self._trimmed_through = max(self._trimmed_through, written[1])
             self._forget_page_command(target)
         # The fills that just went may have been part of what a pass painted
         # whole: what a viewer replays may now have holes, so it asks for a paint.
@@ -437,9 +449,17 @@ class HAUIESPHomeController(HAUIBase):
             # declared its own coverage says that area itself, and drops what the
             # replay held there before it started - every span of the picture is a
             # fill of its own, so no first fill speaks for the pass.
-            if before is not None:
-                self._forget_covered(whole, written_by=before)
-            self._replay_whole = whole
+            #
+            # Unless the pass outgrew the replay: a program bigger than the bound drops
+            # its own oldest fills while it is recorded, and claiming the area whole
+            # would hand a Live viewer a picture with holes in it. Nothing claims then,
+            # so ``picture_commands`` says so and the viewer asks for a smaller pass.
+            if self._trimmed_through > self._draw_trim_before:
+                self._replay_whole = None
+            else:
+                if before is not None:
+                    self._forget_covered(whole, written_by=before)
+                self._replay_whole = whole
         if outstanding and pipelined:
             self._drop_pipeline_queue()
         done, self._draw_done = self._draw_done, None
@@ -518,6 +538,10 @@ class HAUIESPHomeController(HAUIBase):
         self._draw_runs = runs
         self._draw_done = on_done
         self._draw_retried = False
+        # What the replay had dropped before this pass started: a pass that outgrows the
+        # replay drops fills of its own, and then it must not claim its area is whole
+        # (``_finish_draw``) - a viewer would replay a picture with holes in it.
+        self._draw_trim_before = self._trimmed_through
         if covers is not None:
             self._draw_whole = (covers.x, covers.y, covers.w, covers.h)
             self._draw_replay_before = self._fill_seq

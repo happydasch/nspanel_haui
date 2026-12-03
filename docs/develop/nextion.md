@@ -62,9 +62,10 @@ where the rectangles come from:
 - A **camera** — the Camera panel or `nspanel_haui.start_camera_stream` — is a loop
   (`hub/camera_stream.py`) over snapshots. Each frame is planned against a model of what the panel last
   **painted** (`DeltaPlanner`), not against the previous frame, so sensor noise costs nothing and only
-  cells that moved beyond the dead band are sent. The first frame and a repair are whole paints; a busy
-  scene coarsens the cell, and a calm one asks for the detail back
-  ([A delta compares against what the panel shows](#a-delta-compares-against-what-the-panel-shows)).
+  cells that moved beyond the dead band are sent. One frame is one bounded pass: a frame that does not
+  fit a pass is finished over the passes after it, and the detail the page's quality asks for is added
+  where the frame has something to show
+  ([A stream is one bounded pass per frame](#a-stream-is-one-bounded-pass-per-frame)).
 
 The transport is shared: `HAUIESPHomeController._start_draw` cuts the runs into slices
 (`draw_wire.program_slices`), the firmware streams each slice at the display's own pace, and only a
@@ -157,11 +158,12 @@ camera stream camera.front_door: 1.4 fps, 312 fills, snapshot 180 ms, plan 6 ms,
 |-------|------------------------------------------|
 | `fps` | Draws the panel **completed** in the window. An empty frame is not one: a calm scene reports 0.0 fps and is working. |
 | `fills` | Mean fills per completed draw. Below the quality's `max_runs` the picture is an update; at it, a busy scene is coarsening. |
-| `snapshot` | The camera's own time per fetch (mean). It overlaps the paint (`_prefetch_next`), so it is not part of the frame's latency unless it is longer than the paint. |
+| `snapshot` | The camera's own time per fetch (mean). It overlaps the paint (`_plan_ahead`), so it is not part of the frame's latency unless it is longer than the paint. |
 | `plan` | The executor's time per frame — pure CPU, never the ceiling. |
 | `ack` | Submit to fence per completed draw: the fills at the display's rate plus the hub's publish and the fence read trip. **The one number to look at first** — it is what a frame costs beyond the picture. |
 | `busy` / `dark` / `stale` | Frames the window lost to a display still painting, a dark display, or a repaint that landed during planning. A high `busy` at a low `fps` is a panel that cannot keep up with this density. |
-| `cell` | The cell the picture is *drawn* at. Above the quality's own cell, a busy moment coarsened it; a calm scene for `REFINE_AFTER_CALM_FRAMES` frames asks for the detail back (`DeltaPlanner.refine`, a detail pass). |
+| `cell` | The cell the picture is *drawn* at: the quality's own, or the finest cell its one-time budget could afford (a busy photograph lands a cell or two coarser, evenly). |
+| `detail` | What the one extra pass of High is doing: `pending` (it comes with the next calm frame), `added`, or `skipped` (the area's own size put two pixels past one program). The card shows it beside the block size, so a picture coarser than its quality is explainable without the log. |
 
 The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its means run over the whole stream where the line's cover one window — `fps` there is `completed / age`, the confirmed draws the stream has kept since it started. `frames` is not that number: it counts every frame the panel accepted, including one that is still painting and a still one that sent nothing (`unchanged`). The counters are written by the loop and the worker and read by the diagnostics, so `_Stats` takes a lock around every write and read; a window and a report never see half a total. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
 
@@ -214,92 +216,129 @@ current panel does — including how a cancelled pass takes the held program wit
 
 The pause a caller wants for a frame — stop painting, send everything, show it — does not exist on this display. `ref_stop`/`ref_star` only stop a **waveform** component from repainting per data point (instruction set 3.4/3.5) and `code_c` discards queued commands rather than holding them. `com_stop`/`com_star` stop *executing* serial instructions while the display keeps receiving them, and `com_star` then executes the backlog — the panel's **1 024-byte instruction buffer** (NX4832F035 datasheet), about 35 `fill`s, which the docs warn the pair overflows; `draw_window` keeps two dozen fills in the buffer without that risk and waits for an acknowledgement instead. `doevents` goes the other way and *forces* a refresh. Deferral exists only inside Nextion-side code blocks (a `while`/`for` block refreshes when it finishes), and blocks cannot be sent over serial (general rule 16).
 
-There is also nothing to defer: the drawing set is `cls`, `pic`, `picq`, `xpic`, `xstr`, `fill`, `line`, `draw`, `cir` and `cirs` (section 4), each writing straight to the display, and the panel offers no surface to draw into — 3 584 bytes of variable RAM, 16 MB of flash for the compiled HMI. A draw costs its run count (one fill takes 1–3 ms whatever its area, [above](#a-panel-that-drops-runs)) and the fills *are* the picture: the bands a large draw shows are runs arriving, not a late refresh. Only blanking the backlight for the frame (`dim=0`, then back) hides them, at the price of a black flash — there is no double buffer. A stream therefore sends only what changed ([below](#a-delta-compares-against-what-the-panel-shows)); `image_plan` always paints the whole rectangle.
+There is also nothing to defer: the drawing set is `cls`, `pic`, `picq`, `xpic`, `xstr`, `fill`, `line`, `draw`, `cir` and `cirs` (section 4), each writing straight to the display, and the panel offers no surface to draw into — 3 584 bytes of variable RAM, 16 MB of flash for the compiled HMI. A draw costs its run count (one fill takes 1–3 ms whatever its area, [above](#a-panel-that-drops-runs)) and the fills *are* the picture: the bands a large draw shows are runs arriving, not a late refresh. Only blanking the backlight for the frame (`dim=0`, then back) hides them, at the price of a black flash — there is no double buffer. A stream therefore sends only what changed ([below](#a-stream-is-one-bounded-pass-per-frame)); `image_plan` always paints the whole rectangle.
 
-### A delta compares against what the panel shows
+### A stream is one bounded pass per frame
 
 Frame-to-frame diffing fails on camera data: sensor noise and a flickering light move nearly every
-cell. The planner (`DeltaPlanner` in `haui/picture/image_stream.py`) keeps the grid it last **painted**
-and repaints a cell only when its colour moved more than the dead band from what the panel shows — 9
-fills a frame against 293 for frame-to-frame diffing on the calibration sequence. An idle camera
-therefore sends nothing, and a moving subject costs its edges, not its flat interior.
+cell. The planner (`DeltaPlanner` in `haui/picture/image_stream.py`) keeps what it last **painted** and
+repaints a cell only when its colour moved more than the dead band from that, so an idle camera sends
+nothing and a moving subject costs its edges, not its flat interior. One model says what the panel
+shows: the colour of every cell of the rectangle, at the cell the picture was drawn at.
 
-A delta over its run budget becomes a whole paint when that fits the same budget (the picture changed
-everywhere). Otherwise the cell is made **coarser**, and never finer on its own: a coarser frame is
-cheaper every frame after it, and a quality pins the density the page asked for. The band grows with
-the cell, because a coarser cell averages more of the scene and its colour therefore moves further
-between frames:
+A picture is drawn at **one** cell. The page's quality names it, and a frame busier than the quality's
+one-time budget allows is drawn whole a cell or two coarser (`_fitted_spans`): the finest cell from the
+quality's own up at which the merged picture fits. Half a picture at the page's cell and half of it
+coarser is what a viewer reports as a broken picture - the block edges of the two densities meet
+everywhere - so the cell gives way once, for the whole rectangle, and stays there while that picture is
+up. Colour never gives way: merging cells that merely look alike would fit the same pass and is what
+turns a gradient into flat patches whose edges a viewer sees.
 
-| Quality | Cell | Dead band, per channel |
-|---------|------|------------------------|
-| High | 1 px (the display's own) | `DEAD_BAND` 24 |
-| Medium | 3 px | `MID_BAND` 28 |
-| Low | 6 px | `LOW_BAND` 32 |
+| Quality | Cell it asks for | Detail pass | Dead band, per channel | A picture may spend | A pass may spend |
+|---------|------------------|-------------|------------------------|---------------------|------------------|
+| High | 1 px (the display's own pixel) | 2 px, 26 000 fills, ~40 s | `DEAD_BAND` 24 | 6 500 fills, ~10 s | 650 |
+| Medium | 3 px | none | `MID_BAND` 28 | 2 600 fills, ~4 s | 217 |
+| Low | 6 px | none | `LOW_BAND` 32 | 1 950 fills, ~3 s | 108 |
 
-No filter runs on every frame. The fitted snapshot is reduced with `BOX` averaging into the cell, then
-that colour is quantized to RGB565 before it enters the planner: the painted model and each `fill` carry
-the display's 16-bit colour, and the distance checks expand only those quantized values for per-channel
-thresholds. RGB888 variations that map to the same RGB565 colour therefore cannot become extra detail.
+`MAX_PAINT_RUNS` (26 000, 40 s) bounds any one program, and it has to be that generous: two pixels of
+the camera page's own rectangle cost 13 700 fills at 320x240 and 15 900 at 296x290, and of the enlarged
+one up to 19 700 and 23 300. A ceiling below that is a detail pass that silently gives up and a picture
+stuck at three pixels - which is exactly what a lower one did. The loop waits for a pass's own fills
+(`CameraStream._painted`), not a fixed 12 s, for the same reason.
+
+The cell is a target, not a promise: a photograph costs about one fill per pixel of it, so a frame
+that busy is drawn a cell or two coarser - whole, evenly, and once. What it lands on is
+`DeltaPlanner.cell`, and the diagnostics reports it.
+
+The band grows with the cell, because a coarser cell averages more of the scene and its colour
+therefore moves further between frames.
+
+A picture's budget is spent once, in front of a panel that shows nothing else; every pass after it is
+**one frame**, and its budget is the slot between two frames (`slot_runs`: 650 fills at High's one frame
+a second, 217 at Medium's three, 108 at Low's six). A program that held the display longer than its slot
+would turn a camera view into a slideshow, so nothing is painted "all at once" and no pass grows with
+the picture. What a pass spends itself on, in order:
+
+1. **What moved**, the most visible span first. A span's weight is how far its colour is from what the
+   panel shows there (`_distance`, in 8-bit channel steps); its area breaks a tie. A frame that changed
+   more than one pass carries is sent as the changes a viewer notices, and the planner reports itself
+   unfinished (`converging`), so the caller plans the same frame again: no second snapshot, no second
+   density, and no trace of the frame before it. `MAX_CHAINED_PASSES` (3) bounds that - after three
+   passes the picture a camera has moved on from is worth less than the newer one, and the cells that
+   were skipped are still missing from the model, so the next frame's delta carries them.
+2. **The layers a picture arrives in** (`STARTUP_CELLS`, 32 / 16 / 8 px, then the picture's own cell):
+   each paints the whole rectangle at its own cell, so the area is never empty and never holds two
+   densities at once. A layer that does not fit `ARRIVAL_RUNS` (1 200) is painted coarser instead of
+   over a longer program; it is startup cost rather than a rate, and it is what a viewer sees during
+   the first second or two. The layers follow each other as fast as the panel drains them rather than
+   on the frame's slot (`converging`), because there is nothing on the screen worth keeping yet.
+3. **The one extra pass of detail** (`detail_cell`, High only): a frame whose update costs at most a
+   quarter of the slot (`DETAIL_CALM_SHARE`) is a calm one, and the picture is painted whole again at
+   the finest cell `detail_runs` pays for - 2 px where the picture had to land at 3, so a photograph is
+   not stuck at the coarse density its first pass had to give up. Calm is not "nothing moved": a live
+   camera moves a few cells every second, so waiting for an empty frame waits for ever. The pass paints
+   the frame it replaces whole, so that frame's updates are in it, not lost; a frame that needs its slot
+   is a moving scene and keeps it. Whole, never patched: a pass that mixed two densities is the
+   block-edged picture the single-cell rule exists to prevent, so a budget that cannot reach even one
+   cell finer sends nothing at all. It is spent once per stream, not once per repair - a stream that
+   re-spent half a minute on every viewer repaint would never be idle - and its program is the longest
+   the planner allows (`MAX_PAINT_RUNS`, 40 s), so the loop waits for the pass's own fills.
+
+No filter runs on the frame or on the cells. The fitted snapshot is reduced with `BOX` averaging into
+the cell, then that colour is quantized to RGB565 before it enters the planner: the painted model and
+each `fill` carry the display's 16-bit colour, and the distance checks expand only those quantized
+values for per-channel thresholds, through three tables (`_R5`, `_G6`, `_B5`) rather than a decode per
+comparison. RGB888 variations that map to the same RGB565 colour therefore cannot become extra detail.
 The stream asks the camera for a frame `SNAPSHOT_SCALE` (3) times the rectangle
-(`hub/camera_stream.snapshot_size`, shared with the card path), capped at `MAX_SNAPSHOT_SIDE` (1024):
-nine source pixels per display pixel can average sensor grain without blurring the picture. If a whole
-paint still exceeds its budget, `_denoised` is tried at the same cell before coarsening; that is the
-fallback, not a filter on the normal picture.
+(`hub/camera_stream.snapshot_size`, shared with the card path), capped at `MAX_SNAPSHOT_SIDE` (1 024):
+nine source pixels per display pixel can average sensor grain without blurring the picture. A span is
+only ever a rectangle of cells that carry **one** colour of the frame; merging neighbours that merely
+look alike costs fewer fills, and its flat patches are the artefacts viewers report - the cells stay
+within the tolerance while the steps between them do not.
 
 A budget is the **panel's** time, not a quality's ambition: a `fill` costs the display about a
 millisecond and a half whatever its area, so a program's time is its run count (`FILLS_PER_SECOND`,
-650, measured on the reference panel). A whole paint may spend `HIGH_PAINT_RUNS`/`MID_PAINT_RUNS`/
-`LOW_PAINT_RUNS` — ten, four and three seconds at that rate — and an update `max_runs` (2 400 at High).
-The larger High ceiling gives a detailed picture room to stay at two pixels instead of coarsening to
-three; the update budget remains separate so a moving scene does not turn High into a slower slideshow.
+650, measured on the reference panel). A pass after the picture is bounded by the slot; the layers, the
+picture and its one extra pass are larger, and happen once. On the twelve sample backgrounds at
+`snapshot_size` (display time is fills over 650):
 
-**Every pass builds on the one before it.** Only the first pass of a stream covers the rectangle,
-because nothing of the picture is on the panel yet; from then on the planner plans each pass against
-the model of what is *shown* (`DeltaPlanner._shown`, the painted grid resampled at the pass's own cell)
-and sends only the cells that differ from it by more than the dead band. That holds for the startup
-ladder (`_STARTUP_PASSES`: 32, 16, 8 px) and for the picture itself, which is the pass at the page's
-own cell. Coarsening a pass that does not fit its budget keeps the model too: the coarser pass paints
-what the panel is missing instead of repainting the picture the frame before it already put there, and
-the cell comes back through `refine`. The ladder's budgets total 1 120 fills (about 1.7 s); they are
-part of startup cost, not a substitute for the picture's budget. With High's 6 500-fill (10 s) picture
-ceiling, all twelve sample backgrounds finish at 1 or 2 px across the camera page's standard and
-enlarged areas. These totals include the progressive layers and use `snapshot_size` (3x, capped at
-1 024):
+| Quality | Cell landed on, 320x240 | The picture | The extra pass | Everything, once | Display time |
+|---------|-------------------------|-------------|----------------|------------------|--------------|
+| High | 1 px x4, 2 px x8 | 1-6 101 fills | 0-13 652 fills | 4-19 968 fills | 0.0-30.7 s |
+| Medium | 3 px x4, 4 px x5, 5 px x3 | 1-2 559 fills | none | 4-3 989 fills | 0.0-6.1 s |
+| Low | 6 px x12 | 1-1 856 fills | none | 4-3 286 fills | 0.0-5.1 s |
 
-| Camera rectangle | Final cell, 1 px / 2 px | Total fills, including startup |
-|------------------|-------------------------|---------------------------------|
-| Landscape, 320x240 | 9 / 3 | 1-4 835 (median 811) |
-| Portrait, 296x290 | 9 / 3 | 1-5 227 (median 1 055) |
-| Enlarged landscape, 450x270 | 9 / 3 | 1-6 577 (median 1 310) |
-| Enlarged portrait, 320x430 | 9 / 3 | 1-7 100 (median 1 229) |
+The spread is the sample, not the preset. A dusk sky, a plain wall or a glow is smooth enough that High
+lands on the display's own pixel - about 5 000 fills, eight seconds - and has nothing left to add. A
+photograph is a different colour in nearly every pixel: 13 700 fills of one pixel each is half a minute
+the picture's budget will not spend, so it lands on three, and the extra pass takes it to two 13 652
+fills and 21 s later. Every sample at High therefore ends at two pixels or better on every rectangle the
+camera page has: the portrait one (296x290, detail to 15 855 fills) and the enlarged ones (450x270: up
+to 19 715 fills, 30 s; portrait 320x430: up to 23 339, 36 s) reach it the same way, which is what the
+ceiling is for. A moving scene at High costs the picture and the deltas, never that pass.
 
-A moving scene still uses the separate update budget and may coarsen temporarily; a calm scene can
-add detail with `refine`. Medium and Low stay on their own cell for all twelve standard-area samples
-at 1-2 514 fills.
+### Frames are planned while the panel paints
 
-A pass over a coarse layer may also merge neighbours within `PAINT_TOLERANCE` (`building` in
-`DeltaPlanner.plan`): the panel shows a coarse version of the picture, so a cell absorbed into a
-neighbour's span is a colour it did not have anyway. An *update* stays exact — the picture is up, and
-absorbing a cell would repaint one that is already right.
+A frame's own time - the camera's for the snapshot and the executor's for the decode and the plan - is
+what a display waits for when nothing else is running, so both overlap the paint:
 
-Two things keep a coarsened picture from staying that way: the band above, so a coarse cell's own noise
-never counts as a change, and **a calm scene asking for its detail back** (`DeltaPlanner.refine`) —
-after `REFINE_AFTER_CALM_FRAMES` frames with nothing to paint, at most once per `REFINE_INTERVAL`, the
-cells the coarse picture got wrong are painted at the page's own cell. On an idle scene that pass
-replaces nothing, so it costs the area once and then nothing again.
+- **The next pass is planned as the last one goes out** (`CameraStream._plan_ahead`). A pass that leaves
+  the picture unfinished plans the same frame again; any other plans the frame the camera delivers next,
+  which is also when that snapshot is asked for (`_next_snapshot`). The program is planned on a clone of
+  the state the submitted pass leaves behind, and it is thrown away if a `repaint` invalidates that
+  picture in between - the stream's epoch says so, exactly as it does for a snapshot.
+- **A frame is decoded once** (`CameraStream._decode`). One frame lives for several passes when it
+  cannot be painted in one, and decoding a 3x snapshot again for the next pass of the same frame would
+  be the most expensive thing that pass could spend on itself.
+- **A display that is still painting** is looked at again after `BUSY_RETRY_INTERVAL` (100 ms) instead
+  of a whole interval, and a pass that continues the picture waits for the panel's acknowledgement
+  rather than for the frame's slot.
 
-That pass is **detail, not a redraw** (`_plan_detail`): the picture at the finer cell is nearly the one
-already on the panel — four cells of it are one cell of a 2-pixel grid — so it merges within
-`PAINT_TOLERANCE` against what is shown, like every pass that builds a picture up over a coarser one,
-and paints only the cells beyond the dead band. It is bounded by `first_runs` the way a whole paint is,
-steps its cell up until the detail fits (never above the picture's own cell) and is then spent, so a
-budget that cannot afford it does not replan it on every calm frame. The 6 500-fill High ceiling
-lets a calm scene reach 1 px when its detail delta fits; in the sample backgrounds `cat` refines to
-1 px while `dog_1` and `dog_2` stay at 2 px when their detail would exceed the budget. The pass is a
-delta, not a whole redraw, and `REFINE_AFTER_CALM_FRAMES` (3) / `REFINE_INTERVAL` (4 s) bound when
-it is attempted.
-
-The loop that fetches and plans frames is in `hub/camera_stream.py`; planning runs off the worker.
+Planning a 320x240 rectangle costs 3-17 ms for a delta and up to 98 ms for the picture itself at High,
+3-19 ms at Medium, on the development machine - against a paint of 1 s and 0.33 s: the CPU is not the
+ceiling, and it no longer sits between two passes. A picture planned at High's cell reduces the whole
+frame once per cell it tries, so the finest ask is also the most expensive plan; it happens once per
+picture, in an executor job that overlaps the paint.
 
 ### A stream pauses, it does not stop
 
@@ -308,39 +347,65 @@ The loop that fetches and plans frames is in `hub/camera_stream.py`; planning ru
 - **A dark display** idles instead (`_frame_status` → `"idle"`): no snapshot is fetched and nothing is
   painted. The first frame after the wake paints the rectangle whole.
 - **A failing camera** is retried: after `MAX_CAMERA_FAILURES` misses the loop reports once and retries
-  every `CAMERA_RETRY_INTERVAL` (30 s), and the panel keeps its picture meanwhile.
+  every `CAMERA_RETRY_INTERVAL` (30 s), and the panel keeps its picture meanwhile. A camera failure is
+  told apart from a failure of the plan itself (`_CameraMiss`): the first is a missed frame, the second
+  is a bug and ends the stream with its traceback.
 - **A frame is planned on a clone** of the planner taken on the worker (`DeltaPlanner.clone`), and a
   snapshot is shared between streams of the same camera and size for `SNAPSHOT_SHARE_SECONDS`.
 
-Its timing is why a frame costs its paint rather than the fetch plus the paint. Both of these are free
-— neither changes what is painted:
+### A picture is the frame's own cells
 
-- **The next snapshot is fetched while the panel paints** the last frame (`_prefetch_next`). It is
-  dropped when it is older than two intervals, when a `repaint` asked for the rectangle again, and
-  after any camera failure.
-- **A display that is still painting** is looked at again after `BUSY_RETRY_INTERVAL` (100 ms) instead
-  of a whole interval.
+Every span is one colour (`_merged` in `haui/picture/image_stream.py`): a rectangle only covers cells
+whose RGB565 values are equal, so a whole paint lays the frame's own grid on the panel and an update
+paints only the cells that moved beyond the dead band. A merge tolerance is the cheaper answer and the
+one a viewer reports: the cells stay within it, the *steps between* them do not, so a gradient becomes
+flat patches whose edges are artefacts the frame never had. Colour is never traded for fills - the cell
+is, by the quality the page chose.
 
-### A whole paint merges within the dead band
+Cells become `fill` rectangles in **one place**, `haui/picture/cells.py`, which both drawing paths
+share: `cover_rectangles()` covers the grid, `cell_colours()`/`cell_palette()` reduce the picture to it
+(RGB888 for a still pass's tolerance merge, RGB565 for a stream's model and its `fill`s) and
+`span_rect()` places a rectangle's cells on the display. A still picture reaches it through
+`image_program._spans`, a camera frame through `image_stream._merged`: a rectangle grows **right from
+an uncovered cell, then down over that whole width**, always compared with its own origin colour, with
+`same` (how two colours count as one) and `wanted` (which cells have to be painted - the stream's dead
+band, or a still pass's painted grid) passed in. A span is painted where its cells were reduced from:
+cell `x` covers `x * cell` pixels of the rectangle, clipped at its edge, so the painted ranges and the
+colours come from the same boxes.
 
-An update's merge is exact (`_merged` in `haui/picture/image_stream.py`): joining a changed cell with a neighbour that is already right repaints that neighbour for nothing, and absorbing a cell into a span would record a colour the panel does not show for it. A pass that **builds a picture up over a coarser one** — a whole paint, a startup layer, the picture over the ladder, a detail pass — covers cells the coarser picture got wrong anyway, so it merges neighbours within `PAINT_TOLERANCE` (12 a channel) and a photograph collapses into spans instead of one `fill` per cell. Two rules keep it honest:
-
-- **`PAINT_TOLERANCE` stays inside the band:** the model records the span's colour, so the next update sees a difference the band already hides, and a wider merge would repaint the cells it saved.
-- **A span is compared with its own colour, never with its neighbour:** cell against cell would walk the error across the row, so a ten-cell span could be ten tolerances away from where it started.
-
-That neighbour colour is decided in RGB565 here; the covering is the shared one a still picture uses ([below](#a-picture-is-not-painted-one-row-at-a-time)).
-
-A stream's whole paint has **no clearing fill in front of the spans** (`_full_spans`): a still picture starts with one rectangle of its most common colour and drops the blocks that colour already covers, and a live picture cannot — the clear would flash the whole area for as long as it takes, which is exactly what a viewer of a camera must not see. The spans cover the rectangle between them instead, so every pixel is painted once and none twice. The first fill of such a pass is a block of the picture, not the area, so the stream declares the rectangle it repaints (`draw_stream_frame(..., covers=)`): a completed pass claims it for the replay (`picture_commands`) and drops the fills it painted over.
+A stream's whole paint has **no clearing fill in front of the spans**: a still picture starts with one
+rectangle of its most common colour and drops the blocks that colour already covers, and a live picture
+cannot - the clear would flash the whole area for as long as it takes, which is exactly what a viewer of
+a camera must not see. The spans cover the rectangle between them instead, so every pixel is painted
+once and none twice. The first fill of such a pass is a block of the picture, not the area, so the
+stream declares the rectangle it repaints (`draw_stream_frame(..., covers=)`): a completed pass claims
+it for the replay (`picture_commands`) and drops the fills it painted over.
 
 ### A whole paint says why
 
-A whole paint sends every cell of the picture again, so a viewer sees it redrawn. `DeltaPlanner.full_reason` names it — `WHOLE_FIRST_FRAME` (the first pass of a stream, which is also the ladder's first layer and the only pass a replay can describe the area from), `WHOLE_REPAIR` after something else painted the area or the display woke, `WHOLE_EVERYWHERE` when the picture changed everywhere, `WHOLE_COARSER` when even a whole paint is too dear at the page's cell — and `CameraStream._send_on_worker` logs it. A **detail pass** is not one: it adds to the picture already on the panel, so it covers part of the area, carries no reason and `DeltaPlanner.detail` marks it, which the same line reports. Every ladder layer after the first and the picture built over it add to what is shown rather than repaint it; the picture reports itself as a detail pass, the finer layers stay quiet because the first one already named the startup in the log. A stream has no scheduled whole refresh; ordinary frames paint only cells beyond the dead band.
+A whole paint sends every cell of the picture again, so a viewer sees it redrawn.
+`PlannedPass.reason` names it - `WHOLE_FIRST_FRAME` (the first pass of a stream, and the program a
+card or a preview carries), `WHOLE_LAYER` (a layer of the arrival), `WHOLE_DETAIL` (the extra pass a
+quiet picture gets) and `WHOLE_REPAIR` (after something else painted the area, a pass was dropped, or
+the display woke) - and `CameraStream._send_on_worker` logs it. A stream has no scheduled whole
+refresh; ordinary frames paint only cells beyond the dead band, and a rectangle the panel may no
+longer show is the only thing that brings the picture back whole.
 
 ### A picture is not painted one row at a time
 
-Cells become `fill` rectangles in **one place**, `image_program.cover_rectangles()`, used by a still picture (`image_program._spans`) and a camera frame (`image_stream._merged`): a rectangle grows **right from an uncovered cell, then down over that whole width**, always compared with its own origin colour, with `same` (how two colours count as one) and `wanted` (which cells have to be painted — the stream's dead band, or a still pass's painted grid) passed in. Row batching — merging within a row, joining two rows only when their columns match — puts a photograph at one fill per row per colour change: on a grainy 170 px picture at tolerance 16 it covers 61 % of the painted area in line-like runs at 2-pixel cells and needs 1 872 fills at cell 2 (4 733 at cell 1), where the growing rectangle covers 1.7 % in 1 736 (3 729).
+Row batching — merging within a row, joining two rows only when their columns match — puts a photograph
+at one fill per row per colour change: on a grainy 170 px picture at tolerance 16 it covers 61 % of the
+painted area in line-like runs at 2-pixel cells and needs 1 872 fills at cell 2 (4 733 at cell 1), where
+the growing rectangle covers 1.7 % in 1 736 (3 729). The stream therefore reduces a row to the colours
+it actually changes at and lets `cover_rectangles` grow rectangles down over them, which is what keeps a
+picture from reading as horizontal lines.
 
-The stream puts `_denoised` in front of it: each cell averaged with its neighbours within `PAINT_TOLERANCE`, which removes sensor noise and leaves an edge and a one-cell subject where a median would eat them. It is a **fallback, not a step** — a whole paint is drawn from the frame's own cells, and only when they do not fit `first_runs` is the smoothed grid tried, at the same cell, before the picture is made a pixel coarser; smoothing every frame measured 40 % fewer fills on a 1/f photograph at High but lost its high-frequency structure (0.026 against 0.066 correlation with the frame's own detail). A frame finer than the rectangle never needs it: the cell's `BOX` average is already nine source pixels (`SNAPSHOT_SCALE`). The startup layers (`_STARTUP_PASSES`) are built on each other like every other pass — each one is a delta over the layer below, so they are not smoothed.
+The stream runs no filter of its own: a cell is the `BOX` average of the frame's pixels under it, which
+is already nine source pixels per display pixel at `SNAPSHOT_SCALE` (3, capped at 1 024), and a frame
+finer than the rectangle would only add grain back. Smoothing the cells measured 40 % fewer fills on a
+1/f photograph at High and lost its high-frequency structure with it (0.026 against 0.066 correlation
+with the frame's own detail), so grain is answered with the cell the page's quality sets, never with a
+blur.
 
 ### What a draw program is
 
@@ -350,7 +415,7 @@ The grid is the **finest** cell whose program fits the budget. The run count is 
 
 The layers are a ladder (`PROGRESSIVE_PASSES`): 16-pixel blocks, then 8, then 4, then the picture — each step half the one before, at its own step or **coarser** (`_compile(min_cell=…)`) and strictly coarser than the pass after it, so each step is visible and the rectangle never sharpens only to blur again. `_progressive_plan()` plans the picture first and keeps its grid; the layers spend only runs that plan left over, so `progressive` decides when something appears, never how good the picture gets, and a budget with no spare run is drawn in one pass. Measured on a photographic sleeve at `COVER_RUN_BUDGET`/tolerance 16: 16-pixel blocks at 0.1 s, 8 at 0.5 s, 4 at 1.4 s, then the picture at 8.3 s (5 477 runs for the whole plan against 5 177 for the two-layer ladder) — without the 4-pixel step the sleeve sat on 8-pixel blocks for the seven seconds the whole paint takes.
 
-A still pass adds the two drops to that cover: the cells the canvas colour already covers and, over the pass before it, every cell within the tolerance of what the panel shows. **Every picture the hub draws into a page is planned this way** — `show_image` (`progressive` by default), a media cover or info picture (`progressive=True`), a camera's first frames (`_STARTUP_PASSES`) — because a page-sized full paint takes seconds and a path that skips the coarse layers leaves the display empty for the whole paint. The preview replays exactly these runs: the editor's Nextion simulator and the dashboard card paint the hub's program, and `scripts/image_program/gen_image_preview.py` replays it offline in the display's own 65 536 colours.
+A still pass adds the two drops to that cover: the cells the canvas colour already covers and, over the pass before it, every cell within the tolerance of what the panel shows. **Every picture the hub draws into a page is planned this way** — `show_image` (`progressive` by default), a media cover or info picture (`progressive=True`), a camera's first frames (`STARTUP_CELLS`) — because a page-sized full paint takes seconds and a path that skips the coarse layers leaves the display empty for the whole paint. The preview replays exactly these runs: the editor's Nextion simulator and the dashboard card paint the hub's program, and `scripts/image_program/gen_image_preview.py` replays it offline in the display's own 65 536 colours.
 
 A **write to the widget a pass paints into repaints that rectangle**, whichever page the picture is on: only the plan's first pass covers the area, and every pass after it paints just the blocks the one before got wrong, so a write that lands under a running pass leaves every cell it wipes as a hole the rest of the picture never fills. A page that paints into a widget it already shows therefore writes or hides that widget *before* the first fill (the notification and info pages hide their body area, the media sleeve holds its widget instead).
 

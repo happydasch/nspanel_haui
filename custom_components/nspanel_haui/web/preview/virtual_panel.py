@@ -41,6 +41,10 @@ BROWSER_EVENTS: frozenset[str] = frozenset(
     }
 )
 
+# The metadata a device reports about what it runs. Empty means it has not said
+# yet (its handshake is still to come), never that it cannot do something.
+_VERSION_KEYS = ("yaml_version", "tft_version")
+
 
 class VirtualPanelHost:
     """The editor's virtual panel for one device: one app for every preview.
@@ -72,11 +76,24 @@ class VirtualPanelHost:
             "ssid": "",
             "rssi": 0,
             "uptime": 0,
-            "yaml_version": get_integration_version() if device_info is None else "",
+            # The sandbox firmware is this tree's: until the device reports its
+            # own, the app under a preview draws pictures - a version of "" reads
+            # as "too old to draw" and would keep every cover and info picture
+            # off the preview (``firmware_supports_draw_runs``).
+            "yaml_version": get_integration_version(),
             "tft_version": "",
             "firmware_variant": "",
         }
-        info.update({k: v for k, v in (device_info or {}).items() if k in info})
+        info.update(
+            {
+                key: value
+                for key, value in (device_info or {}).items()
+                # An empty version is a device whose handshake has not landed yet,
+                # not one that cannot draw: the sandbox's own version stands.
+                if key in info and not (key in _VERSION_KEYS and not value)
+            }
+        )
+
         self._device_info = dict(info)
         self.app = VirtualNSPanelHAUI(
             hass,
@@ -105,8 +122,18 @@ class VirtualPanelHost:
         Only the metadata keys are taken (versions, network, name): the rest of
         the physical device's info (``display_state``, ``page``, ...) describes
         its display, and a dark panel would pause the preview's cycle cards.
+
+        A version the device has not reported yet is left out: it says nothing
+        about what the sandbox can draw, and an empty one reads as firmware too
+        old for pictures (``firmware_supports_draw_runs``).
         """
-        self._device_info.update({k: v for k, v in device_info.items() if k in self._device_info})
+        self._device_info.update(
+            {
+                key: value
+                for key, value in device_info.items()
+                if key in self._device_info and not (key in _VERSION_KEYS and not value)
+            }
+        )
         info = dict(self._device_info)
 
         def _set_device_info() -> None:

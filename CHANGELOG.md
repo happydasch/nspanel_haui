@@ -37,6 +37,11 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Fixed
 
+- Preview: the editor's Simulated preview and its panel cards draw a media cover again — a device
+  that has not reported its firmware version yet, and a host built before any device info arrived,
+  gave the virtual app a version of `""`, which reads as firmware too old to draw, so the sleeve kept
+  the player's icon while the wall panel showed the picture
+  ([Media](docs/user/panels/entities.md#media))
 - Camera stream: the Live preview and a camera card get their picture again — the page replay that
   seeds them held one 12 000-fill picture, less than a two-pixel whole paint (13 700 fills at the
   camera page's own area, 23 300 enlarged), so it trimmed the picture while recording it and could no

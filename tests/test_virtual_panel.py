@@ -1632,6 +1632,105 @@ def test_a_card_of_a_picture_that_does_not_arrive_keeps_its_area_empty(env, monk
         _run(env, host.async_stop())
 
 
+def test_a_preview_draws_the_cover_before_the_device_reports_its_firmware(env, monkeypatch):
+    """An empty firmware version is a device that has not answered, not one that cannot draw.
+
+    ``_create_host`` builds the virtual app from the device's own info, which is
+    empty until the panel's handshake - and a host built from that used to hand
+    the app a `yaml_version` of "", which ``firmware_supports_draw_runs`` reads as
+    firmware too old for pictures. The sleeve then kept the player's icon while
+    the wall panel painted the cover, and the info and notification pictures were
+    refused the same way. The sandbox firmware is this tree's, so it draws.
+    """
+    fetched = _stub_info_picture(monkeypatch)
+    cover = "http://ha.local:8123/api/media_player_proxy/media_player.tv?token=a"
+    env._states["media_player.tv"] = _State(
+        "playing",
+        {
+            "friendly_name": "TV",
+            "entity_picture": cover,
+            "media_title": "Song",
+            "supported_features": 0,
+        },
+    )
+    panel = {"type": "media", "key": "media_0", "item": {"item": "media_player.tv"}}
+    messages: list[dict] = []
+    host = _open(env, _config([panel]), messages.append, device_info={})
+    try:
+        _wait(lambda: host.app.controller["navigation"].page is not None)
+        _run(env, host.async_show_panel("media_0"))
+        _wait(lambda: any(c.startswith("fill ") for c in _commands(messages)))
+
+        assert fetched == [cover], "the preview fetches the cover itself"
+        assert not [c for c in _commands(messages) if c.startswith("tIcon.txt=")], (
+            "the player's icon would stand over the picture"
+        )
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_a_media_card_paints_the_cover_without_a_reported_firmware(env):
+    """A card of a media page replays the confirmed sleeve, not the icon."""
+    cover = "http://radio.example/cover.png"
+    env._states["media_player.tv"] = _State(
+        "playing", {"friendly_name": "TV", "entity_picture": cover, "supported_features": 0}
+    )
+    panel = {"type": "media", "key": "media_0", "item": {"item": "media_player.tv"}}
+    host = VirtualPanelHost(env, "kitchen", _config([panel]), device_info={})
+    _run(env, host.async_start())
+    try:
+        program = ["fill 12,82,170,170,16", "fill 40,100,20,20,2016"]
+        _run(
+            env,
+            host.app.async_run_on_worker(
+                lambda: host.app.remember_cover(cover, ICON_RECT["landscape"], program)
+            ),
+        )
+
+        drawn = _run(env, host.async_render(panel))
+
+        assert [cmd for cmd in drawn["commands"] if cmd.startswith("fill ")] == program
+        assert not [cmd for cmd in drawn["commands"] if cmd.startswith("tIcon.txt=")]
+    finally:
+        _run(env, host.async_stop())
+
+
+def test_a_follow_keeps_the_sandbox_version_until_the_device_reports_one(env):
+    """Every follow of a device that has not handshaked yet leaves the version alone."""
+    host = VirtualPanelHost(env, "kitchen", _config())
+    _run(env, host.async_start())
+    try:
+        sandbox_version = _run(
+            env,
+            host.app.async_run_on_worker(lambda: host.app.device.device_info.get("yaml_version")),
+        )
+        assert sandbox_version, "the sandbox firmware is this tree's"
+
+        _run(env, host.async_set_device_info({"yaml_version": "", "tft_version": ""}))
+        assert (
+            _run(
+                env,
+                host.app.async_run_on_worker(
+                    lambda: host.app.device.device_info.get("yaml_version")
+                ),
+            )
+            == sandbox_version
+        )
+
+        _run(env, host.async_set_device_info({"yaml_version": "0.4.9"}))
+        assert (
+            _run(
+                env,
+                host.app.async_run_on_worker(
+                    lambda: host.app.device.device_info.get("yaml_version")
+                ),
+            )
+            == "0.4.9"
+        ), "a version the device does report is what the preview mirrors"
+    finally:
+        _run(env, host.async_stop())
+
+
 def _card_host(env, source=None, *, portrait: bool = False):
     """The host as its camera prefetch reads it: one app, maybe a followed device."""
     host = object.__new__(VirtualPanelHost)

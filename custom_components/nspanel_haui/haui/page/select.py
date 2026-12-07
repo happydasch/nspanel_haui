@@ -9,7 +9,7 @@ from ..abstract.haui_page import HAUIPage
 from ..abstract.haui_panel import HAUIPanel
 from ..mapping.const import PopupPanelKey
 from ..mapping.descriptor import PageDescriptor, _
-from ..mapping.icons import ICO_NEXT_PAGE
+from ..mapping.icons import ICO_CHECK, ICO_NEXT_PAGE
 from ..utils.text import TextBox, fit_line
 
 _SELECTION_BOXES = {
@@ -79,6 +79,10 @@ class SelectPage(HAUIPage):
         self._multiple_delay = 1.5
         self._handle_multiple_timer: str | None = None
         self._close_on_select = True
+        # A multiple selection the header's confirm button applies: the taps
+        # only toggle rows, so the list can stay open until the pick is done.
+        self._confirm = False
+        self._title = ""
         self._current_page = 0
         self._active: dict = {}
         self._items_per_page = 0
@@ -86,6 +90,7 @@ class SelectPage(HAUIPage):
         self._close_callback_fnc = None
 
     def start_panel(self, panel: HAUIPanel) -> None:
+        self._confirm = panel.get("confirm", self._confirm)
         # set function buttons
         page_btn = {
             "fnc_component": self.COMPONENTS.fnc_right_sec,
@@ -96,9 +101,24 @@ class SelectPage(HAUIPage):
                 "visible": False,
             },
         }
+        # A confirming list applies its pick from the left secondary slot, which
+        # this page leaves empty: the right primary slot is the close button a
+        # popup has on a device with a single navigation panel, and taking it
+        # would leave the list with no way out but the pick itself.
+        confirm_btn: Component | dict[str, Any] = self.COMPONENTS.fnc_left_sec
+        if self._confirm:
+            confirm_btn = {
+                "fnc_component": self.COMPONENTS.fnc_left_sec,
+                "fnc_name": "confirm",
+                "fnc_args": {
+                    "icon": ICO_CHECK,
+                    "color": self.get_color("component_accent"),
+                    "visible": True,
+                },
+            }
         self.set_function_buttons(
             self.COMPONENTS.fnc_left_pri,
-            self.COMPONENTS.fnc_left_sec,
+            confirm_btn,
             self.COMPONENTS.fnc_right_pri,
             page_btn,
         )
@@ -144,8 +164,11 @@ class SelectPage(HAUIPage):
             if isinstance(self._selected, list):
                 # make sure to use a new list
                 self._selected = self._selected.copy()
+            elif self._selected in (None, ""):
+                # nothing picked yet, which is how a list of rooms opens
+                self._selected = []
             else:
-                self._selected = list(self._selected)
+                self._selected = [self._selected]
         elif not self._multiple and not isinstance(self._selected, str):
             if isinstance(self._selected, list) and len(self._selected) > 0:
                 self._selected = self._selected[0]
@@ -172,7 +195,9 @@ class SelectPage(HAUIPage):
         return True
 
     def render_panel(self, panel: HAUIPanel) -> None:
-        self.set_title(panel.get_title())
+        self._title = panel.get_title()
+        # ``set_items`` writes the title too: a multiple selection carries the
+        # number of picked entries next to it.
         self.set_items()
 
     # misc
@@ -186,6 +211,10 @@ class SelectPage(HAUIPage):
             navigation.close_panel()
 
     def _notify_selection_multiple(self) -> None:
+        # A confirming list hands its pick over from the confirm button, so a
+        # pause between two taps never starts the selection by itself.
+        if self._confirm:
+            return
         self._start_selection_timer()
 
     def _start_selection_timer(self) -> None:
@@ -200,15 +229,29 @@ class SelectPage(HAUIPage):
             self._handle_multiple_timer = None
 
     def _finish_selection_multiple(self, _kwargs: dict[str, Any] | None = None) -> None:
-        self._stop_selection_timer()
-        assert self._selection_callback_fnc is not None
-        self._selection_callback_fnc(self._selected)
+        self._apply_selection()
         if self._close_on_select:
             navigation = self.app.controller["navigation"]
             navigation.close_panel()
 
+    def _apply_selection(self) -> None:
+        """Hand the picked entries to the selection callback."""
+        self._stop_selection_timer()
+        if self._selection_callback_fnc is None:
+            self.log("Selection list has no selection callback", level="WARNING")
+            return
+        self._selection_callback_fnc(self._selected)
+
+    def _selection_title(self) -> str:
+        """The title, with the number of picked entries in a multiple selection."""
+        if not self._multiple or not self._selected:
+            return self._title
+        prefix = f"{self._title} " if self._title else ""
+        return f"{prefix}({len(self._selected)})"
+
     def set_items(self) -> None:
         selection = self._items
+        self.set_title(self._selection_title())
         if len(selection) > self._items_per_page:
             # show header function button
             self.update_function_component(self.FNC_BTN_R_SEC, visible=True)
@@ -232,15 +275,18 @@ class SelectPage(HAUIPage):
                     size = "full" if self._select_mode == "full" else "regular"
                     sel_name = fit_line([sel_name], 1, _SELECTION_BOXES[orientation][size])
                 color = self.get_color("component_active")
+                back_color = self.get_color("background")
                 # selected can also be a list
                 if self._multiple and sel_value in self._selected:
-                    color = self.get_color("component_accent")
+                    color = self.get_color("background")
+                    back_color = self.get_color("component_accent")
                 elif not self._multiple and sel_value == self._selected:
                     color = self.get_color("component_accent")
                 self.update_function_component(
                     btn.name,
                     text=sel_name,
                     color=color,
+                    back_color=back_color,
                     visible=True,
                 )
             else:
@@ -274,6 +320,11 @@ class SelectPage(HAUIPage):
     # callback
 
     def callback_function_component(self, fnc_id: str, fnc_name: str) -> None:
+        if fnc_name == "confirm":
+            # The pick is done: apply it and leave, however the list was opened.
+            self._apply_selection()
+            self.app.controller["navigation"].close_panel()
+            return
         if fnc_id != self.FNC_BTN_R_SEC:
             return
         current_page = self._current_page + 1

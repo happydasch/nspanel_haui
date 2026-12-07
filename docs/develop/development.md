@@ -36,6 +36,7 @@ Activate `.venv` in every shell that runs a `make` target: the system `python` a
 | `make hmi-check` | Both HMI layout specs, the generated layouts and preview coverage |
 | `make screens-check` | `docs/screens.html` and its PNGs against a fresh render (needs Chrome) |
 | `make image-preview` | Render what `show_image` would paint for an image file, tile by tile (`ARGS="logo.png --x 20"`, `scripts/image_program/README.md`) |
+| `make stream-preview` | Watch a camera stream offline: a clip played through the real planner, animated (`ARGS="clip.mp4 --quality high"`, `scripts/camera_stream/README.md`) |
 | `make version-check` | The integration version against its firmware mirrors |
 | `make generated-check` | Icon cheatsheet and locale files are current |
 | `make esphome-config`, `make esphome-compile`, `make esphome-size` | Firmware validation, build and partition fit, in the ESPHome environment |

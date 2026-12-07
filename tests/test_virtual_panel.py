@@ -33,7 +33,9 @@ from custom_components.nspanel_haui.haui.page.info import picture_rect as info_p
 from custom_components.nspanel_haui.haui.page.light import LightPage
 from custom_components.nspanel_haui.haui.page.media import ICON_RECT
 from custom_components.nspanel_haui.haui.page.notify import picture_rect as notify_picture_rect
+from custom_components.nspanel_haui.haui.page.select import SelectPage
 from custom_components.nspanel_haui.haui.page.unlock import UnlockPage
+from custom_components.nspanel_haui.haui.page.vacuum import VacuumPage
 from custom_components.nspanel_haui.haui.page.weather import WeatherPage
 from custom_components.nspanel_haui.haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
 from custom_components.nspanel_haui.hub import camera_stream
@@ -47,6 +49,10 @@ CLOCK_PAGE_ID = ClockPage.DESCRIPTOR.page_id
 LIGHT_PAGE_ID = LightPage.DESCRIPTOR.page_id
 UNLOCK_PAGE_ID = UnlockPage.DESCRIPTOR.page_id
 WEATHER_PAGE_ID = WeatherPage.DESCRIPTOR.page_id
+VACUUM_PAGE_ID = VacuumPage.DESCRIPTOR.page_id
+SELECT_PAGE_ID = SelectPage.DESCRIPTOR.page_id
+# The areas a vacuum's own dialog maps to its segments, by area id and name.
+VACUUM_ROOMS = [("kueche", "Küche"), ("bad", "Bad")]
 G1_POWER = 12
 
 
@@ -1327,9 +1333,66 @@ def test_a_simulated_camera_page_draws_with_no_physical_panel(env, monkeypatch):
         _run(env, host.async_stop())
 
 
+def test_a_sample_camera_streams_the_sample_world_s_moving_picture(env):
+    """A new camera panel's preview names a sample camera, and no camera answers to it.
+
+    A virtual panel has no camera behind it, so its stream would ask Home Assistant
+    for a picture of an entity that does not exist and the preview would keep the
+    page's placeholder for ever - the one thing a preview is for, judging a quality,
+    needs a picture that moves. The virtual app answers with the sample world's own
+    visitor walking across the scene, so the preview streams by itself.
+    """
+    panel = {"type": "camera", "key": "front", "item": {"item": "camera.front_door"}}
+    env.async_create_task = env.loop.create_task
+    messages: list[dict] = []
+    host = _open(env, _config([panel], home_panel="front"), messages.append)
+    try:
+        _wait(lambda: any(command.startswith("fill ") for command in _commands(messages)))
+        _wait(lambda: _picture(env, host.app, picture_rect(False)), timeout=10)
+        seen = len(messages)
+        # The next pass carries the cells the visitor moved into and out of.
+        _wait(lambda: any(c.startswith("fill ") for c in _commands(messages[seen:])), timeout=10)
+        later = [c for c in _commands(messages[seen:]) if c.startswith("fill ")]
+        assert not any("vis tView,1" in c for c in later), "the placeholder never comes back"
+        assert later, "the stream kept painting the sample world's picture"
+        seen = len(messages)
+        _wait(lambda: any(c.startswith("fill ") for c in _commands(messages[seen:])), timeout=10)
+        assert [c for c in _commands(messages[seen:]) if c.startswith("fill ")] != later, (
+            "the visitor is somewhere else in the next pass"
+        )
+    finally:
+        _run(env, camera_stream.stop_stream(host.app))
+        _run(env, host.async_stop())
+
+
+def test_a_sample_camera_name_the_instance_uses_is_asked_for_real(env, monkeypatch):
+    """A preview must never show a drawing where the user's own camera would be.
+
+    The sample world's entity ids are ordinary ones, so an instance can have a
+    ``camera.front_door`` of its own: the preview then asks Home Assistant, and a
+    camera that does not answer leaves the page empty instead of showing a picture
+    it never took.
+    """
+    calls = _stub_camera(monkeypatch, error=TimeoutError("no answer"))
+    env._states["camera.front_door"] = _State("idle", {"friendly_name": "Front door"})
+    env.async_create_task = env.loop.create_task
+    panel = {"type": "camera", "key": "front", "item": {"item": "camera.front_door"}}
+    messages: list[dict] = []
+    host = _open(env, _config([panel], home_panel="front"), messages.append)
+    try:
+        _wait(lambda: calls, timeout=10)
+        time.sleep(0.5)
+        assert {call[0] for call in calls} == {"camera.front_door"}, "asked Home Assistant"
+        assert not any(c.startswith("fill ") for c in _commands(messages)), (
+            "the sample world's picture is not the instance's camera"
+        )
+    finally:
+        _run(env, camera_stream.stop_stream(host.app))
+        _run(env, host.async_stop())
+
+
 def _camera_page_env(env, monkeypatch, *, report_interval=None):
     """A device whose home panel is a camera, with one viewer and a snapshot stub."""
-
     if report_interval is not None:
         monkeypatch.setattr(virtual_app, "STREAM_REPORT_INTERVAL", report_interval)
     panel = {"type": "camera", "key": "front", "item": {"item": "camera.front"}}
@@ -2133,6 +2196,37 @@ def test_a_popup_card_shows_its_descriptor_sample(session, env):
     assert any(command.startswith(f"fill {body.x},{body.y},") for command in commands)
 
 
+def test_a_still_camera_popup_paints_one_snapshot(session, env):
+    """`camera_mode: still` asks the hub for one picture instead of holding a stream."""
+    session.messages.clear()
+    navigation = session.app.controller["navigation"]
+
+    def _open() -> None:
+        navigation.mark_awake()
+        navigation.reset_activity()
+        navigation.open_panel(
+            "popup_notify",
+            notification="Example notification",
+            icon="mdi:bell",
+            camera="camera.front_door",
+            camera_mode="still",
+            camera_quality="low",
+        )
+
+    _run(env, session.app.async_run_on_worker(_open))
+
+    body = notify_picture_rect(portrait=False, widget="tText")
+
+    def _painted() -> bool:
+        return any(
+            command.startswith(f"fill {body.x},{body.y},")
+            for command in _commands(session.messages)
+        )
+
+    _wait(_painted)
+    assert camera_stream.stream_for(session.app) is None, "a snapshot owns no stream"
+
+
 def test_add_panel_previews_include_a_sample_entity(session, env):
     result = _run(env, session.async_render({"type": "light", "key": ""}))
 
@@ -2445,3 +2539,87 @@ def test_a_page_switch_drops_the_pass_in_flight():
     assert app.timers == {}
     assert _painted(sent) == ["fill 0,0,10,10,1"]
     assert sent[-1] == {"type": "page", "page": GRID_PAGE_ID}
+
+
+# vacuum rooms
+
+
+def _tap_component(session, page_id, component_id):
+    """Press and release one widget, as the display reports a touch."""
+    session.send_event(ESPEvent.COMPONENT, f"{page_id},{component_id},1")
+    session.send_event(ESPEvent.COMPONENT, f"{page_id},{component_id},0")
+
+
+def test_a_vacuum_room_pick_cleans_that_area(env):
+    """**Rooms** lists the mapped areas, and the rooms picked clean as one area clean.
+
+    The mapping comes from Home Assistant's entity registry, which the fake hass
+    behind the virtual panel does not have, so the app is asked for the rooms a
+    real installation reads there. The rest is the hub's own path: the extra
+    button opens the select page, each row marks itself and the title counts the
+    picks, and the header's check button calls ``vacuum.clean_area`` for all of
+    them - simulated by the sandbox as a started clean.
+    """
+    env._states["vacuum.robo"] = _State(
+        "docked",
+        {
+            "friendly_name": "Robo",
+            # START | RETURN_HOME | STATE | CLEAN_AREA
+            "supported_features": 8192 | 16 | 4096 | 16384,
+        },
+    )
+    config = _config(
+        extra_panels=[
+            {"type": "vacuum", "key": "vac_0", "item": {"item": "vacuum.robo"}},
+        ]
+    )
+    messages: list[dict] = []
+    session = _open(env, config, messages.append)
+    session.messages = messages
+    calls: list[tuple[str, dict]] = []
+    record_service = session.app.call_service
+
+    def _record_service(service, **kwargs):
+        calls.append((service, dict(kwargs)))
+        return record_service(service, **kwargs)
+
+    session.app.call_service = _record_service
+    try:
+        _wait(lambda: any(c.startswith("g1Name.txt=") for c in _commands(messages)))
+        session.app.get_clean_areas = lambda entity_id: list(VACUUM_ROOMS)
+
+        _run(
+            env,
+            session.app.async_run_on_worker(
+                lambda: session.app.controller["navigation"].open_panel("vac_0")
+            ),
+        )
+        _wait(lambda: {"type": "page", "page": VACUUM_PAGE_ID} in messages)
+        _wait(lambda: 'bAdd1.txt="Rooms"' in _commands(messages))
+
+        messages.clear()
+        _tap_component(session, VACUUM_PAGE_ID, VacuumPage.COMPONENTS.btn_add_1.id)
+        _wait(lambda: {"type": "page", "page": SELECT_PAGE_ID} in messages)
+        _wait(lambda: 'bSel1.txt="Küche"' in _commands(messages))
+
+        # Two rooms picked: the list stays open and both rows show as filled.
+        _tap_component(session, SELECT_PAGE_ID, SelectPage.COMPONENTS.btn_sel_1.id)
+        _wait(lambda: 'tTitle.txt="Rooms (1)"' in _commands(messages))
+        _tap_component(session, SELECT_PAGE_ID, SelectPage.COMPONENTS.btn_sel_2.id)
+        _wait(lambda: 'tTitle.txt="Rooms (2)"' in _commands(messages))
+        assert calls == [], "tapping a row starts nothing on its own"
+
+        _tap_component(session, SELECT_PAGE_ID, SelectPage.COMPONENTS.fnc_left_sec.id)
+
+        _wait(lambda: session.app.sandbox.get("vacuum.robo").state == "cleaning")
+        assert calls == [
+            (
+                "vacuum.clean_area",
+                {
+                    "target": {"entity_id": "vacuum.robo"},
+                    "service_data": {"cleaning_area_id": ["kueche", "bad"]},
+                },
+            )
+        ]
+    finally:
+        _run(env, session.async_stop())

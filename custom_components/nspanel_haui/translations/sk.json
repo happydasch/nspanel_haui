@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Odoslať oznámenie",
-      "description": "Zobraziť na paneli oznámenie s nadpisom, správou, ikonou, farbou ikony, zvukom a voliteľne obrázkom alebo kamerou naživo.",
+      "description": "Zobraziť na paneli oznámenie s nadpisom, správou, ikonou, farbou ikony, zvukom a voliteľne obrázkom alebo kamerou, naživo alebo ako jeden snímok.",
       "fields": {
         "device": {
           "name": "Zariadenie",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Kamera",
-          "description": "Kamera zobrazená naživo vo vyskakovacom paneli oznámenia, kým je otvorené, v kvalite obrazu tohto panela. Zadajte toto alebo obrázok, nie oboje."
+          "description": "Kamera zobrazená vo vyskakovacom paneli oznámenia, kým je otvorené, v nižšie zvolenej kvalite kamery alebo v kvalite obrazu tohto panela. Zadajte toto alebo obrázok, nie oboje."
+        },
+        "camera_mode": {
+          "name": "Režim kamery",
+          "description": "Naživo zobrazuje kameru ako pohyblivý obraz, kým je panel otvorený; Snímok urobí pri otvorení panela jednu fotografiu, takže kamera nie je obsadená čítaným oznámením."
+        },
+        "camera_quality": {
+          "name": "Kvalita kamery",
+          "description": "Kvalita obrazu kamery tohto oznámenia: ako jemný je obraz a pri kamere naživo, ako často prichádza snímka. Prázdne použije kvalitu obrazu panela oznámení."
         }
       }
     },

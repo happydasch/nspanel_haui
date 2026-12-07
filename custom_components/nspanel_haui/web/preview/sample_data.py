@@ -200,7 +200,15 @@ SAMPLE_CAMERAS = frozenset(
     if entity_id.startswith("camera.")
 )
 
+#: The size the sample picture is drawn at; every other size is that drawing
+#: scaled, so a stream asking for the camera page's 3x snapshot sees the same scene.
+_SAMPLE_WIDTH = 480
+_SAMPLE_HEIGHT = 270
 _SAMPLE_PICTURE: bytes | None = None
+#: Frames one pass of the sample world's moving picture takes. Frame 0 is the
+#: still every card, gallery render and screenshot shows.
+SAMPLE_MOTION_FRAMES = 24
+_motion_frame = 0
 
 
 def sample_snapshot(entity_id: str) -> bytes | None:
@@ -222,25 +230,68 @@ def sample_snapshot(entity_id: str) -> bytes | None:
     if entity_id not in SAMPLE_CAMERAS:
         return None
     if _SAMPLE_PICTURE is None:
-        _SAMPLE_PICTURE = _build_sample_picture()
+        _SAMPLE_PICTURE = _render_picture(480, 270)
     return _SAMPLE_PICTURE
 
 
-def _build_sample_picture() -> bytes:
+def sample_motion_snapshot(entity_id: str, *, width: int, height: int) -> bytes | None:
+    """The next frame of the sample camera's moving picture, or None for a real entity.
+
+    A camera page in the editor's Simulated preview is a stream, not a still: it
+    would show nothing at all for a sample camera, because no Home Assistant
+    camera answers to that entity id. The sample world answers instead, with a
+    visitor walking across the same scene ``sample_snapshot`` draws - so a stream
+    can be watched, and its quality judged, without a camera or a panel.
+
+    Args:
+        entity_id: The camera the panel names.
+        width: The size the stream asks its camera for (``snapshot_size``).
+        height: The size the stream asks its camera for.
+
+    Returns:
+        PNG bytes of the next frame, else ``None``.
+    """
+    global _motion_frame
+    if entity_id not in SAMPLE_CAMERAS:
+        return None
+    walker = _motion_frame / SAMPLE_MOTION_FRAMES
+    _motion_frame = (_motion_frame + 1) % SAMPLE_MOTION_FRAMES
+    return _render_picture(width, height, walker=walker)
+
+
+def _render_picture(width: int, height: int, walker: float | None = None) -> bytes:
     """Draw the sample camera's view of a front door: sky, hedge, wall, door.
 
     Plain shapes and flat colours on purpose: the panel draws a picture as a few
     thousand ``fill`` rectangles, and a scene with recognisable edges is what shows
     a reader of the docs what that looks like at each quality.
+
+    Args:
+        width: Pixel width to draw at.
+        height: Pixel height to draw at.
+        walker: How far across the picture the sample world's visitor has walked,
+            as a share of the way; ``None`` draws the empty scene, which is the
+            still ``sample_snapshot`` returns.
+
+    Returns:
+        PNG bytes.
     """
     import io
 
     from PIL import Image, ImageDraw
 
-    width, height = 480, 270
+    scale_x = width / _SAMPLE_WIDTH
+    scale_y = height / _SAMPLE_HEIGHT
+
+    def x(value: float) -> int:
+        return round(value * scale_x)
+
+    def y(value: float) -> int:
+        return round(value * scale_y)
+
     image = Image.new("RGB", (width, height), (120, 150, 190))
     draw = ImageDraw.Draw(image)
-    horizon = 176
+    horizon = y(176)
     for row in range(horizon):
         shade = row / horizon
         draw.line(
@@ -248,13 +299,32 @@ def _build_sample_picture() -> bytes:
             fill=(int(88 + 54 * shade), int(126 + 44 * shade), int(196 - 26 * shade)),
         )
     draw.rectangle([0, horizon, width, height], fill=(54, 92, 62))  # hedge
-    draw.ellipse([356, 22, 424, 90], fill=(255, 238, 194))  # sun
-    draw.polygon([(70, 104), (198, 40), (326, 104)], fill=(92, 66, 58))  # roof
-    draw.rectangle([96, 104, 300, horizon + 8], fill=(186, 176, 164))  # wall
-    draw.rectangle([150, 120, 244, horizon + 8], fill=(58, 44, 40))  # door
-    draw.ellipse([228, 172, 238, 182], fill=(232, 190, 96))  # handle
-    draw.rectangle([262, 122, 292, 158], fill=(214, 224, 236))  # window
-    draw.rectangle([0, horizon + 8, width, horizon + 14], fill=(74, 118, 78))  # path
+    draw.ellipse([x(356), y(22), x(424), y(90)], fill=(255, 238, 194))  # sun
+    draw.polygon([(x(70), y(104)), (x(198), y(40)), (x(326), y(104))], fill=(92, 66, 58))  # roof
+    draw.rectangle([x(96), y(104), x(300), horizon + y(8)], fill=(186, 176, 164))  # wall
+    draw.rectangle([x(150), y(120), x(244), horizon + y(8)], fill=(58, 44, 40))  # door
+    draw.ellipse([x(228), y(172), x(238), y(182)], fill=(232, 190, 96))  # handle
+    draw.rectangle([x(262), y(122), x(292), y(158)], fill=(214, 224, 236))  # window
+    draw.rectangle([0, horizon + y(8), width, horizon + y(14)], fill=(74, 118, 78))  # path
+    if walker is not None:
+        # The visitor: head and body walking along the bottom of the picture, at
+        # the left edge, the right edge and everything between.
+        body_width = x(20)
+        body_height = y(46)
+        left = x(18) + round(walker * (width - x(36) - body_width))
+        ground = height - y(4)
+        draw.rectangle([left, ground - body_height, left + body_width, ground], fill=(48, 62, 92))
+        radius = x(7)
+        middle = left + body_width // 2
+        draw.ellipse(
+            [
+                middle - radius,
+                ground - body_height - 2 * radius,
+                middle + radius,
+                ground - body_height,
+            ],
+            fill=(232, 196, 158),
+        )
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
     return buffer.getvalue()

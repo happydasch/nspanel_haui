@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Benachrichtigung senden",
-      "description": "Zeigt eine Benachrichtigung mit Titel, Nachricht, Symbol, Symbolfarbe, Ton und optional einem Bild oder einer Live-Kamera auf dem Panel an.",
+      "description": "Zeigt eine Benachrichtigung mit Titel, Nachricht, Symbol, Symbolfarbe, Ton und optional einem Bild oder einer Kamera auf dem Panel an, live oder als Einzelbild.",
       "fields": {
         "device": {
           "name": "Gerät",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Kamera",
-          "description": "Kamera, die im Popup der Benachrichtigung live gezeigt wird, solange es offen ist, in der Bildqualität des Benachrichtigungs-Popups. Entweder diese oder ein Bild angeben, nicht beides."
+          "description": "Kamera, die im Popup der Benachrichtigung gezeigt wird, solange es offen ist, in der unten gewählten Kamerabildqualität oder der Bildqualität des Benachrichtigungs-Popups. Entweder diese oder ein Bild angeben, nicht beides."
+        },
+        "camera_mode": {
+          "name": "Kameramodus",
+          "description": "Live zeigt die Kamera als laufendes Bild, solange das Popup offen ist; Einzelbild nimmt beim Öffnen des Popups einen Schnappschuss auf, sodass die Kamera nicht von einem gelesenen Popup belegt bleibt."
+        },
+        "camera_quality": {
+          "name": "Kamerabildqualität",
+          "description": "Bildqualität für die Kamera dieser Benachrichtigung: wie fein das Bild ist und bei einer Live-Kamera, wie oft ein Bild ankommt. Leer verwendet die Bildqualität des Benachrichtigungs-Popups."
         }
       }
     },

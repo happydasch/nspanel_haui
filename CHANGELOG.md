@@ -11,8 +11,66 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ## [Unreleased]
 
+### Added
+
+- Notifications: a camera can be shown as **one snapshot** instead of a live stream
+  (`camera_mode: still`), and the notification picks its own **picture quality** (`camera_quality`) —
+  the same `high`/`mid`/`low` presets the Camera panel offers — instead of always using the popup's
+  option, so a doorbell shows the moment it rang without holding the camera
+  ([Notifications](docs/user/actions.md#nspanel_hauisend_notification))
+- Preview: a camera panel's **Simulated** preview streams a moving picture by itself — a new panel's
+  camera names one of the sample world's cameras and no Home Assistant camera answers to that entity,
+  so its stream showed the page's placeholder for ever. The virtual app now answers with the sample
+  world's visitor walking across the same scene the cards draw, so a picture quality can be watched in
+  the editor without a camera and without a panel
+  ([Camera](docs/user/panels/entities.md#camera))
+
 ### Changed
 
+- Camera stream: a frame is paced on the pass that was just sent, not on the quality's interval — the
+  next frame follows as soon as the panel has drawn the last one, between a tenth of a second and the
+  quality's own slot, so a scene whose blocks change little is shown faster than the quality's frames a
+  second and a still picture keeps its slower cadence (no snapshot flood)
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the refinement is laid down **a band at a time**, a second of fills each, instead of one
+  program of up to forty seconds — the passes in between paint whatever moves, so a room is never held
+  behind the density of a picture that is sharpening, and a scene that never goes calm still gets it
+  (after at most eight passes of movement)
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: **what moves is painted coarse first** — a frame whose moved cells would cost more than
+  half its slot goes out in the quality's 8-pixel blocks, a sixth to a twentieth of the fills the
+  picture's own cells take, and the passes after it paint that area back at the picture's density, so a
+  subject crossing the room arrives at the rate it moves instead of a second per position. Only what
+  moved is coarse: the rest of the picture keeps its detail, *Low* keeps its density throughout, and the
+  summary line counts the washed passes
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a picture arrives in **two** passes instead of four or five — one coarse wash of
+  16-pixel blocks that is up in a seventh of a second, then the picture at the block size its time
+  pays for. The 16- and 8-pixel layers between them are gone: each held the display for its own
+  length while the camera moved on, and the detail they were reaching one step at a time is what the
+  refinement paints once the scene is calm
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the refinement paints the **detail** the coarser picture could not show, not the
+  picture again — a cell is sent only where the block the panel shows for it is further off than a
+  third of the dead band, so a flat sky or a wall costs nothing and a photograph's detail is 467–2 228
+  fills at **High** where the whole picture at two pixels is 13 700. Every block it paints is the finer
+  picture's own colour and every block it leaves is one the coarser picture already showed, so nothing
+  on the panel gets worse while it sharpens, and a still picture is done in one to four seconds at
+  **High** and under one at *Medium* instead of fifteen and seven
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a still picture is sharpened back to the block size its quality names — not only at
+  **High** but at *Medium* and *Low* too, so a busy frame that landed a block or two coarser is no
+  longer stuck there for the rest of the stream; the pass happens in a calm frame, once per picture,
+  and is given up on when the picture's detail would cost more than the refinement may spend
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: one frame is one pass of at most a second — a frame's budget is capped at one second of
+  fills (`MAX_FRAME_RUNS`) whatever rate the picture is drawn at, and a pass the panel never confirms
+  holds the stream for that second plus its grace rather than for a fixed startup wait
+- Camera stream: a frame that moved more than a pass carries widens its dead band until the frame fits
+  one pass, instead of leaving the blocks it cannot send behind — a panning picture is one whole frame
+  per pass, and no block is more than the widest band (`MAX_WIDEN_BAND`, 48) off; a still camera keeps
+  the band its quality chose, and the stream's summary line counts the passes that widened
+  ([Camera](docs/user/panels/entities.md#camera))
 - Camera stream: a picture is painted in the frame's own colours — every block carries a colour the
   camera sent, and neighbouring blocks are never merged because they look alike, which is what turned
   a sky or a wall into flat patches with hard edges
@@ -37,6 +95,14 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Fixed
 
+- Panel: **Rooms** on a **Vacuum** panel takes more than one room — every tapped room is marked (a
+  filled row, and the count beside the title) and the check button in the header cleans all of them in
+  one area clean, where the list closed on the first tap and left a single room
+  ([Vacuum](docs/user/panels/entities.md#vacuum), [Popups](docs/user/panels/popups.md#select))
+- Preview: a vacuum's **Rooms** pick starts its clean in the editor's Simulated preview — the sandbox
+  simulated every vacuum service but `clean_area`, so the popup closed and the panel stayed on its old
+  state with nothing to show the room was sent
+  ([Vacuum](docs/user/panels/entities.md#vacuum))
 - Preview: the editor's Simulated preview and its panel cards draw a media cover again — a device
   that has not reported its firmware version yet, and a host built before any device info arrived,
   gave the virtual app a version of `""`, which reads as firmware too old to draw, so the sleeve kept

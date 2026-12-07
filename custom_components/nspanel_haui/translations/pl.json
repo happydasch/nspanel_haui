@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Wyślij powiadomienie",
-      "description": "Pokaż powiadomienie na panelu z tytułem, wiadomością, ikoną, kolorem ikony, dźwiękiem oraz opcjonalnie obrazem lub kamerą na żywo.",
+      "description": "Pokaż powiadomienie na panelu z tytułem, wiadomością, ikoną, kolorem ikony, dźwiękiem oraz opcjonalnie obrazem lub kamerą, na żywo albo jako jedno zdjęcie.",
       "fields": {
         "device": {
           "name": "Urządzenie",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Kamera",
-          "description": "Kamera wyświetlana na żywo w okienku powiadomienia, dopóki jest otwarte, w jakości obrazu okienka powiadomień. Podaj to albo obraz, nie oba."
+          "description": "Kamera wyświetlana w okienku powiadomienia, dopóki jest otwarte, w wybranej poniżej jakości kamery lub w jakości obrazu okienka powiadomień. Podaj to albo obraz, nie oba."
+        },
+        "camera_mode": {
+          "name": "Tryb kamery",
+          "description": "Na żywo pokazuje kamerę jako ruchomy obraz, dopóki okienko jest otwarte; Zdjęcie wykonuje jedno ujęcie przy otwarciu okienka, więc kamera nie jest zajęta przez czytane powiadomienie."
+        },
+        "camera_quality": {
+          "name": "Jakość kamery",
+          "description": "Jakość obrazu kamery tego powiadomienia: jak drobny jest obraz i, dla kamery na żywo, jak często przychodzi klatka. Puste używa jakości obrazu okienka powiadomień."
         }
       }
     },

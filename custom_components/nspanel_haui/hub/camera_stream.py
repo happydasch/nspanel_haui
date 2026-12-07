@@ -38,11 +38,12 @@ then, and the planner's model has been idle for hours).
 
 A frame is what the display paints; everything around it is overhead. So the loop
 asks the camera for the next frame while the panel paints the last one - the
-snapshot overlaps the draw instead of preceding it - and it counts what each step
-of a frame cost. That count is the only number a picture quality is worth tuning
-against, and the display is the only thing that knows it, so the stream writes one
-INFO line per ``STREAM_SUMMARY_INTERVAL`` and hands the same totals to the
-diagnostics (``stream_snapshot``).
+snapshot overlaps the draw instead of preceding it - it paces the next frame on the
+pass it just sent rather than on the preset's interval (``CameraStream._pace``), and
+it counts what each step of a frame cost. That count is the only number a picture
+quality is worth tuning against, and the display is the only thing that knows it, so
+the stream writes one INFO line per ``STREAM_SUMMARY_INTERVAL`` and hands the same
+totals to the diagnostics (``stream_snapshot``).
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ import asyncio
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
@@ -60,6 +62,7 @@ from ..haui.controller.esphome import DRAW_SLICE_GRACE
 from ..haui.picture.image_program import ImageProgramError, Rect, decode_image
 from ..haui.picture.image_stream import (
     FILLS_PER_SECOND,
+    FRAME_SECONDS,
     MAX_FPS,
     MAX_PAINT_RUNS,
     MIN_FPS,
@@ -104,6 +107,7 @@ STARTUP_ACK_TIMEOUT: Final = SNAPSHOT_TIMEOUT + DRAW_SLICE_GRACE
 #: Seconds beyond a pass's own draw time the loop waits for its fence. A whole paint is
 #: 10 s at High - several times what a frame's slot is - so the wait is the pass's fills
 #: over the display's rate, and this is what a slow link, a publish and the fence read add.
+#: A delta is bounded by ``FRAME_SECONDS``, so it is waited for that plus this.
 ACK_GRACE: Final = DRAW_SLICE_GRACE + 5.0
 #: Seconds a frame the panel is still painting keeps the loop waiting before it
 #: looks again. A frame may not be queued behind a pass, but sleeping a whole
@@ -241,6 +245,13 @@ class _Stats:
         self.plans = 0
         self.plan_ms = 0.0
         self.ack_ms = 0.0
+        #: Deltas that had to widen their band to fit their frame in one pass: how
+        #: often the picture is being kept whole by a wider band rather than by
+        #: truncation - the number a preset's band is argued with.
+        self.widened = 0
+        #: Passes that painted what moved in wash blocks: the frames a moving scene cost
+        #: more than a share of their slot to draw at the picture's own cell.
+        self.washed = 0
         #: Frames the stream did not paint, by why (``note_lost``).
         self.lost: dict[str, int] = dict.fromkeys(LOST_OUTCOMES, 0)
         #: Every total as it was when the last window was taken (``window``).
@@ -257,6 +268,8 @@ class _Stats:
             "plan_ms": self.plan_ms,
             "acks": self.completed,
             "ack_ms": self.ack_ms,
+            "widened": self.widened,
+            "washed": self.washed,
             **self.lost,
         }
 
@@ -286,6 +299,16 @@ class _Stats:
         """Count a frame that found nothing to paint."""
         with self._lock:
             self.unchanged += 1
+
+    def note_widened(self) -> None:
+        """Count a delta that had to widen its band to paint its frame whole (worker)."""
+        with self._lock:
+            self.widened += 1
+
+    def note_washed(self) -> None:
+        """Count a pass that painted what moved in wash blocks (worker)."""
+        with self._lock:
+            self.washed += 1
 
     def note_completed(self, seconds: float) -> bool:
         """Record a completed draw, from submit to fence (worker).
@@ -370,14 +393,17 @@ class StreamSettings:
             one-time budget cannot hold that many cells, and then at the finest cell the
             budget affords.
         band: Per-channel dead band before a cell is repainted.
-        max_runs: Runs one pass may cost.
+        max_runs: Runs a frame's pass may cost (``slot_runs``, at most one second of fills).
         paint_runs: Runs the whole picture may cost - the pass a viewer watches it arrive
             in.
-        detail_cell: The cell one extra pass paints a quiet picture at, or ``None``.
-        detail_runs: Runs that extra pass may cost.
+        detail_cell: The cell a refinement pass paints a quiet picture at - the cell the
+            quality names - or ``None`` for a quality that never refines.
+        detail_runs: Runs one such pass may cost.
+        wash_cell: The finest cell a moving frame is painted at, or ``None`` for a quality
+            that keeps its density while it moves.
         fps: Frames a second the stream aims for.
         cover: Crop each frame to the area instead of letterboxing it.
-        progressive: Paint coarse layers before the picture.
+        progressive: Paint a coarse layer before the picture.
         external: The picture also belongs on a matching sandbox panel - what a
             service overlay is, and what the camera page's own draw is not.
     """
@@ -390,6 +416,7 @@ class StreamSettings:
     fps: float
     detail_cell: int | None = None
     detail_runs: int = 0
+    wash_cell: int | None = None
     cover: bool = False
     progressive: bool = False
     external: bool = True
@@ -404,6 +431,7 @@ class StreamSettings:
             paint_runs=self.paint_runs,
             detail_cell=self.detail_cell,
             detail_runs=self.detail_runs,
+            wash_cell=self.wash_cell,
             cover=self.cover,
             progressive=self.progressive,
         )
@@ -427,7 +455,7 @@ def settings_for(
         quality: The preset (``image_stream.QUALITY``).
         rect: The picture area, in display pixels.
         cover: Crop each frame to the area instead of letterboxing it.
-        progressive: Paint coarse layers before the picture.
+        progressive: Paint a coarse layer before the picture.
         external: The picture also belongs on a matching sandbox panel.
 
     Returns:
@@ -442,6 +470,7 @@ def settings_for(
         paint_runs=min(MAX_PAINT_RUNS, max(quality.max_runs, round(quality.paint_runs * scale))),
         detail_cell=quality.detail_cell,
         detail_runs=min(MAX_PAINT_RUNS, round(quality.detail_runs * scale)),
+        wash_cell=quality.wash_cell,
         fps=quality.fps,
         cover=cover,
         progressive=progressive,
@@ -521,8 +550,19 @@ class CameraStream:
 
     @property
     def interval(self) -> float:
-        """Seconds between two frames."""
+        """Seconds between two frames at most: the slot a preset's rate names."""
         return 1.0 / self.fps
+
+    @property
+    def busy_retry(self) -> float:
+        """Seconds a frame the panel is still painting waits before it looks again.
+
+        A frame may not be queued behind a pass, so a dropped one is retried - and the slot
+        frees the moment the pass ends, not an interval later. A tenth of a second is right
+        for High, whose slot is a second; at Low's sixth of a second it is most of a frame,
+        so the wait follows the slot (``BUSY_RETRY_INTERVAL``).
+        """
+        return min(BUSY_RETRY_INTERVAL, self.interval / 4)
 
     @property
     def age(self) -> float:
@@ -646,9 +686,7 @@ class CameraStream:
                 self._stats.note_lost(status)
                 if status == "busy":
                     # The slot frees the moment the pass ends, not an interval later.
-                    await self._sleep_until(
-                        min(started + interval, loop.time() + BUSY_RETRY_INTERVAL)
-                    )
+                    await self._sleep_until(min(started + interval, loop.time() + self.busy_retry))
                 else:
                     await self._sleep_until(started + interval)
                 continue
@@ -724,9 +762,9 @@ class CameraStream:
             self._stats.note_accepted(len(planned.runs))
             # The next pass is planned from here on, while the panel paints this one.
             self._plan_ahead(planned, frame if planned.converging else None)
-            if painted is not None and await self._painted(painted, len(planned.runs)):
+            if painted is not None and await self._painted(painted, planned):
                 continue
-            await self._sleep_until(started + interval)
+            await self._sleep_until(started + self._pace(planned))
 
     async def _next_pass(self, planner: DeltaPlanner | None) -> tuple[bytes, PlannedPass, float]:
         """The next program to send, planned while the panel painted the last one.
@@ -827,14 +865,16 @@ class CameraStream:
             ahead.task.add_done_callback(_silence)
             ahead.task.cancel()
 
-    async def _painted(self, painted: asyncio.Future[bool], runs: int) -> bool:
+    async def _painted(self, painted: asyncio.Future[bool], planned: PlannedPass) -> bool:
         """Wait for a pass that continues the picture, but never for ever.
 
-        The wait is the pass's own length - a whole paint is bounded by ``paint_runs``, and
-        a detail pass by ``MAX_PAINT_RUNS``, which is several seconds of fills - plus the
-        grace a fence may take. A fixed wait would give up on every pass longer than it,
-        repaint the rectangle, and leave the picture at the density the first pass reached
-        for ever (`_detail` never landed for exactly that reason).
+        The wait is the pass's own length (``_ack_timeout``): a whole paint is bounded by
+        ``paint_runs``, and a detail pass by ``MAX_PAINT_RUNS``, which is several seconds of
+        fills. A delta is bounded by ``FRAME_SECONDS`` instead, however slow the link is -
+        a frame that went unconfirmed must not hold the loop past the pass it was allowed.
+        A fixed wait would give up on every pass longer than it, repaint the rectangle, and
+        leave the picture at the density the first pass reached for ever (`_detail` never
+        landed for exactly that reason).
 
         The per-slice timer ends a pass on a real panel, and the virtual firmware
         answers too, but nothing here may depend on that: a controller replaced
@@ -845,12 +885,13 @@ class CameraStream:
 
         Args:
             painted: The future the pass resolves when the panel confirms it.
-            runs: Fills the pass carries, which is the display's time to paint it.
+            planned: The pass being painted, for its fills and whether it is a delta.
 
         Returns:
             Whether the panel confirmed the pass.
         """
-        timeout = max(STARTUP_ACK_TIMEOUT, runs / FILLS_PER_SECOND + ACK_GRACE)
+        runs = len(planned.runs)
+        timeout = self._ack_timeout(planned)
         try:
             return await asyncio.wait_for(painted, timeout=timeout)
         except TimeoutError:
@@ -862,6 +903,66 @@ class CameraStream:
                 level="WARNING",
             )
             return False
+
+    def _pace(self, planned: PlannedPass) -> float:
+        """Seconds this frame's slot is, measured on the pass that was just sent.
+
+        A preset's rate is a ceiling, and the interval that comes with it used to be the
+        loop's sleep after every accepted frame, whether the frame's own pass used it or
+        not: on a moving scene High's passes cost 0.6 s of a 1 s slot and Medium's 0.26 s
+        of 0.33 s, so the panel sat idle for a quarter to two fifths of every frame while
+        the camera was asked for the next one. A pass's length is its run count
+        (``FILLS_PER_SECOND``), so the slot a frame needs is the one its own pass costs,
+        and the loop can pace itself on the display's work instead of on the preset's name.
+
+        What bounds it:
+
+        * ``interval`` - the preset's slot is the slowest a frame may be paced at, so a
+          preset keeps the rate it names as a floor no one falls below.
+        * ``MAX_FPS`` - the fastest, so a cheap frame cannot turn a stream into a flood of
+          near-empty passes. The display's work stays under ``FILLS_PER_SECOND`` either
+          way: a pass fits the slot it was budgeted for (``slot_runs``).
+        * an empty pass - a frame that found nothing to paint is a camera poll, not a
+          frame's work, and polling at ``MAX_FPS`` would cost a snapshot ten times a second
+          on a still picture. It keeps the preset's interval.
+
+        Every part of a frame that is not the paint - the snapshot, the plan, the fence -
+        still sits between two passes; the busy retry (``busy_retry``) is what bridges the
+        rest of a pass that outlived its own estimate.
+
+        Args:
+            planned: The pass the panel just took.
+
+        Returns:
+            Seconds from this frame's start to the next one's.
+        """
+        if not planned.runs:
+            return self.interval
+        seconds = len(planned.runs) / FILLS_PER_SECOND
+        return min(self.interval, max(1.0 / MAX_FPS, seconds))
+
+    def _ack_timeout(self, planned: PlannedPass) -> float:
+        """Seconds this pass gets before its fence is taken as lost.
+
+        A delta is one frame's pass, which the planner bounds at ``FRAME_SECONDS`` of the
+        display's time, so its wait is that second plus the grace and no more - whatever the
+        runs say, a frame cannot ask the loop to sit on it longer. A whole paint is a
+        one-time pass (the layers the picture arrives in, the picture, the extra detail pass)
+        and is waited for its own fills, with ``STARTUP_ACK_TIMEOUT`` as the floor of the
+        first one.
+
+        Args:
+            planned: The pass the loop is waiting for.
+
+        Returns:
+            Seconds to wait for it.
+        """
+        seconds = len(planned.runs) / FILLS_PER_SECOND
+        if not planned.whole:
+            # A delta is one frame's pass: the planner bounds it at ``MAX_FRAME_RUNS``, so
+            # the wait is that second plus the grace however many fills it reports.
+            return min(seconds, FRAME_SECONDS) + ACK_GRACE
+        return max(STARTUP_ACK_TIMEOUT, seconds + ACK_GRACE)
 
     def _report(self, now: float) -> None:
         """Write the stream's own numbers, once per ``STREAM_SUMMARY_INTERVAL``.
@@ -892,6 +993,7 @@ class CameraStream:
             f"ack {_average(window['ack_ms'], window['acks']):.0f} ms, "
             f"{window['busy']:.0f} busy, {window['idle']:.0f} dark, "
             f"{window['stale']:.0f} stale, {window['failed']:.0f} failed draws, "
+            f"{window['widened']:.0f} widened, {window['washed']:.0f} washed, "
             f"cell {self.planner.cell} px"
         )
 
@@ -917,36 +1019,38 @@ class CameraStream:
 
     @property
     def detail_state(self) -> str | None:
-        """What the extra detail pass of this stream is doing, or ``None`` for none.
+        """What the refinement of this stream's picture is doing, or ``None`` for none.
 
-        A picture that stays at a coarser cell than its quality asks for has to be
+        A picture that stays at a coarser cell than its quality names has to be
         explainable without reading the planner: ``pending`` is a pass that comes with the
-        next quiet frame, ``added`` is the pass that landed, and ``skipped`` is one that
-        was spent without a finer cell it could afford - the panel's picture is as fine as
-        one program allows at this size.
+        next calm frame or a refinement still being laid down a band at a time, ``added`` is
+        the picture at the cell its quality asked for, and ``skipped`` is a refinement given
+        up on - no cell finer than the one it landed on fits one pass at this size, so the
+        panel's picture is as fine as it can be.
         """
         if self.settings.detail_cell is None:
             return None
-        if self.planner.cell <= self.settings.detail_cell:
+        if self.planner.cell <= self.settings.detail_cell and not self.planner.refining:
             return "added"
-        return "pending" if not self.planner.detail_done else "skipped"
+        return "pending" if not self.planner.detail_done or self.planner.refining else "skipped"
 
     async def _snapshot(self) -> bytes:
         """One frame from the camera, in the camera's own encoding.
 
-        ``camera.async_get_image`` hands back the picture's *bytes* - the JPEG or
-        PNG the camera produced, scaled by the camera when it can - not pixels,
-        so decoding belongs to the stream's own CPU step (``_plan``) and never to
-        the event loop. It is asked for ``snapshot_size`` - three times the
-        rectangle - so the grain of a frame the size of the rectangle never reaches
-        the planner one display pixel at a time.
+        The picture's *bytes* - the JPEG or PNG the camera produced, scaled by the
+        camera when it can - not pixels, so decoding belongs to the stream's own CPU
+        step (``_plan``) and never to the event loop. It is asked for
+        ``snapshot_size`` - three times the rectangle - so the grain of a frame the
+        size of the rectangle never reaches the planner one display pixel at a time.
+
+        The app answers (``NSPanelHAUI.async_camera_snapshot``) rather than the camera
+        component, so a panel that has no camera of its own - the editor's virtual
+        one - can answer with a picture instead of a failure.
 
         A snapshot is shared with the hub's other streams of the same camera at the
         same size (``_SNAPSHOTS``): two panels drawing one camera asked it for a
         snapshot each, every frame, and decoded both.
         """
-        from homeassistant.components.camera import async_get_image
-
         width, height = snapshot_size(self.rect)
         key = (self.entity_id, width, height)
         cached = _SNAPSHOTS.get(key)
@@ -955,15 +1059,9 @@ class CameraStream:
             taken, content, _owner = cached
             if now - taken <= SNAPSHOT_SHARE_SECONDS:
                 return content
-        snapshot = await async_get_image(
-            self.hass,
-            self.entity_id,
-            timeout=SNAPSHOT_TIMEOUT,
-            width=width,
-            height=height,
-        )
-        self._remember_snapshot(key, monotonic(), snapshot.content)
-        return snapshot.content
+        content = await self.app.async_camera_snapshot(self.entity_id, width=width, height=height)
+        self._remember_snapshot(key, monotonic(), content)
+        return content
 
     def _remember_snapshot(self, key: tuple[str, int, int], taken: float, content: bytes) -> None:
         """Keep a snapshot for the hub's other streams, and drop the ones past their window."""
@@ -1170,6 +1268,26 @@ class CameraStream:
             self._repaint_pending = True
         return status, None
 
+    def _commit_planner(self, planned: PlannedPass) -> None:
+        """Make a pass the picture the panel shows, counting what it had to make of it.
+
+        The planner counts its own widened and washed passes, and the pass being committed
+        was planned on a copy of the one it replaces: the difference is whether this pass
+        widened its band or washed what moved. A pass planned from a copy of a dropped one
+        carries that copy's counts, which is why this reads the difference and not the
+        total.
+
+        Args:
+            planned: The pass the panel accepted.
+        """
+        before = self.planner.widened
+        washed = self.planner.washed
+        self.planner = planned.planner
+        if self.planner.widened > before:
+            self._stats.note_widened()
+        if self.planner.washed > washed:
+            self._stats.note_washed()
+
     def _send_on_worker(
         self,
         planned: PlannedPass,
@@ -1201,7 +1319,7 @@ class CameraStream:
             return "stale"
         if not runs:
             self._stats.note_unchanged()
-            self.planner = planned.planner
+            self._commit_planner(planned)
             return "ok"
 
         if planned.reason is not None:
@@ -1231,7 +1349,7 @@ class CameraStream:
                 self._stats.note_lost("failed")
                 self.repaint()
                 return
-            self.planner = planned.planner
+            self._commit_planner(planned)
             # Where the frame's time went, for the stream's summary line: the same
             # number as the first draw's own line, for every draw after it.
             first = self._stats.note_completed(monotonic() - submitted_at)
@@ -1430,6 +1548,56 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
         return planner.whole(decode_image(frame))
     except ImageProgramError as exc:
         raise ImageStreamError(f"the frame could not be decoded: {exc}") from exc
+
+
+def request_camera_picture(
+    app: NSPanelHAUI,
+    entity_id: str,
+    rect: Rect,
+    quality: PictureQuality,
+    on_done: Callable[[list[str], BaseException | None], None],
+) -> None:
+    """Draw one snapshot of a camera into ``rect`` and hand the program back (worker).
+
+    A notification can show its camera as a still instead of a stream: the popup
+    fetches no frames and owns no stream, it paints the one moment it was opened
+    at. Everything is fetched and planned off the worker - a snapshot is a camera
+    answering, and a picture is CPU - and ``on_done(runs, error)`` comes back on
+    the worker, in order with the rest of the page's work, the way a still
+    picture's does (``media_cover.request_cover``).
+
+    Args:
+        app: The panel's app.
+        entity_id: The camera entity.
+        rect: The body area the popup hands its picture.
+        quality: The preset to plan it at, the notification's own or its popup
+            option's (``image_stream.QUALITY``).
+        on_done: Called with the ``fill`` instructions, or with an error when the
+            camera did not answer or the picture could not be decoded.
+    """
+    if app.stopped:
+        return
+    width, height = snapshot_size(rect)
+    app.submit_off_worker(
+        partial(_snapshot_runs, app, entity_id, rect, quality, width, height),
+        on_done=on_done,
+    )
+
+
+def _snapshot_runs(
+    app: NSPanelHAUI,
+    entity_id: str,
+    rect: Rect,
+    quality: PictureQuality,
+    width: int,
+    height: int,
+) -> list[str]:
+    """Fetch one frame of a camera and plan it, both off the worker (blocking)."""
+    frame = app.run_on_loop(
+        app.async_camera_snapshot(entity_id, width=width, height=height),
+        timeout=SNAPSHOT_TIMEOUT + 5,
+    )
+    return plan_still_frame(frame, rect, quality)
 
 
 async def stop_all_streams() -> None:

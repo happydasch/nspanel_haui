@@ -256,6 +256,17 @@ class _RenderApp:
         # (``vis`` in the simulator clips the fills under the widget the same way).
         self._app.dispatch(on_done, list(runs or []), None)
 
+    def request_camera_picture(self, entity_id: str, rect: Any, quality: Any, on_done: Any) -> None:
+        """Replay the frame planned for this camera; never fetch one.
+
+        A notification that shows its camera as a still asks here. The frame the
+        render was given is exactly that snapshot - every camera picture of a
+        notification popup is planned before the render starts
+        (``panel_cards._async_camera_frame``) - so the card shows the picture the
+        panel would paint, and a camera that did not answer leaves the area empty.
+        """
+        self._app.dispatch(on_done, list(self._camera_frame), None)
+
     def remember_cover(self, url: str, rect: Any, runs: list[str]) -> None:
         """A render confirms nothing: the device's own cache is not its to write."""
 

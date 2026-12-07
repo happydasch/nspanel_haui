@@ -140,6 +140,9 @@ The preview is interactive: tap, drag sliders and swipe from the screen edges.
 - A camera panel keeps moving, and a picture an action drew — [`show_image`](../actions.md#images-on-the-panel) —
   appears where it went, because the preview copies the fills the panel confirmed; both need the
   preview and the panel to show the same page.
+- A camera panel pointing at one of the preview's own sample cameras streams by itself: there is no
+  camera behind it, so the preview draws its own moving picture instead of waiting for a real one. That
+  is how a panel's **Picture quality** can be judged before it goes on a wall.
 
 ### Live
 

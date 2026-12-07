@@ -274,7 +274,9 @@ automation:
 | `text_size` | no | `auto` | `auto` uses the largest font that fits the message on one page. `1`–`3` sets a font size; text that does not fit is split into pages. |
 | `timeout` | no | none | Removes the notification after this many seconds (1–3600), counted from the moment it is sent, even if nobody has seen it. Without a timeout, or with `0`, it stays until dismissed. |
 | `image` | no | `""` | A picture instead of the message: an `http(s)` URL, a file in Home Assistant's `www` folder (`/local/…`) or an uploaded picture. See [Pictures in a notification](#pictures-in-a-notification). |
-| `camera` | no | `""` | A camera shown live while the popup is open, for example `camera.front_door`. See [Pictures in a notification](#pictures-in-a-notification). |
+| `camera` | no | `""` | A camera shown in the popup while it is open, for example `camera.front_door`. See [Pictures in a notification](#pictures-in-a-notification). |
+| `camera_mode` | no | `live` | `live` streams the camera while the popup is open; `still` takes one snapshot when the popup opens, so the camera is not held by a popup being read. |
+| `camera_quality` | no | `""` | `high`, `mid` or `low` for this notification's camera: how fine the picture is, and for a live camera how often a frame arrives. Empty uses the popup's **Picture quality** option. |
 
 ```yaml
 action: nspanel_haui.send_notification
@@ -289,11 +291,11 @@ data:
 
 #### Pictures in a notification
 
-A notification can carry **one** picture: a still `image` or a live `camera`. Give one or the other, not
+A notification can carry **one** picture: a still `image` or a `camera`. Give one or the other, not
 both; an empty field means none, so a script can pass either one unconditionally.
 
-The doorbell is the usual case: the bell opens the live camera over whatever the panel is showing,
-and the notification's `timeout` closes it again.
+The doorbell is the usual case: the bell opens the camera over whatever the panel is showing, and the
+notification's `timeout` closes it again.
 
 ```yaml
 # Show who is at the door while the bell rings.
@@ -311,6 +313,8 @@ automation:
           message: Someone is at the front door
           icon: mdi:doorbell
           camera: camera.front_door
+          camera_mode: still
+          camera_quality: high
           sound: alert
           force_show: true
           timeout: 30
@@ -321,12 +325,15 @@ automation:
   pages — a long message is not paged while the picture is shown.
 - The message is drawn until the picture is on the display, then replaced by it. A notification
   without a message shows an empty body: the picture's name and the camera's are not written there.
-- A live camera streams while its popup is open and stops when the popup closes, expires or you
-  navigate away; a persistent notification re-opens every 60 seconds, so its picture starts fresh
-  each time.
-- How fine that picture is, and how often a camera frame arrives, is the notification popup's
-  **Picture quality** option in the editor ([notifications](editor/device.md)). It defaults to
-  **Medium**.
+- **`camera_mode: live`** (the default) streams while its popup is open and stops when the popup
+  closes, expires or you navigate away; a persistent notification re-opens every 60 seconds, so its
+  picture starts fresh each time. **`camera_mode: still`** takes one snapshot when the popup opens
+  and keeps it: nothing is fetched while it is read, and a persistent notification snapshots again
+  each time it re-opens.
+- **`camera_quality`** picks that picture's quality: `high`, `mid` or `low`, the same three presets
+  the Camera panel offers. Empty uses the notification popup's **Picture quality** option in the
+  editor ([notifications](editor/device.md)), which defaults to **Medium** — so one doorbell can be
+  drawn fine while the popup's own setting stays coarse for the rest.
 - The picture is painted by the panel's own draw program, so the firmware must be new enough to draw
   one. On an older firmware the message stays and the panel's log says why.
 - A card render of the popup draws a still: a still `image` shows its picture's name (a card has
@@ -371,7 +378,7 @@ it as a script in Home Assistant, for example with the alias **NSPanel Notify**,
 
 The script, ready to paste as a script in Home Assistant:
 [`nspanel_notify.yaml`](../assets/nspanel_notify.yaml). It takes the same fields as the action, including
-`image` and `camera`.
+`image`, `camera`, `camera_mode` and `camera_quality`.
 
 The two colours are the accent colors of the built-in dark theme. With a custom theme, call
 `nspanel_haui.send_notification` directly and pass your own `icon_color`.

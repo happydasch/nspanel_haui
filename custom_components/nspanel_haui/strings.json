@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Send notification",
-      "description": "Show a notification on the panel with a title, message, icon, icon colour, sound and optionally a picture or a live camera.",
+      "description": "Show a notification on the panel with a title, message, icon, icon colour, sound and optionally a picture or a camera, live or as one snapshot.",
       "fields": {
         "device": {
           "name": "Device",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Camera",
-          "description": "Camera shown live in the notification's popup while it is open, at the notification popup's picture quality. Give this or an image, not both."
+          "description": "Camera shown in the notification's popup while it is open, at the camera quality chosen below or the notification popup's picture quality. Give this or an image, not both."
+        },
+        "camera_mode": {
+          "name": "Camera mode",
+          "description": "Live streams the camera while the popup is open; Still takes one snapshot when the popup opens, so the camera is not held by a popup being read."
+        },
+        "camera_quality": {
+          "name": "Camera quality",
+          "description": "Picture quality for this notification's camera: how fine the picture is, and for a live camera how often a frame arrives. Empty uses the notification popup's picture quality."
         }
       }
     },

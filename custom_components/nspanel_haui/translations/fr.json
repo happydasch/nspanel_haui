@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Envoyer une notification",
-      "description": "Afficher une notification sur le panneau avec un titre, un message, une icône, une couleur d'icône, un son et éventuellement une image ou une caméra en direct.",
+      "description": "Afficher une notification sur le panneau avec un titre, un message, une icône, une couleur d'icône, un son et éventuellement une image ou une caméra, en direct ou en une seule photo.",
       "fields": {
         "device": {
           "name": "Appareil",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Caméra",
-          "description": "Caméra affichée en direct dans la fenêtre contextuelle de la notification tant qu'elle est ouverte, à la qualité d'image de cette fenêtre. Indiquez ceci ou une image, pas les deux."
+          "description": "Caméra affichée dans la fenêtre contextuelle de la notification tant qu'elle est ouverte, à la qualité d'image choisie ci-dessous ou à celle de cette fenêtre. Indiquez ceci ou une image, pas les deux."
+        },
+        "camera_mode": {
+          "name": "Mode caméra",
+          "description": "Direct affiche la caméra en continu tant que la fenêtre est ouverte ; Photo unique prend un instantané à son ouverture, pour que la caméra ne soit pas retenue par une notification en cours de lecture."
+        },
+        "camera_quality": {
+          "name": "Qualité de la caméra",
+          "description": "Qualité d'image de la caméra de cette notification : sa finesse et, pour une caméra en direct, la fréquence des images. Vide utilise la qualité d'image de la fenêtre de notification."
         }
       }
     },

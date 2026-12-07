@@ -420,7 +420,12 @@ class VacuumPage(HAUIPage):
             self.log(f"Unknown vacuum extra action: {action}")
 
     def open_room_list(self) -> None:
-        """Offer the mapped rooms; the one picked is the area to clean."""
+        """Offer the mapped rooms; every one picked is cleaned in one area clean.
+
+        The list stays open while the rooms are picked — each tap marks its row
+        and the title counts them — and the header's check button starts the
+        clean for all of them.
+        """
         items = [{"name": name, "value": area_id} for area_id, name in self._rooms]
         if not items:
             self.log("No area is mapped to the vacuum, so there is no room to clean")
@@ -429,12 +434,18 @@ class VacuumPage(HAUIPage):
             PopupPanelKey.POPUP_SELECT,
             title=self.translate("Rooms"),
             items=items,
+            multiple=True,
+            confirm=True,
             selection_callback_fnc=self.callback_room,
-            close_on_select=True,
         )
 
     def callback_room(self, selection: Any) -> None:
+        """Clean the rooms picked in the room list, in one area clean."""
         if not self.item_is_available(self._vacuum_item):
             return
-        self.log(f"Got room selection: {selection}")
-        self._vacuum_item.call_item_service("clean_area", cleaning_area_id=[selection])
+        areas = list(selection) if isinstance(selection, list) else [selection]
+        if not areas:
+            self.log("No room was picked, so nothing is cleaned")
+            return
+        self.log(f"Cleaning {len(areas)} room(s): {areas}")
+        self._vacuum_item.call_item_service("clean_area", cleaning_area_id=areas)

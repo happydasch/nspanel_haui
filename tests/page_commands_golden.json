@@ -4152,7 +4152,7 @@
    [
     "popup_select",
     {
-     "close_on_select": true,
+     "confirm": true,
      "items": [
       {
        "name": "Kitchen",
@@ -4163,6 +4163,7 @@
        "value": "hall"
       }
      ],
+     "multiple": true,
      "selection_callback_fnc": "callback_room",
      "title": "Rooms"
     }

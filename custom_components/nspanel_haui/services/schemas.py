@@ -7,7 +7,12 @@ from typing import Any
 import probatio as vol
 from homeassistant.helpers import config_validation as cv
 
-from ..haui.mapping.const import DEFAULT_NOTIFICATION_SOUND, SOUND_NAMES
+from ..haui.mapping.const import (
+    CAMERA_MODES,
+    DEFAULT_CAMERA_MODE,
+    DEFAULT_NOTIFICATION_SOUND,
+    SOUND_NAMES,
+)
 from ..haui.picture.image_program import MAX_RUN_BUDGET, MIN_RUN_BUDGET, RUN_BUDGET
 from ..haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
 
@@ -68,10 +73,11 @@ _ICON_COLOR_SCHEMA = vol.Any(
 def _one_picture_source(value: dict[str, Any]) -> dict[str, Any]:
     """Refuse a notification that names two pictures, or a camera that is not one.
 
-    A notification shows one picture in its popup: a still ``image`` or a live
-    ``camera``. An empty string passes the field schema, so the fields are read
-    here too - both empty means no picture, which is what a script that forwards
-    either field unconditionally sends.
+    A notification shows one picture in its popup: a still ``image`` or a camera -
+    live, or as one snapshot. An empty string passes the field schema, so the
+    fields are read here too - both empty means no picture, which is what a script
+    that forwards either field unconditionally sends. The camera's mode and
+    quality are settings of the camera it draws, so they need one.
 
     Args:
         value: The validated service call data.
@@ -80,8 +86,9 @@ def _one_picture_source(value: dict[str, Any]) -> dict[str, Any]:
         The same data, for the next validator.
 
     Raises:
-        vol.Invalid: When both fields name a picture, or ``camera`` names
-            something that is not a camera entity.
+        vol.Invalid: When both fields name a picture, ``camera`` names something
+            that is not a camera entity, or the mode or the quality is given
+            without a camera.
     """
     image = str(value.get("image", "")).strip()
     camera = str(value.get("camera", "")).strip()
@@ -89,6 +96,10 @@ def _one_picture_source(value: dict[str, Any]) -> dict[str, Any]:
         raise vol.Invalid("give image or camera: a notification has one picture")
     if camera and not camera.startswith("camera."):
         raise vol.Invalid(f"camera is a camera entity, not {camera!r}")
+    camera_mode = str(value.get("camera_mode", DEFAULT_CAMERA_MODE)).strip().lower()
+    camera_quality = str(value.get("camera_quality", "")).strip().lower()
+    if not camera and (camera_mode != DEFAULT_CAMERA_MODE or camera_quality):
+        raise vol.Invalid("give a camera to choose its mode or its picture quality")
     return value
 
 
@@ -112,10 +123,14 @@ SERVICE_SEND_NOTIFICATION_SCHEMA = vol.All(
                 None, vol.All(vol.Coerce(int), vol.Range(min=0, max=3600))
             ),
             # The notification's one picture: a still picture's address, or a
-            # camera drawn live while its popup is open. Both empty means none,
-            # so a script can pass either field unconditionally.
+            # camera drawn live while its popup is open, or as one snapshot. Both
+            # empty means none, so a script can pass either field unconditionally.
             vol.Optional("image", default=""): cv.string,
             vol.Optional("camera", default=""): vol.Any("", cv.entity_id),
+            # How that camera is drawn, and which quality preset it uses: the
+            # popup's own option unless the notification names one.
+            vol.Optional("camera_mode", default=DEFAULT_CAMERA_MODE): vol.In(sorted(CAMERA_MODES)),
+            vol.Optional("camera_quality", default=""): vol.Any("", vol.In(list(QUALITY))),
         }
     ),
     _one_picture_source,

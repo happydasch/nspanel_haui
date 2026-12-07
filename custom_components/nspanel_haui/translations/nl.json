@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Melding verzenden",
-      "description": "Toon een melding op het paneel met een titel, bericht, icoon, icoonkleur, geluid en optioneel een afbeelding of een live camera.",
+      "description": "Toon een melding op het paneel met een titel, bericht, icoon, icoonkleur, geluid en optioneel een afbeelding of een camera, live of als één opname.",
       "fields": {
         "device": {
           "name": "Apparaat",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Camera",
-          "description": "Camera die live in de pop-up van de melding wordt getoond zolang die open is, op de beeldkwaliteit van de meldingspop-up. Geef dit of een afbeelding, niet beide."
+          "description": "Camera die in de pop-up van de melding wordt getoond zolang die open is, op de hieronder gekozen camerakwaliteit of de beeldkwaliteit van de meldingspop-up. Geef dit of een afbeelding, niet beide."
+        },
+        "camera_mode": {
+          "name": "Cameramodus",
+          "description": "Live toont de camera als bewegend beeld zolang de pop-up open is; Stilstaand maakt één opname wanneer de pop-up opent, zodat de camera niet bezet blijft door een melding die gelezen wordt."
+        },
+        "camera_quality": {
+          "name": "Camerakwaliteit",
+          "description": "Beeldkwaliteit voor de camera van deze melding: hoe fijn het beeld is en, bij een live camera, hoe vaak er een beeld binnenkomt. Leeg gebruikt de beeldkwaliteit van de meldingspop-up."
         }
       }
     },

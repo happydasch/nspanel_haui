@@ -6,7 +6,7 @@ from ..abstract.component import Component, ComponentRegistry
 from ..abstract.haui_event import HAUIEvent
 from ..abstract.haui_page import HAUIPage
 from ..abstract.haui_panel import HAUIPanel
-from ..mapping.const import PopupPanelKey
+from ..mapping.const import CAMERA_MODES, DEFAULT_CAMERA_MODE, PopupPanelKey
 from ..mapping.descriptor import PageDescriptor, PageOption, _
 from ..mapping.icons import ICO_NEXT_PAGE
 from ..picture.image_program import Rect
@@ -143,6 +143,11 @@ class NotifyPage(CommonNotifyPage):
         # page's own pass is still painting one.
         self._image = ""
         self._camera = ""
+        # A camera draws as a stream, or as the one snapshot this popup takes.
+        self._camera_mode = DEFAULT_CAMERA_MODE
+        self._camera_still = False
+        # The quality the notification named, "" for the popup's own option.
+        self._camera_quality = ""
         self._picture_requested = ""
         self._picture_shown = False
         self._picture_token = 0
@@ -164,6 +169,20 @@ class NotifyPage(CommonNotifyPage):
         self._close_callback_fnc = panel.get("close_callback_fnc", None)
         self._image = str(panel.get("image", "") or "").strip()
         self._camera = str(panel.get("camera", "") or "").strip()
+        self._camera_mode = (
+            str(panel.get("camera_mode", DEFAULT_CAMERA_MODE) or DEFAULT_CAMERA_MODE)
+            .strip()
+            .lower()
+        )
+        if self._camera_mode not in CAMERA_MODES:
+            self.log(
+                f"notification popup: unknown camera mode {self._camera_mode!r}, "
+                f"using {DEFAULT_CAMERA_MODE}",
+                level="WARNING",
+            )
+            self._camera_mode = DEFAULT_CAMERA_MODE
+        self._camera_still = self._camera_mode == "still"
+        self._camera_quality = str(panel.get("camera_quality", "") or "").strip().lower()
         # A picture still on its way belongs to content that is no longer shown;
         # the token this panel takes with it drops that answer.
         self._picture_requested = ""
@@ -211,12 +230,12 @@ class NotifyPage(CommonNotifyPage):
         # panel that is gone: the slices still to come are seconds of bands that
         # would land over the popup that comes next. A camera stream is the
         # display's to give up before the close callback opens that popup, which
-        # hands over its own area.
+        # hands over its own area; a snapshot owns no stream.
         self._picture_token += 1
         if self._picture_drawing:
             self._picture_drawing = False
             self.cancel_draw()
-        if self._camera:
+        if self._camera and not self._camera_still:
             self.app.stop_camera_page_stream()
         # run the close callback
         if self._close_callback_fnc:
@@ -311,7 +330,7 @@ class NotifyPage(CommonNotifyPage):
         A popup that names no message leaves the area empty instead: neither the
         picture's name nor a word about its camera is written over a picture.
         """
-        if self._camera:
+        if self._camera and not self._camera_still:
             self._start_stream(panel)
             if self._picture_shown or self.app.camera_page_frame():
                 # The picture is on the display: nothing writes into the body any
@@ -336,7 +355,10 @@ class NotifyPage(CommonNotifyPage):
             self._render_text()
         else:
             self._drop_text()
-        self._request_image()
+        if self._camera:
+            self._request_camera_image(panel)
+        else:
+            self._request_image()
 
     def _start_stream(self, panel: HAUIPanel) -> None:
         """Hand the body area to the camera stream (a no-op while one runs)."""
@@ -358,6 +380,24 @@ class NotifyPage(CommonNotifyPage):
             partial(self._picture_ready, self._picture_token),
         )
 
+    def _request_camera_image(self, panel: HAUIPanel) -> None:
+        """Ask the hub for one snapshot of the camera, once per popup.
+
+        The notification's own picture quality is what it is planned at; without
+        one that is the popup's **Picture quality** option. A panel set again
+        takes a fresh snapshot, so a persistent notification re-opens with the
+        moment it re-opens at.
+        """
+        if self._camera == self._picture_requested:
+            return
+        self._picture_requested = self._camera
+        self.app.request_camera_picture(
+            self._camera,
+            self.picture_rect,
+            self.quality(panel),
+            partial(self._picture_ready, self._picture_token),
+        )
+
     def _stream_started(self, token: int) -> None:
         """The camera's first frame is on the display: take the message away."""
         if token != self._picture_token:
@@ -374,7 +414,8 @@ class NotifyPage(CommonNotifyPage):
             return
         if error is not None:
             self.log(
-                f"notification popup: {self._image} was not drawn ({error}); the area stays empty",
+                f"notification popup: {self._camera or self._image} was not drawn "
+                f"({error}); the area stays empty",
                 level="WARNING",
             )
             return
@@ -402,13 +443,16 @@ class NotifyPage(CommonNotifyPage):
             self._update_next_page_button()
 
     def quality(self, panel: HAUIPanel) -> PictureQuality:
-        """The picture quality this panel is set to, with its density and budgets.
+        """The picture quality this notification's camera is drawn with.
 
-        A value the editor does not offer can only come from a hand-edited
-        config; the popup still has to draw something, so it says so and falls
-        back to the default the lookup knows (``quality_profile``).
+        A notification may name its own (``camera_quality``), which is how one
+        doorbell is drawn fine while the popup's option stays coarse for the
+        rest; without one the popup's option decides. A value the editor does not
+        offer can only come from a hand-edited config; the popup still has to
+        draw something, so it says so and falls back to the default the lookup
+        knows (``quality_profile``).
         """
-        value = str(self.option(panel, "quality"))
+        value = self._camera_quality or str(self.option(panel, "quality"))
         if value not in QUALITY:
             self.log(
                 f"notification popup: unknown picture quality {value!r}, using {DEFAULT_QUALITY}",

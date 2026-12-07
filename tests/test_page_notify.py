@@ -9,8 +9,8 @@ from custom_components.nspanel_haui.haui.page.notify import (
     PICTURE_RECT,
     NotifyPage,
 )
-from custom_components.nspanel_haui.haui.utils.color import parse_color_value
 from custom_components.nspanel_haui.haui.picture.image_stream import DEFAULT_QUALITY, QUALITY
+from custom_components.nspanel_haui.haui.utils.color import parse_color_value
 from custom_components.nspanel_haui.haui.utils.text import fit_text
 
 LAYOUTS = Path(__file__).resolve().parent.parent / "custom_components/nspanel_haui/frontend/virtual"
@@ -411,6 +411,8 @@ class _PictureApp(_App):
         self.stream_stops = 0
         # the picture requests, the areas they own, and stream repaints
         self.pictures: list[dict] = []
+        # the camera snapshots the popup asked for, instead of a stream
+        self.camera_pictures: list[dict] = []
         self.repaints = 0
         self.painted: list = []
         # the frame a render replays instead of streaming one
@@ -437,6 +439,16 @@ class _PictureApp(_App):
 
     def request_picture(self, url, rect, on_done):
         self.pictures.append({"url": url, "rect": rect, "on_done": on_done})
+
+    def request_camera_picture(self, entity_id, rect, quality, on_done):
+        self.camera_pictures.append(
+            {
+                "entity_id": entity_id,
+                "rect": rect,
+                "quality": quality,
+                "on_done": on_done,
+            }
+        )
 
 
 class _PicturePanel(_Panel):
@@ -678,3 +690,88 @@ def test_an_unknown_picture_quality_falls_back_with_a_warning():
 
     assert page.app.streams[0]["quality"].cell == QUALITY[DEFAULT_QUALITY].cell
     assert any("unknown picture quality" in message for message in page.app.logs)
+
+
+def test_a_notification_can_pick_the_quality_its_camera_is_drawn_at():
+    """The popup's option is the default, not the rule: one notification may differ."""
+    page, panel = _picture_page(
+        camera="camera.front_door", notification=MEDIUM, camera_quality="high"
+    )
+
+    page.render_panel(panel)
+
+    assert page.app.streams[0]["quality"].cell == QUALITY["high"].cell
+
+
+def test_a_still_camera_asks_for_one_snapshot_instead_of_a_stream():
+    page, panel = _picture_page(
+        camera="camera.front_door", camera_mode="still", notification="Someone is here"
+    )
+
+    page.render_panel(panel)
+
+    assert page.app.streams == []
+    (request,) = page.app.camera_pictures
+    assert request["entity_id"] == "camera.front_door"
+    assert (request["rect"].x, request["rect"].w) == (154, 284)
+    assert request["quality"].cell == QUALITY[DEFAULT_QUALITY].cell
+    # the message is drawn first: the first fill has to land after it
+    assert 'tText.txt="Someone' in " ".join(page.cmds)
+
+
+def test_a_still_camera_paints_its_snapshot_after_the_text():
+    page, panel = _picture_page(
+        camera="camera.front_door", camera_mode="still", notification=MEDIUM
+    )
+    page.render_panel(panel)
+    page.cmds.clear()
+
+    page.app.camera_pictures[0]["on_done"](["fill 154,70,2,2,65535"], None)
+
+    assert page.cmds[-1] == "fill 154,70,2,2,65535"
+    assert "vis tText,0" in page.cmds[: page.cmds.index(page.cmds[-1])]
+    assert page._picture_shown is True
+    # a picture has no pages: its counter and next-page button go with the text
+    assert page._total_pages == 0
+
+
+def test_a_still_camera_is_snapshotted_once_per_popup():
+    page, panel = _picture_page(camera="camera.front_door", camera_mode="still")
+
+    page.render_panel(panel)
+    page.render_panel(panel)
+    page.start_panel(panel)
+    page.render_panel(panel)
+
+    assert len(page.app.camera_pictures) == 2, "a fresh popup takes a fresh snapshot"
+
+
+def test_a_still_camera_snapshot_that_fails_keeps_the_message():
+    page, panel = _picture_page(
+        camera="camera.front_door", camera_mode="still", notification="Someone is here"
+    )
+    page.render_panel(panel)
+
+    page.app.camera_pictures[0]["on_done"](None, RuntimeError("no camera"))
+
+    assert page._picture_shown is False
+    assert any("was not drawn" in message for message in page.app.logs)
+
+
+def test_closing_a_still_camera_popup_gives_no_stream_back():
+    page, panel = _picture_page(camera="camera.front_door", camera_mode="still")
+    page.render_panel(panel)
+
+    page._stop_panel(panel)
+
+    assert page.app.stream_stops == 0
+
+
+def test_an_unknown_camera_mode_falls_back_to_live_with_a_warning():
+    page, panel = _picture_page(camera="camera.front_door", camera_mode="cinema")
+
+    page.render_panel(panel)
+
+    assert page.app.camera_pictures == []
+    assert page.app.streams[0]["entity_id"] == "camera.front_door"
+    assert any("unknown camera mode" in message for message in page.app.logs)

@@ -306,6 +306,38 @@ def test_spot_button_cleans_a_spot():
     assert vacuum.calls == [("clean_spot", {})]
 
 
+def test_the_room_list_stays_open_until_it_is_confirmed():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA
+    app, page = _show(_vacuum(features=features), clean_areas=_ROOMS)
+
+    _press_extra(page, 1)
+
+    _key, kwargs = app.navigation.opened[-1]
+    assert kwargs["multiple"] is True
+    assert kwargs["confirm"] is True
+
+
+def test_picking_several_rooms_cleans_them_in_one_area_clean():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA
+    vacuum = _vacuum(features=features)
+    _app, page = _show(vacuum, clean_areas=_ROOMS)
+
+    page.callback_room(["kitchen", "hall"])
+
+    assert vacuum.calls == [("clean_area", {"cleaning_area_id": ["kitchen", "hall"]})]
+
+
+def test_confirming_an_empty_room_list_cleans_nothing():
+    features = BASE_FEATURES | VacuumFeatures.CLEAN_AREA
+    vacuum = _vacuum(features=features)
+    app, page = _show(vacuum, clean_areas=_ROOMS)
+
+    page.callback_room([])
+
+    assert vacuum.calls == []
+    assert any("No room was picked" in message for message in app.logs)
+
+
 def _last_vis(cmds, name):
     return [cmd for cmd in cmds if cmd.startswith(f"vis {name},")][-1]
 

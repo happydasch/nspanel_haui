@@ -3,8 +3,9 @@
 These tests drive the planner the way a stream does - a sequence of frames - and assert
 the properties the feature rests on: an idle camera sends nothing, a moving subject costs
 runs for its edges, noise inside the dead band never reaches the display, every pass fits
-the budget a frame slot gives it, and a picture is drawn whole at one cell rather than
-piecemeal at several.
+the budget a frame slot gives it, a frame too big for that budget widens the band rather
+than leaving cells behind, and a picture is drawn whole at one cell rather than piecemeal
+at several.
 """
 
 from __future__ import annotations
@@ -23,22 +24,33 @@ from custom_components.nspanel_haui.haui.picture.image_program import (
 )
 from custom_components.nspanel_haui.haui.picture.image_stream import (
     ARRIVAL_RUNS,
+    BAND_RUNS,
+    BAND_STARVE,
     DEAD_BAND,
     DEFAULT_CELL_PX,
+    DETAIL_BAND,
     FILLS_PER_SECOND,
     FIRST_PAINT_RUNS,
+    FRAME_SECONDS,
     MAX_CELL_PX,
     MAX_CHAINED_PASSES,
+    MAX_FPS,
+    MAX_FRAME_RUNS,
+    MAX_WIDEN_BAND,
     MIN_CELL_PX,
+    MIN_FPS,
     MIN_FRAME_RUNS,
     QUALITY,
     STARTUP_CELLS,
-    WHOLE_DETAIL,
     WHOLE_FIRST_FRAME,
     WHOLE_LAYER,
     WHOLE_REPAIR,
+    WIDEN_BAND_STEP,
     DeltaPlanner,
     ImageStreamError,
+    PictureQuality,
+    PlannedPass,
+    _wash_cells,
     slot_runs,
 )
 from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
@@ -144,19 +156,30 @@ def _textured(rect: Rect, seed: int = 7, block: int = 16, grain: int = 30) -> Im
     return frame
 
 
-def _frame_cells(frame: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
+def _frame_cells(
+    frame: Image.Image,
+    rect: Rect,
+    cell: int,
+    resample: Image.Resampling = Image.Resampling.LANCZOS,
+) -> list[list[int]]:
     """The colours the frame itself has per cell, computed without the planner."""
     cols = math.ceil(rect.w / cell)
     rows = math.ceil(rect.h / cell)
-    small = cover_image(frame, rect).resize((cols, rows), Image.Resampling.BOX)
+    small = cover_image(frame, rect, resample=resample).resize((cols, rows), Image.Resampling.BOX)
     return [
         [rgb_to_rgb565(small.getpixel((col, row))) for col in range(cols)] for row in range(rows)
     ]
 
 
-def _painted_cells(runs: list[str], frame: Image.Image, rect: Rect, cell: int) -> list[list[int]]:
+def _painted_cells(
+    runs: list[str],
+    frame: Image.Image,
+    rect: Rect,
+    cell: int,
+    resample: Image.Resampling = Image.Resampling.LANCZOS,
+) -> list[list[int]]:
     """How often each cell of the frame is painted, asserting every fill is its colour."""
-    cells = _frame_cells(frame, rect, cell)
+    cells = _frame_cells(frame, rect, cell, resample)
     rows, cols = len(cells), len(cells[0])
     covered = [[0] * cols for _ in range(rows)]
     for run in runs:
@@ -188,10 +211,17 @@ def _coverage(runs: list[str], rect: Rect) -> Image.Image:
 
 def _play(planner: DeltaPlanner, frame: Image.Image, limit: int = 2000) -> list[list[str]]:
     """Every pass the planner sends for `frame`, until it has nothing left to do."""
-    passes: list[list[str]] = []
+    return [runs for runs, _cell in _play_cells(planner, frame, limit)]
+
+
+def _play_cells(
+    planner: DeltaPlanner, frame: Image.Image, limit: int = 2000
+) -> list[tuple[list[str], int]]:
+    """Every pass the planner sends for `frame`, with the cell it painted at."""
+    passes: list[tuple[list[str], int]] = []
     for _ in range(limit):
         runs = planner.plan(frame).runs
-        passes.append(runs)
+        passes.append((runs, planner.cell))
         if not runs:
             return passes
     raise AssertionError(f"the planner did not settle in {limit} passes")
@@ -207,11 +237,60 @@ def _planner(quality: str, rect: Rect = RECT, **kwargs: object) -> DeltaPlanner:
         "paint_runs": profile.paint_runs,
         "detail_cell": profile.detail_cell,
         "detail_runs": profile.detail_runs,
+        "wash_cell": profile.wash_cell,
         "cover": True,
         "progressive": True,
     }
     settings.update(kwargs)
     return DeltaPlanner(rect, **settings)  # type: ignore[arg-type]
+
+
+def _refined(
+    planner: DeltaPlanner, frame: Image.Image, limit: int = 2000
+) -> tuple[int, list[PlannedPass]]:
+    """Play `frame` until the refinement is over: the cell it landed at, and its passes.
+
+    The refinement is what the passes paint from the moment the planner's cell drops, so
+    the cell it landed at is the one the pass before that left it at.
+    """
+    landed: int | None = None
+    passes: list[PlannedPass] = []
+    for _ in range(limit):
+        before = planner.cell
+        planned = planner.plan(frame)
+        if planner.cell < before:
+            landed = before
+        if landed is not None:
+            passes.append(planned)
+        if landed is not None and not planner.refining and not planned.runs:
+            return landed, passes
+    raise AssertionError(f"the refinement did not finish in {limit} passes")
+
+
+def _assert_detail_only(
+    fills: list[str], frame: Image.Image, rect: Rect, coarse: int, cell: int = 2
+) -> None:
+    """Assert `fills` are the finer picture's detail, and only that.
+
+    Every fill is the frame's own colour there (`_painted_cells`), no cell is painted twice,
+    and a cell that was left out is one the coarser picture already shows to within
+    `DETAIL_BAND` - which is the whole trade a refinement makes: the cells within the band
+    are not detail the panel is missing, they are the same colour one cell larger.
+    """
+    covered = _painted_cells(fills, frame, rect, cell)
+    coarse_cells = _frame_cells(frame, rect, coarse)
+    fine_cells = _frame_cells(frame, rect, cell)
+    for row, counts in enumerate(covered):
+        for col, count in enumerate(counts):
+            assert count <= 1, f"cell ({row}, {col}) was painted {count} times"
+            if count:
+                continue
+            shown = coarse_cells[(row * cell + cell // 2) // coarse][
+                (col * cell + cell // 2) // coarse
+            ]
+            assert _within(fine_cells[row][col], shown, DETAIL_BAND), (
+                f"cell ({row}, {col}) was left at the coarser colour, further off than the band"
+            )
 
 
 def test_the_first_frame_paints_the_rectangle_and_an_identical_one_sends_nothing():
@@ -234,7 +313,9 @@ def test_the_arrival_paints_the_whole_rectangle_at_each_of_its_layers():
     coarser blocks' edges wherever the two agree, which is the mosaic a viewer reports.
     """
     frame = cover_image(_scene(), RECT, resample=Image.Resampling.BOX)
-    planner = _planner("mid", cover=True)
+    # A one-time budget that holds the picture at the cell Medium names, so the arrival is
+    # the one that was planned rather than the one a coarser landing rebuilt.
+    planner = _planner("mid", cover=True, paint_runs=12_000)
     passes = _play(planner, frame)
 
     layers = planner.layers
@@ -248,28 +329,51 @@ def test_the_arrival_paints_the_whole_rectangle_at_each_of_its_layers():
 
 
 @pytest.mark.parametrize("quality", list(QUALITY))
+def test_a_picture_arrives_in_one_coarse_pass_and_then_itself(quality):
+    """One wash, then the picture: bands of its own density, never a ladder of them.
+
+    Every pass holds the display for its length, so a ladder of layers between the wash and
+    the picture is the same picture sharpened several times - minutes of a panel's day spent
+    arriving, and a camera that has moved on for each step. One layer is enough to show the
+    rectangle in a fraction of a second, and the passes after it are the picture: whole when
+    it is cheap, and a band of it at a time when it is not (``BAND_RUNS``), so a scene that
+    moves is never held behind the density of a picture nobody asked to see sharpen.
+    """
+    planner = _planner(quality, cover=True)
+    passes = [(runs, cell) for runs, cell in _play_cells(planner, _textured(RECT)) if runs]
+
+    assert len(passes[0][0]) <= MAX_FRAME_RUNS, "the wash is up within a frame's second"
+    assert len(passes[0][0]) < len(passes[1][0]), "it is the coarse one, not the picture"
+    cells = [cell for _runs, cell in passes[1:]]
+    assert cells == sorted(cells, reverse=True), "the picture only ever gets finer"
+    assert len(set(cells)) <= 2, "the picture's own cell, and the refinement's"
+
+
+@pytest.mark.parametrize("quality", list(QUALITY))
 def test_every_pass_after_the_arrival_fits_the_slot_a_frame_gets(quality):
     """A pass holds the display for its run count, so a long one is a slideshow.
 
-    The layers and the picture are a one-time cost - the picture arriving - and each is
-    bounded by the budgets that buy density. The one extra pass of detail is bounded too.
-    Every pass after that is a delta inside the frame's slot.
+    The wash and the picture are a one-time cost - the picture arriving - and each is
+    bounded by the budgets that buy density. Everything after them is a frame's own pass or
+    a band of the refinement, and both are bounded by a second of the display's time.
     """
     profile = QUALITY[quality]
     planner = _planner(quality, cover=True)
     layers = len(planner.layers)
-    detail = profile.detail_runs if profile.detail_cell is not None else 0
     budgets = [min(ARRIVAL_RUNS, profile.paint_runs)] * (layers - 1)
-    budgets += [profile.paint_runs, detail]
-    for index, runs in enumerate(_play(planner, _textured(RECT))):
-        budget = budgets[index] if index < len(budgets) else profile.max_runs
+    budgets += [profile.paint_runs]
+    for index, (runs, _cell) in enumerate(_play_cells(planner, _textured(RECT))):
+        if index < len(budgets):
+            budget = budgets[index]
+        else:
+            budget = max(profile.max_runs, BAND_RUNS)
         assert len(runs) <= budget, f"{len(runs)} runs in pass {index}, budgeted {budget}"
 
 
 def test_a_picture_is_drawn_whole_at_the_cell_its_budget_affords():
     """The picture arrives in one pass at one density - never in patches at two.
 
-    The coarse layers in front of it are each whole as well, so no pass ever leaves part
+    The coarse wash in front of it is whole as well, so no pass ever leaves part
     of the rectangle at one cell and the rest at another: that mixture is what a viewer
     reports as a broken picture, and no detail painted on top of it repairs the edges.
     """
@@ -279,7 +383,7 @@ def test_a_picture_is_drawn_whole_at_the_cell_its_budget_affords():
 
     passes = _play(planner, frame)
 
-    assert len(passes) == len(planner.layers) + 1, "the layers, then the picture itself"
+    assert len(passes) == len(planner.layers) + 1, "the wash, then the picture itself"
     assert planner.cell == MIN_CELL_PX, "the budget paid for the page's own cell"
     assert passes[-1] == [], "and then the stream goes quiet"
     for runs in passes[:-1]:
@@ -297,28 +401,27 @@ def test_a_smooth_frame_is_drawn_at_the_display_s_own_pixel():
 
 
 def test_high_spends_one_extra_pass_on_the_detail_it_could_not_afford():
-    """The picture lands where its time allows; once quiet, it is repainted finer.
+    """The picture lands where its time allows; once quiet, it is given the detail.
 
     A photograph cannot be drawn at two pixels within the time a picture may take, so High
-    lands at three and keeps its updates cheap. A calm scene is worth the density back: one
-    more whole pass, at two pixels, in the frame's own cells.
+    lands at three and keeps its updates cheap. A calm scene is worth the detail back: the
+    same frame read at two pixels, painting the cells the coarser picture got wrong - one
+    pass when they fit, a band of them at a time when they do not, so no pass holds the
+    display for the eyes of a refinement.
     """
     plane = Rect(0, 0, 96, 64)
     frame = _textured(plane)
     planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
 
-    passes = _play(planner, frame)
-    landed = [len(runs) for runs in passes]
-    detail = passes[-2]
+    landed, passes = _refined(planner, frame)
+    fills = [run for planned in passes for run in planned.runs]
 
     assert planner.detail_cell == 2
-    assert detail, "the quiet scene was repainted finer"
+    assert landed == 3, "the picture landed a cell coarser than High names"
+    assert fills, "the quiet scene was given the detail it was owed"
     assert planner.cell == 2, "and the picture is now at two pixels"
     assert planner.settled
-    assert _coverage(detail, plane).getextrema() == (1, 1), "the extra pass is the whole area"
-    covered = _painted_cells(detail, frame, plane, 2)
-    assert all(count == 1 for row in covered for count in row), "every cell at the finer one"
-    assert landed.index(len(detail)) > 0, "and it comes after the picture, not instead of it"
+    _assert_detail_only(fills, frame, plane, landed)
 
 
 def test_the_extra_pass_comes_while_the_scene_is_merely_calm():
@@ -326,7 +429,7 @@ def test_the_extra_pass_comes_while_the_scene_is_merely_calm():
 
     A doorbell moves a few cells every second: waiting for a frame with nothing at all in
     it is waiting for ever, and the picture stayed coarse because of it. A frame whose
-    update costs a sliver of the slot lets the whole pass take its place - and that pass
+    update costs a sliver of the slot lets the refinement take its place - and that pass
     paints this very frame, so none of those cells is lost.
     """
     plane = Rect(0, 0, 96, 64)
@@ -335,17 +438,14 @@ def test_the_extra_pass_comes_while_the_scene_is_merely_calm():
     for _ in range(len(planner.layers)):
         planner.plan(frame)
 
-    reasons = []
     for step in range(6):
         # a couple of cells of noise, never an empty frame
         noisy = frame.copy()
         noisy.paste((255, 0, 0), (step * 4, 4, step * 4 + 4, 8))
         planned = planner.plan(noisy)
-        reasons.append(planned.reason)
         assert planned.runs, "every frame paints something"
 
-    assert WHOLE_DETAIL in reasons, "the calm frame was repainted at the finer cell"
-    assert planner.cell == 2
+    assert planner.cell == 2, "the calm frame gave the picture its detail"
 
 
 def test_a_frame_that_needs_its_slot_keeps_its_updates():
@@ -359,31 +459,194 @@ def test_a_frame_that_needs_its_slot_keeps_its_updates():
     moved = frame.point(lambda value: min(255, value + 120))  # type: ignore[arg-type]
     planned = planner.plan(moved)
 
-    assert planned.reason != WHOLE_DETAIL, "a big change keeps the pass it needs"
-    assert len(planned.runs) <= planner.max_runs
-    assert planner.cell == 3, "the picture is still at the cell it landed on"
+    assert len(planned.runs) <= planner.max_runs, "the frame is one pass"
+    assert planner.cell == 3, "a big change keeps the cell the picture landed at"
 
 
 def test_the_extra_pass_is_spent_once_per_stream():
-    """A still camera does not keep repainting itself finer: one pass, then silence."""
+    """A still camera does not keep repainting itself finer: the refinement, then silence."""
     plane = Rect(0, 0, 96, 64)
     frame = _textured(plane)
     planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
 
-    passes = _play(planner, frame)
+    passes = [runs for runs, cell in _play_cells(planner, frame) if cell == 2]
     again = [planner.plan(frame) for _ in range(3)]
 
     assert [planned.runs for planned in again] == [[], [], []], (
-        "nothing is owed after the detail pass"
+        "nothing is owed after the refinement"
     )
-    assert len(passes) - 1 == len(planner.layers) + 1, "the layers, the picture, the detail"
+    assert passes, "the refinement was painted at the cell the preset names"
 
 
-def test_a_preset_without_an_extra_pass_never_sends_one():
-    """Medium and Low spend their time on frames, so their picture is what it is."""
+def test_a_refinement_is_laid_down_in_bands_of_at_most_a_frame_s_second():
+    """The detail a preset names is spent a band at a time, never in one long program.
+
+    The refinement of the camera page's rectangle is thousands of fills - seconds of a panel
+    painting a picture nobody asked to see sharpen, while a room that moves in the meantime
+    is not shown at all. It is laid down in bands of a second instead, and the passes between
+    two of them are the scene's own updates (``_band_step``).
+    """
+    plane = Rect(0, 0, 160, 120)
+    frame = _textured(plane)
+    planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
+
+    landed, passes = _refined(planner, frame)
+    bands = [planned.runs for planned in passes if planned.runs]
+
+    assert landed > 2, "the picture landed coarser than the cell High names"
+    assert len(bands) > 1, "the detail arrives over several passes"
+    assert all(len(runs) <= BAND_RUNS for runs in bands), "no band is longer than a second"
+    _assert_detail_only([run for runs in bands for run in runs], frame, plane, landed)
+
+
+def test_a_refinement_still_being_laid_down_says_so():
+    """The density is decided when the first band goes out, and owed until the last one."""
+    plane = Rect(0, 0, 160, 120)
+    frame = _textured(plane)
+    planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
+
+    for _ in range(20):
+        planner.plan(frame)
+        if planner.refining:
+            break
+
+    assert planner.detail_done, "the finer cell was decided and paid for"
+    assert planner.refining, "and the picture is being laid down at it"
+    assert not planner.settled, "so the pass after this one is still owed"
+
+
+def test_a_frame_that_moved_is_painted_between_two_bands():
+    """What moves goes out first; the detail follows it, one band at a time.
+
+    A scene that is merely calm is what the refinement spends a pass on. One that moved costs
+    its own pass first - the band after it, and that is the whole trade: the picture sharpens
+    over the passes a still scene gives it and a moving one does not.
+    """
+    plane = Rect(0, 0, 160, 120)
+    frame = _textured(plane)
+    planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
+    for _ in range(20):
+        planner.plan(frame)
+        if planner.refining:
+            break
+    assert planner.refining, "the refinement started on the calm frame"
+
+    moved = frame.point(lambda value: min(255, value + 120))  # type: ignore[arg-type]
+    runs = planner.plan(moved).runs
+
+    assert planner.refining, "the picture is still owed its detail"
+    assert 0 < len(runs) <= planner.max_runs, "the moving frame took the pass, not a band"
+
+
+def test_a_scene_that_never_goes_calm_still_gets_its_refinement():
+    """A camera that never goes quiet must not keep the picture coarse for ever.
+
+    Every band is preceded by at most ``BAND_STARVE`` passes of movement, so the picture is
+    finished in the end even where nothing is ever calm - slowly, which is the price of
+    showing what moves at once.
+    """
+    plane = Rect(0, 0, 160, 120)
+    frame = _textured(plane)
+    still, passes = _refined(
+        _planner("high", rect=plane, paint_runs=900, detail_runs=12_000), frame
+    )
+    bands = len([planned for planned in passes if planned.runs])
+    assert bands > 1, "the refinement is laid down in several bands"
+
+    planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
+    for _ in range(20):
+        planner.plan(frame)
+        if planner.refining:
+            break
+    assert planner.refining, "the refinement started on the calm frame"
+
+    moved = frame.point(lambda value: min(255, value + 120))  # type: ignore[arg-type]
+    held = 0
+    while planner.refining and held < 200:
+        planner.plan(moved)
+        held += 1
+
+    assert not planner.refining, "every band was taken in the end"
+    assert held <= bands * BAND_STARVE, f"{held} passes of movement held {bands} bands"
+    assert still > 2
+    assert planner.cell == 2
+
+
+def test_a_repaint_abandons_a_refinement_that_was_half_laid_down():
+    """A picture the panel may no longer show is not finished a band at a time."""
+    plane = Rect(0, 0, 160, 120)
+    frame = _textured(plane)
+    planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
+    for _ in range(20):
+        planner.plan(frame)
+        if planner.refining:
+            break
+    assert planner.refining
+
+    planner.repaint()
+    planned = planner.plan(frame)
+
+    assert not planner.refining, "the bands of a picture that is gone are dropped with it"
+    assert planned.reason == WHOLE_REPAIR, "and the arrival starts over"
+
+
+def test_every_preset_refines_its_picture_to_the_cell_it_names():
+    """A busy frame lands coarser; a calm one takes the picture back to the preset's cell.
+
+    Medium and Low name a cell like High does, so a picture that arrived a cell or two
+    coarser than its quality is not stuck there for the rest of the stream: the quiet
+    frames repaint it whole at the cell the quality asked for.
+    """
     plane = Rect(0, 0, 96, 64)
     frame = _textured(plane)
-    planner = _planner("mid", rect=plane)
+    for quality, profile in QUALITY.items():
+        # A one-time budget this small cannot draw the picture at its own cell at all.
+        planner = _planner(quality, rect=plane, paint_runs=profile.max_runs, detail_runs=12_000)
+
+        _play(planner, frame)
+
+        assert profile.detail_cell is not None, f"{quality} refines to the cell it names"
+        assert planner.cell == profile.detail_cell, f"{quality} reached the cell it names"
+        assert planner.detail_done, "and is finished refining"
+
+
+def test_a_refinement_that_cannot_pay_for_the_next_cell_is_given_up_on():
+    """A refinement pass that cannot reach one cell finer is not sent, in any preset.
+
+    The pass is a whole repaint at a finer cell, so it costs more the finer it goes. A
+    budget that pays for none of that is a pass the panel never sees - and the planner
+    says so (``detail_done``) instead of spending a plan on every quiet frame.
+    """
+    plane = Rect(0, 0, 96, 64)
+    frame = _textured(plane)
+    for quality, profile in QUALITY.items():
+        planner = _planner(
+            quality, rect=plane, paint_runs=profile.max_runs, detail_runs=MIN_FRAME_RUNS
+        )
+        _play(planner, frame)
+        landed = planner.cell
+
+        assert planner.plan(frame).runs == [], f"{quality}: no patch, and no pass"
+        assert planner.cell == landed, f"{quality}: a failed pass never makes it coarser"
+        assert planner.detail_done, f"{quality}: the refinement is not retried every frame"
+
+
+def test_a_preset_without_a_refinement_never_sends_one():
+    """A quality that names no refinement cell keeps the picture it arrived at."""
+    plane = Rect(0, 0, 96, 64)
+    frame = _textured(plane)
+    plain = PictureQuality(cell=4, fps=4.0, max_runs=slot_runs(4.0), detail_cell=None)
+    planner = DeltaPlanner(
+        plane,
+        cell=plain.cell,
+        band=plain.band,
+        max_runs=plain.max_runs,
+        paint_runs=plain.paint_runs,
+        detail_cell=plain.detail_cell,
+        detail_runs=plain.detail_runs,
+        cover=True,
+        progressive=True,
+    )
 
     passes = _play(planner, frame)
 
@@ -405,18 +668,24 @@ def test_no_extra_pass_when_its_budget_cannot_reach_a_finer_cell():
     assert planner.cell == landed, "and a pass never makes it coarser to fake detail"
 
 
-def test_the_extra_pass_says_why_it_is_a_whole_paint():
-    """The line the stream logs names it, like every other whole paint."""
-    plane = Rect(0, 0, 96, 64)
-    frame = _textured(plane)
-    planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
-    reasons = []
-    for _ in range(40):
-        if planner.settled:
-            break
-        reasons.append(planner.plan(frame).reason)
+def test_a_refinement_never_claims_to_have_painted_the_rectangle():
+    """A refinement paints part of the picture, so it must not report itself whole.
 
-    assert WHOLE_DETAIL in reasons
+    A whole paint tells a replayed viewer that the program covers the rectangle; a
+    refinement's fills cover the cells the coarser picture got wrong and nothing else, so
+    claiming it whole would leave that viewer with a picture it cannot trust.
+    """
+    plane = Rect(0, 0, 96, 64)
+    frame = _photograph(plane)
+    planner = _planner("high", rect=plane, paint_runs=900, detail_runs=12_000)
+
+    landed, passes = _refined(planner, frame)
+
+    assert landed == 3
+    assert planner.cell == 2, "the refinement happened"
+    assert [planned.reason for planned in passes] == [None, None], (
+        "it was a delta, not a paint of the rectangle"
+    )
 
 
 def test_a_picture_too_busy_for_its_cell_is_drawn_a_cell_coarser_whole():
@@ -555,17 +824,20 @@ def test_rgb888_variations_in_one_rgb565_bucket_make_one_display_colour():
 
 
 def test_a_pass_too_small_for_the_change_keeps_the_most_visible_of_it():
-    """A truncated pass sends the changes that show, not the top of the frame.
+    """Past the widest band a pass still keeps its budget, and sends what shows.
 
-    A frame whose every cell moved a little, and one block that changed completely: a
-    budget for a third of them is spent on the block, wherever it is in the rectangle -
-    which is what keeps a moving subject in front of a slow, faint drift of the room.
+    Every cell of this frame moved further than ``MAX_WIDEN_BAND``, so no band the planner
+    may widen to carries it. The pass is then cut down as it always was: a budget for a
+    third of the spans is spent on the block that changed completely, wherever it is in
+    the rectangle - which is what keeps a moving subject in front of a slow, faint drift of
+    the room.
     """
     plane = Rect(0, 0, 96, 64)
     planner = DeltaPlanner(plane, cell=8, band=DEAD_BAND, max_runs=MIN_FRAME_RUNS)
     frame = _textured(plane, block=8, grain=8)
     planner.plan(frame)
-    changed = frame.point(lambda value: min(255, value + 40))  # type: ignore[arg-type]
+    lift = 2 * MAX_WIDEN_BAND + 24
+    changed = frame.point(lambda value: min(255, value + lift))  # type: ignore[arg-type]
     block = Rect(0, 56, 8, 8)
     ImageDraw.Draw(changed).rectangle(
         [block.x, block.y, block.right - 1, block.bottom - 1], fill=(0, 0, 0)
@@ -576,6 +848,240 @@ def test_a_pass_too_small_for_the_change_keeps_the_most_visible_of_it():
     assert len(runs) == MIN_FRAME_RUNS, "the pass is exactly its budget"
     assert any(_touches(run, block) for run in runs), "the block that changed is in it"
     assert planner.converging, "and the rest of the frame is owed"
+    assert planner.widened == 1, "the band went as far as it may before a cell is dropped"
+
+
+def test_a_frame_too_big_for_a_pass_is_painted_whole_at_a_wider_band():
+    """A frame bigger than the preset band's pass fits a wider one, and is sent whole.
+
+    A subject crossing the room moves more cells than a pass carries at the preset band.
+    Cutting the pass down to the most visible of them left every other moved cell holding
+    the colour the panel already showed - for ever, because nothing in a stream repaints
+    the area. The widened band makes the pass one whole frame, and the picture settles over
+    the pass that follows it.
+    """
+    planner = DeltaPlanner(RECT, cell=4, band=DEAD_BAND, max_runs=80)
+    frame = _scene()
+    planner.plan(frame)
+
+    moved = _scene(subject_x=140)
+    runs = planner.plan(moved).runs
+
+    assert 0 < len(runs) <= 80, f"{len(runs)} runs for a frame a wider band carries"
+    assert not planner.converging, "nothing of the frame is left for the pass after it"
+    assert planner.widened == 1, "the band widened to carry it"
+    covered = _painted_cells(runs, moved, RECT, 4)
+    assert any(count for row in covered for count in row), "every fill is the frame's own colour"
+    # What the wider band tolerated (a cell inside it, not painted) is still above the
+    # preset band, so the frame after this one sharpens it and the picture settles there.
+    leftover = planner.plan(moved).runs
+    assert 0 < len(leftover) < len(runs), "the next pass only sharpens what was left"
+    assert planner.plan(moved).runs == [], "and the picture is the frame"
+
+
+def test_a_step_inside_the_widened_band_is_still_sent_when_the_frame_fits():
+    """A quiet stream keeps the preset band: widening answers a frame, not a change.
+
+    A step between the preset band and the ones a saturated pass would widen to is painted
+    here, because this frame fits. Widening is what saves a pass it cannot carry - not a
+    licence to tolerate more of a picture the pass was holding.
+    """
+    plane = Rect(0, 0, 96, 64)
+    planner = DeltaPlanner(plane, cell=8, band=DEAD_BAND, max_runs=MIN_FRAME_RUNS)
+    planner.plan(Image.new("RGB", (plane.w, plane.h), (80, 80, 80)))
+    stepped = Image.new("RGB", (plane.w, plane.h), (80, 80, 80))
+    ImageDraw.Draw(stepped).rectangle([0, 0, 7, 7], fill=(120, 120, 120))
+
+    runs = planner.plan(stepped).runs
+
+    assert len(runs) == 1, "one cell stepped past the preset band"
+    assert runs[0].endswith(f",{rgb_to_rgb565((120, 120, 120))}")
+    assert planner.widened == 0, "a frame that fits is planned at the preset band"
+
+
+def test_a_frame_that_only_drifted_is_left_to_the_widened_band():
+    """A drift the widest fitting band hides is not sent, and costs the pass nothing.
+
+    Every cell of the frame moved a little - a room filling with light, a camera's own
+    exposure - and no pass carries that many spans. Sending the most visible third of it
+    would leave the rest of the rectangle showing a colour the frame had left; the band
+    tolerates it instead, a step no viewer sees, and the picture stays whole.
+    """
+    plane = Rect(0, 0, 96, 64)
+    frame = _textured(plane, block=8, grain=8)
+    planner = DeltaPlanner(plane, cell=8, band=DEAD_BAND, max_runs=MIN_FRAME_RUNS)
+    planner.plan(frame)
+
+    drifted = frame.point(lambda value: min(255, value + DEAD_BAND + WIDEN_BAND_STEP))  # type: ignore[arg-type]
+    runs = planner.plan(drifted).runs
+
+    assert runs == [], "a drift the widened band hides is not painted"
+    assert planner.widened == 1, "the band widened rather than half the frame being cut"
+    assert planner.settled
+
+
+def test_a_change_past_the_widest_band_is_still_painted():
+    """The ceiling bounds what is tolerated, not what is sent: past it, it goes.
+
+    A frame whose every cell moved past ``MAX_WIDEN_BAND`` is the one the band cannot hide
+    and a pass cannot carry whole: it is truncated at the widest band, which is the fewest
+    spans there are to choose the most visible from.
+    """
+    plane = Rect(0, 0, 96, 64)
+    planner = DeltaPlanner(plane, cell=8, band=DEAD_BAND, max_runs=MIN_FRAME_RUNS)
+    frame = _textured(plane, block=8, grain=8)
+    planner.plan(frame)
+    far = frame.point(lambda value: min(255, value + MAX_WIDEN_BAND + 2))  # type: ignore[arg-type]
+
+    runs = planner.plan(far).runs
+
+    assert 0 < len(runs) <= MIN_FRAME_RUNS, "what a viewer can see still reaches the panel"
+    assert planner.widened == 1, "after the band went as far as it may"
+    assert planner.converging, "and the frame is still bigger than any pass"
+
+
+def _textured_subject(subject_x: int = 100, subject_y: int = 160) -> Image.Image:
+    """A room whose subject is a photograph rather than a flat card.
+
+    A flat subject merges into a few runs however fine the cell is, so it is the one moving
+    thing a pass can always afford. A person - anything with detail - is what a moving
+    frame really costs, and what a wash is for.
+    """
+    frame = _scene(subject_x=subject_x, subject_y=subject_y)
+    frame.paste(_photograph(Rect(0, 0, 40, 110), seed=13), (subject_x - 20, subject_y - 20))
+    return frame
+
+
+def test_a_moving_subject_is_painted_in_wash_blocks_instead_of_cells():
+    """A moving frame too big for a pass is shown coarse first, in a fraction of the time.
+
+    A textured subject at the picture's own cell costs the whole slot - a second per
+    position at High, which is a slideshow - and spending it leaves the panel a second
+    behind the camera. The same movement in 8-pixel blocks is a sixth of the fills, so it
+    arrives between two frames and the detail is painted back afterwards.
+    """
+    planner = _planner("high", rect=RECT)
+    frame = _textured_subject()
+    _play(planner, frame)
+    assert planner.washed == 0, "a still scene is never washed"
+
+    sharp = _planner("high", rect=RECT, wash_cell=None)
+    _play(sharp, frame)
+    moved = _textured_subject(subject_x=180)
+    sharp_runs = sharp.plan(moved).runs
+
+    runs = planner.plan(moved).runs
+
+    assert planner.washed == 1, "the frame that moved is washed"
+    assert 0 < len(runs) <= planner.max_runs, "and it is still one pass"
+    assert len(runs) * 4 <= len(sharp_runs), (
+        f"{len(runs)} block runs against {len(sharp_runs)} at the picture's cells"
+    )
+    # Every fill is the frame's own colour at the block it covers, so the wash shows the
+    # camera's picture rather than an average of it.
+    blocks = _painted_cells(
+        runs,
+        moved,
+        RECT,
+        QUALITY["high"].wash_cell,
+        Image.Resampling.BOX,  # type: ignore[arg-type]
+    )
+    assert any(count for row in blocks for count in row)
+    covered = _coverage(runs, RECT)
+    painted = RECT.w * RECT.h - covered.histogram()[0]
+    assert painted < RECT.w * RECT.h // 3, "only what moved is washed"
+
+
+def test_the_cells_a_wash_owed_are_painted_back_by_the_passes_after_it():
+    """The wash is the first half of the answer: a frame that stops moving sharpens again.
+
+    What is coarse is only what moved, so the passes after it paint the picture's own cells
+    over those blocks - the same frame, nothing else - until the panel shows the frame at the
+    cell the picture is drawn at.
+    """
+    planner = _planner("high", rect=RECT)
+    frame = _textured_subject()
+    _play(planner, frame)
+    moved = _textured_subject(subject_x=180)
+    planner.plan(moved)
+    assert planner.washed == 1
+
+    runs = planner.plan(moved).runs
+
+    assert planner.washed == 1, "a frame that did not move is not washed"
+    assert 0 < len(runs) <= planner.max_runs, "the sharpening is one pass as well"
+    cells = _painted_cells(runs, moved, RECT, planner.cell, Image.Resampling.BOX)
+    assert any(count for row in cells for count in row), "every fill is the picture's own cell"
+    assert _play(planner, moved)[-1] == [], "and the picture settles on the frame"
+
+
+def test_a_drift_the_wider_band_hides_is_never_washed():
+    """A room filling with light moves every cell a little: the band hides it, and it is free.
+
+    Widening is tried first because it is what keeps the picture sharp - a frame the wider
+    band can hide still fits a pass, so nothing has to be coarsened for it. A wash is for
+    movement no band carries, which is why it is decided on what the widened band could not
+    paint.
+    """
+    plane = Rect(0, 0, 96, 64)
+    planner = DeltaPlanner(
+        plane, cell=8, band=DEAD_BAND, max_runs=MIN_FRAME_RUNS, wash_cell=16, cover=True
+    )
+    frame = _textured(plane, block=8, grain=8)
+    planner.plan(frame)
+
+    drifted = frame.point(lambda value: min(255, value + DEAD_BAND + WIDEN_BAND_STEP))  # type: ignore[arg-type]
+    runs = planner.plan(drifted).runs
+
+    assert planner.washed == 0, "the drift is the band's business, not a wash's"
+    assert planner.widened == 1, "and it happened"
+    assert runs == [], "a drift the wider band hides costs nothing"
+
+
+def test_a_frame_no_wash_cell_carries_is_planned_at_the_picture_s_cell():
+    """A wash that needs more blocks than a pass holds is no answer: the delta is kept.
+
+    A picture that changed everywhere is bigger at every block the wash may use, so the
+    frame is planned as it always was - the wider band first, then what shows most.
+    """
+    plane = Rect(0, 0, 240, 160)
+    planner = DeltaPlanner(
+        plane,
+        cell=MIN_CELL_PX,
+        band=DEAD_BAND,
+        max_runs=MIN_FRAME_RUNS,
+        paint_runs=MIN_FRAME_RUNS,
+        wash_cell=8,
+        cover=True,
+    )
+    frame = _textured(plane)
+    _play(planner, frame)
+    changed = frame.point(lambda value: min(255, value + 90))  # type: ignore[arg-type]
+
+    runs = planner.plan(changed).runs
+
+    assert planner.washed == 0, "no block carries this frame in a pass"
+    assert 0 < len(runs) <= MIN_FRAME_RUNS, "so it is planned as the delta always was"
+
+
+def test_a_preset_says_which_cell_its_moving_frames_are_washed_at():
+    """Washing is a preset's decision, like the cell it refines to.
+
+    High and Medium lose their density while something moves - that is the rate a viewer
+    wants from them - and the blocks are always coarser than the picture and a multiple of
+    it, so a block is a whole number of the picture's cells. Low's picture is six pixels of
+    an already coarse frame, and keeps its density.
+    """
+    for quality in ("high", "mid"):
+        profile = QUALITY[quality]
+        assert profile.wash_cell is not None, quality
+        assert profile.wash_cell > profile.cell, f"{quality} washes no coarser than it draws"
+        assert profile.wash_cell % profile.cell == 0 or profile.wash_cell > profile.cell
+        assert _wash_cells(profile.cell, profile.wash_cell), f"{quality} has no block to wash in"
+        assert all(
+            step % profile.cell == 0 for step in _wash_cells(profile.cell, profile.wash_cell)
+        )
+    assert QUALITY["low"].wash_cell is None, "a six-pixel picture keeps its density"
 
 
 def _touches(run: str, area: Rect) -> bool:
@@ -653,6 +1159,8 @@ def test_the_cell_size_is_clamped_instead_of_refused(cell):
         ({"max_runs": 100_000}, "runs a pass"),
         ({"paint_runs": MIN_FRAME_RUNS}, "runs a picture"),
         ({"paint_runs": 100_000}, "runs a picture"),
+        ({"wash_cell": MIN_CELL_PX - 1}, "wash cell"),
+        ({"wash_cell": MAX_CELL_PX + 1}, "wash cell"),
     ],
 )
 def test_an_impossible_setting_is_refused_by_name(kwargs, message):
@@ -662,10 +1170,33 @@ def test_an_impossible_setting_is_refused_by_name(kwargs, message):
 
 
 def test_a_pass_budget_is_the_slot_between_two_frames():
-    """The budget follows the frame rate: a pass that outlasts its slot is a slideshow."""
+    """The budget follows the frame rate: a pass that outlasts its slot is a slideshow.
+
+    A preset's slot is never more than one second of fills - High's *is* that second, and
+    the coarser presets ask for less - so a frame's own pass is at most a second of the
+    display's time whatever the preset says.
+    """
     for quality, profile in QUALITY.items():
         assert profile.max_runs == slot_runs(profile.fps), quality
         assert abs(profile.max_runs - round(FILLS_PER_SECOND / profile.fps)) <= 1, quality
+        assert profile.max_runs <= FILLS_PER_SECOND, f"{quality} asks for a pass over a second"
+
+
+@pytest.mark.parametrize("fps", [MIN_FPS, 0.5, 1.0, 3.0, 6.0, MAX_FPS])
+def test_a_frame_s_pass_is_never_longer_than_a_second(fps):
+    """One frame is one pass of at most ``FRAME_SECONDS``, however slowly it is asked for.
+
+    A slow rate must not buy a longer pass: a stream at a tenth of a frame a second that
+    held the display for four seconds would still be a slideshow, and the pass is the unit
+    the display cannot be interrupted inside. The planner refuses a budget above
+    ``MAX_FRAME_RUNS`` for the same reason, so no caller can plan one.
+    """
+    runs = slot_runs(fps)
+
+    assert runs <= MAX_FRAME_RUNS
+    assert runs / FILLS_PER_SECOND <= FRAME_SECONDS
+    with pytest.raises(ImageStreamError, match="runs a pass"):
+        DeltaPlanner(RECT, max_runs=MAX_FRAME_RUNS + 1)
 
 
 def test_the_finest_quality_aims_at_the_display_s_own_pixel():
@@ -690,7 +1221,7 @@ def test_the_layers_end_at_the_picture_s_own_cell(quality):
 
     assert planner.layers[-1] == cell, "the picture itself is the last layer"
     assert list(planner.layers) == sorted(set(planner.layers), reverse=True), "coarse to fine"
-    assert set(planner.layers[:-1]) <= set(STARTUP_CELLS), "the ones in front are the ladder"
+    assert set(planner.layers[:-1]) <= set(STARTUP_CELLS), "the one in front is the wash"
 
 
 @pytest.mark.parametrize("quality", list(QUALITY))

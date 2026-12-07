@@ -214,6 +214,9 @@ _HANDLERS: dict[tuple[str, str], Handler] = {
     ("vacuum", "return_to_base"): _set_state("returning"),
     ("vacuum", "locate"): _unchanged,
     ("vacuum", "clean_spot"): _set_state("cleaning"),
+    # An area clean is ``vacuum.clean_area`` with the mapped area ids; the
+    # simulated vacuum only has to start cleaning, as spot clean does.
+    ("vacuum", "clean_area"): _set_state("cleaning"),
     ("valve", "open_valve"): _set_state("open"),
     ("valve", "close_valve"): _set_state("closed"),
     ("number", "set_value"): _value_to_state("value"),

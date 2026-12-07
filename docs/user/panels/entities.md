@@ -129,7 +129,7 @@ volume pair. The progress bar is the full-width strip right under the title bar.
 | **Home button** — sends the vacuum back to its dock; inactive while it is docked | The vacuum supports it |
 | **Fan button** — opens a list of fan speeds | The vacuum supports fan speeds |
 | **Locate button** — makes the vacuum play a sound | The vacuum supports it |
-| **Rooms** — opens the areas mapped to the vacuum and cleans the one you pick | The vacuum supports cleaning by area and at least one area is mapped to it |
+| **Rooms** — opens the areas mapped to the vacuum and cleans the ones you pick | The vacuum supports cleaning by area and at least one area is mapped to it |
 | **Spot** — sends the vacuum to clean a spot | The vacuum supports it |
 | **Status** — for example "Cleaning", "Docked" or "Returning" | Always |
 | **Battery icon** — the level in the header | A battery sensor is set |
@@ -139,10 +139,12 @@ uses the sensor's own icon if it has one, otherwise an icon per 10 % step: an em
 bottom of the scale, the full battery at 100 %.
 
 **Rooms** lists the areas Home Assistant maps to the vacuum's own segments — the mapping in the
-vacuum's more-info dialog under **Configure area mapping**, which `vacuum.clean_area` reads. Picking
-one starts an area clean of that area; the list shows what is mapped today, so a vacuum that cleans
-by area but has nothing mapped shows no **Rooms** button and logs it. Both buttons sit under the
-four actions.
+vacuum's more-info dialog under **Configure area mapping**, which `vacuum.clean_area` reads. Tap every
+room to clean, in any order: a picked room is filled with the accent colour and the number of picks
+shows next to the title, so the list stays open while you choose. The check button in the header
+cleans all of them in one area clean; the up button leaves without cleaning. The list shows what is
+mapped today, so a vacuum that cleans by area but has nothing mapped shows no **Rooms** button and
+logs it. Both buttons sit under the four actions.
 
 ## Cover
 
@@ -246,8 +248,9 @@ modes** list is ignored — remove it when the panel editor asks for it.
 <img src="../../assets/screens/landscape/camera.png" alt="camera panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/camera.png" alt="camera panel, portrait" width="142" height="213">
 
 One camera's picture, kept current. It is a picture, not video — the display has no image buffer and
-no video path — so a camera that pans, or a scene that moves everywhere, looks like a slow slideshow;
-a page background picture or [`nspanel_haui.show_image`](../actions.md#images-on-the-panel) fits those
+no video path — so a scene whose every block changes at once, like a pan, is shown in coarse blocks
+while it moves and sharpened when it stops; a page background picture or
+[`nspanel_haui.show_image`](../actions.md#images-on-the-panel) fits a picture that never holds still
 better.
 
 | Option | Default | Description |
@@ -259,44 +262,65 @@ better.
 
 The quality sets what the picture is drawn at and how often a frame arrives:
 
-| Quality | Drawn in | Tries for | Best for |
-|---------|----------|-----------|----------|
-| **High** | 1-pixel blocks, or a block or two coarser when the frame is busy | 1 frame a second | a still camera, the most detail the display draws |
-| **Medium** | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
-| **Low** | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
+| Quality | Drawn in | Moves in | Tries for | Best for |
+|---------|----------|----------|-----------|----------|
+| **High** | 1-pixel blocks, or a block or two coarser when the frame is busy | 8-pixel blocks | 1 frame a second at least | a still camera, the most detail the display draws |
+| **Medium** | 3-pixel blocks | 8-pixel blocks | 3 frames a second at least | the default: a recognisable picture that keeps up |
+| **Low** | 6-pixel blocks | the picture's own blocks | 6 frames a second at least | a large picture, or a camera that pans |
+
+The frames a second is a ceiling on the rate, not a schedule: a frame's pass is followed by the next one
+as soon as it is drawn and the display is free again, so a scene whose blocks change little comes back
+sooner than the quality's number — up to ten frames a second — and one whose frame needs everything the
+panel gives it comes back exactly on it. What the panel spends is the same either way: 650 blocks a
+second is all a frame's pass may cost.
 
 A picture is drawn from the frame's own cells, at **one** block size: no block of it carries a colour the
-frame does not have there, so nothing is smoothed or merged into flat patches, and no part of it is
-sharper than the rest. The block size is the quality's own unless the frame is too busy for the time the
-picture may take — a busy photograph then lands a block or two coarser, evenly, rather than in pieces at
-two different sizes. A frame's updates are bounded by the panel's time — 650 blocks a second, so a
-second's worth at **High**, a third of one at *Medium* — and a frame that does not fit is finished over
-the passes after it rather than in one long program. The picture arrives in two or three coarse layers
-(about a second) before that.
+frame does not have there, so nothing is smoothed or merged into flat patches. The block size is the
+quality's own unless the frame is too busy for the time the picture may take — a busy photograph then
+lands a block or two coarser, evenly, rather than in pieces at two different sizes. The one exception is
+what moves: a frame whose moved blocks would cost more than half a frame's time is painted at the
+quality's **move blocks** instead, so a subject crossing the room arrives in a fraction of a second
+rather than a second per position, and the passes after it paint the picture's own blocks back over it.
+A frame's updates are bounded by the panel's time — 650 blocks a second, so a second's worth at
+**High**, a third of one at *Medium* — and a frame that does not fit is finished over the passes after
+it rather than in one long program. Before that, one coarse wash — 16-pixel blocks, a seventh of a
+second on the camera page — puts the picture on the panel.
 
-At **High** a still picture ends at two-pixel blocks: a busy frame is painted first at the density its
-time allows (three-pixel blocks), and once the scene is calm the same picture is painted again whole at
-two. That second pass takes 20–35 seconds, happens once, within a second or two of the scene calming,
-and never while the picture is moving.
+At any quality a still picture gets back the detail the quality names: a busy frame is painted first at
+the density its time allows (a block or two coarser), and once the scene is calm that missing detail is
+added at the quality's own size — two-pixel blocks at **High**, three at *Medium*. What it paints is
+the detail and not the picture again, so a flat sky or a wall costs nothing: on a still scene it is
+done in one to four seconds at **High** and under one at *Medium*, a second's worth at a time, and the
+passes in between carry whatever moves, so no pass ever holds the display for more than a second. Every
+block it repaints is the finer picture's own colour, and a block it leaves is one the coarser picture
+already showed — nothing on the panel gets worse while it sharpens. A picture whose detail would cost
+more than the refinement may spend keeps the density it arrived in, and the diagnostics card then shows
+the refinement as skipped.
 
 What to expect:
 
 - **A still scene is free.** Nothing is sent, and the picture is never redrawn on a timer — a slow
   drift is corrected block by block. The area is painted whole only when it has to be: the first
-  frame, a repair after the display woke or something else drew over it, or the single detail pass
-  **High** adds to a still picture.
-- **A picture arrives coarse, then whole.** A stream starts with two or three coarse layers so the
-  area is never empty, and then paints the picture itself in one pass at its block size. From then on
-  a pass sends only the blocks that changed by more than a step the display cannot resolve, so nothing
-  is painted twice.
-- **A busy scene keeps its updates.** A camera that pans or a light switching on fills the pass with
-  what moved, the changes a viewer notices first, and the rest of that frame follows in the next pass —
-  the picture keeps its block size while it does.
-- **High ends a still picture at two-pixel blocks.** A photograph at **High** is painted in three-pixel
+  frame (the wash and then the picture), or a repair after the display woke or something else drew
+  over it. The refinement that adds a still picture's missing detail is not one of those: it paints
+  the blocks the coarser picture got wrong and leaves the rest alone.
+- **A picture arrives coarse, then whole.** A stream paints one coarse wash so the area is never
+  empty, and then the picture itself in one pass at its block size. From then on a pass sends only the
+  blocks that changed by more than a step the display cannot resolve, so nothing is painted twice.
+- **A busy scene keeps its updates.** A light switching on fills the pass with what moved, the changes
+  a viewer notices first, and the rest of that frame follows in the next pass — the picture keeps its
+  block size while it does, and one frame's updates never hold the display longer than a second.
+- **What moves is coarse first, then sharp.** A frame whose moved blocks would cost more than half its
+  time is painted in the quality's move blocks — eight pixels at **High** and *Medium* — so the subject
+  is where it is while it moves instead of a second behind. The rest of the picture keeps its detail,
+  and the passes after it paint the picture's own blocks back over what moved: that part of the panel
+  is coarser for as long as something keeps moving through it, and sharp again once it stops.
+- **A still picture gets its quality's blocks.** A photograph at **High** is painted in three-pixel
   blocks first, because two-pixel blocks of it would take 21 seconds before anything appeared; once the
-  scene is calm it gets those two-pixel blocks in one more pass, 13 700 fills and about 21 s of drawing.
-  A scene that keeps moving never pays for it, and a smooth one (a sky, a wall, a glow) is painted in
-  one-pixel blocks from the start.
+  scene is calm it gets those two-pixel blocks a second's worth at a time, in one to four seconds of
+  fills. *Medium* does the same one block out: a busy picture lands at four pixels and is given its own
+  three in under a second. A scene that keeps moving never pays for it, and a smooth one (a sky, a
+  wall, a glow) is painted in one-pixel blocks from the start.
 - **A block is never a guess.** Every rectangle the panel paints carries a colour the frame has at that
   spot, so a smooth wall or a sky is a fine staircase of the frame's own steps, not a patchwork of
   averages.
@@ -309,7 +333,7 @@ What to expect:
 - **The magnifier** shows the picture over the whole content below the header and hides the shortcut
   buttons. An enlarged picture does not time out or dim, and the area the small layout leaves goes
   back to the page background.
-- **Until the first snapshot** the picture area stays empty, then fills in coarse layers before the
+- **Until the first snapshot** the picture area stays empty, then a coarse wash fills it before the
   picture. A panel without a camera never fetches one and says so in the log.
 - **A card or thumbnail of this page shows the picture**, replayed from the blocks the panel received;
   one of a camera panel no device is showing is drawn from a fresh snapshot.

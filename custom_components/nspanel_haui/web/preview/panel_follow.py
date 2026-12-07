@@ -173,6 +173,8 @@ class PanelFollow:
                 timeout=notification.timeout,
                 image=notification.image,
                 camera=notification.camera,
+                camera_mode=notification.camera_mode,
+                camera_quality=notification.camera_quality,
             )
             self._notification_ids[source_id] = local.notif_id
 

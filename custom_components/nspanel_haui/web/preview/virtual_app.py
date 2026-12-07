@@ -37,6 +37,7 @@ from .button_entities import (
     button_state,
     buttons_message,
 )
+from .sample_data import sample_motion_snapshot
 from .sandbox import Sandbox
 
 _LOGGER = logging.getLogger(__name__)
@@ -541,6 +542,23 @@ class VirtualNSPanelHAUI(NSPanelHAUI):
         """Read a real state for the sandbox, before simulated states are laid over it."""
         state = self.hass.states.get(entity_id)
         return (state.state, dict(state.attributes)) if state else None
+
+    async def async_camera_snapshot(self, entity_id: str, *, width: int, height: int) -> bytes:
+        """Answer the sample world's cameras with the sample world's moving picture.
+
+        A new camera panel's preview names a sample camera, and no Home Assistant
+        camera answers to that entity id: its stream would show nothing at all, and
+        the one thing a preview is for - judging a quality - needs a picture that
+        moves. The sample world draws it; every other camera is asked for real, and so
+        is a sample camera's name that an instance happens to use itself - a preview
+        must never show a drawing where the user's own camera would be.
+        """
+        picture = None
+        if self.hass.states.get(entity_id) is None:
+            picture = sample_motion_snapshot(entity_id, width=width, height=height)
+        if picture is not None:
+            return picture
+        return await super().async_camera_snapshot(entity_id, width=width, height=height)
 
     def start_button_state_tracking(self) -> None:
         """Publish the hardware buttons and follow their simulated states.

@@ -194,6 +194,12 @@ SOUND_NAMES: frozenset[str] = frozenset(
 )
 DEFAULT_NOTIFICATION_SOUND = "notification"
 
+# The two ways a notification shows its camera: the live stream (firmware, frames
+# a second) or one snapshot taken when the popup opens - a doorbell that shows who
+# rang, without keeping the camera busy while the popup is read.
+CAMERA_MODES: frozenset[str] = frozenset({"live", "still"})
+DEFAULT_CAMERA_MODE = "live"
+
 
 class ServerRequest(StrEnum):
     """Server requests received from the device on the recv topic."""

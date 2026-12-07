@@ -70,11 +70,25 @@ fields:
         type: text
   camera:
     name: Camera
-    description: Optional camera shown live in the popup while it is open, at the notification popup's picture quality. Give this or a picture, not both.
+    description: Optional camera shown in the popup while it is open, at the quality chosen below or the notification popup's picture quality. Give this or a picture, not both.
     default: ""
     selector:
       entity:
         domain: camera
+  camera_mode:
+    name: Camera mode
+    description: Live streams the camera while the popup is open; Still takes one snapshot when the popup opens. Needs a camera.
+    default: live
+    selector:
+      select:
+        options: [live, still]
+  camera_quality:
+    name: Camera quality
+    description: Picture quality for this notification's camera (high, mid or low). Empty uses the notification popup's picture quality. Needs a camera.
+    default: ""
+    selector:
+      select:
+        options: ["", high, mid, low]
 variables:
   presets:
     info:
@@ -119,4 +133,6 @@ sequence:
       text_size: "{{ text_size | default('auto') }}"
       image: "{{ image | default('') }}"
       camera: "{{ camera | default('') }}"
+      camera_mode: "{{ camera_mode | default('live') }}"
+      camera_quality: "{{ camera_quality | default('') }}"
 mode: single

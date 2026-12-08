@@ -90,7 +90,11 @@ volume pair. The progress bar is the full-width strip right under the title bar.
   decides *when* a cover may change is the playback, not the artwork: a player publishes the next
   track's art a moment before it says the track changed, so pressing next on a song that is still
   playing keeps that song's cover until the player stops, and the new cover takes the sleeve there —
-  whether the player publishes it while it is stopped or in the update that starts the next song.
+  whether the player publishes it while it is stopped or in the update that starts the next song. A
+  player that moves from one track to the next without ever stopping — an album running on — is the
+  one that only changes its metadata: its new cover takes the sleeve a few seconds after the song
+  starts, once the player has stayed on it. Listening to a song again, or a pause and a resume, never
+  repaints the cover that is already there.
   Track information and controls never wait for the art, and nothing is written over the sleeve while
   a picture is being painted into it, so a title, a volume change or a refresh never rubs a half-drawn
   cover out. A pause leaves the sleeve exactly as it is — the song is still there, so its cover
@@ -170,8 +174,9 @@ state instead, for example `Open`. With the tilt switched on the line names it �
 slider sets the tilt until the button is pressed again; a cover with a tilt and no position starts
 there. The switch takes the header's secondary right button, where the notification indicator would
 otherwise sit, so a cover with a tilt shows notifications in the left slot when it is the home panel
-(with its idle button) and not on that page otherwise; a cover without a tilt keeps the indicator
-where it was. The home and idle buttons keep their left slot either way.
+(borrowing the idle button's slot while a notification waits) and not on that page otherwise; a cover
+without a tilt keeps the indicator where it was. The home and idle buttons keep their left slot either
+way.
 
 The value buttons follow the slider: they carry positions while it sets the position, and the same
 numbers as tilt positions while the tilt is switched on. They run the way the slider runs — the first
@@ -258,7 +263,7 @@ better.
 | **Camera** | | The camera entity whose picture the panel shows. Required. |
 | **Picture quality** | Medium | How fine the picture is drawn and how often a frame arrives. |
 | **Start enlarged** | Off | Open with the picture over the whole content below the header and its shortcut buttons hidden. The magnifier in the header switches it either way. |
-| **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait). Tap one to switch it, or to open its panel. |
+| **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait), each with its current value in the label under the button. Tap one to switch it, or to open its panel. |
 
 The quality sets what the picture is drawn at and how often a frame arrives:
 
@@ -331,8 +336,8 @@ What to expect:
   the frames a second it manages against the ones the quality aims for, what a frame costs, and the
   block size the picture was drawn at.
 - **The magnifier** shows the picture over the whole content below the header and hides the shortcut
-  buttons. An enlarged picture does not time out or dim, and the area the small layout leaves goes
-  back to the page background.
+  buttons and the labels under them. An enlarged picture does not time out or dim, and the area the
+  small layout leaves goes back to the page background.
 - **Until the first snapshot** the picture area stays empty, then a coarse wash fills it before the
   picture. A panel without a camera never fetches one and says so in the log.
 - **A card or thumbnail of this page shows the picture**, replayed from the blocks the panel received;

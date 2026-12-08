@@ -27,9 +27,9 @@ python -m scripts.image_program.gen_image_preview nextion/images/logo_ha.png \
 ```
 
 ```
-layer 1   24 runs     342 chars  ~48 ms planned, 1 slice(s)
-layer 2   62 runs     891 chars  ~124 ms planned, 1 slice(s)
-full     469 runs    6751 chars  ~938 ms planned, 1 slice(s)  drawn in 2 px blocks
+layer 1   24 runs     238 chars  ~48 ms planned, 1 slice(s)
+layer 2   62 runs     619 chars  ~124 ms planned, 1 slice(s)
+full     469 runs    4689 chars  ~938 ms planned, 1 slice(s)  drawn in 2 px blocks
 rasterised in 25 ms here, rect at (20, 60) 160x160, 600 runs at tolerance 8
 wrote .dev/image-preview.png — tiles: ideal fit | layer 1 | layer 2 | full
 ```
@@ -52,7 +52,8 @@ layer that those runs do not pay for is not drawn.
 | `--out` | `.dev/image-preview.png` | Where to write the sheet (git-ignored) |
 
 It prints how many slices each pass is sent in — the panel stages one at a time,
-and a slice is `draw_wire.DRAW_SLICE_CHARS` (8 000) packed characters — and warns
+and a slice is `draw_wire.DRAW_SLICE_CHARS` (12 000) packed characters, or 8 000
+for a firmware that reports the base-36 format — and warns
 when the picture's pass needs cells over `MAX_RECOMMENDED_CELL_PX`, the mosaic the
 service logs about. Shrink the rectangle, or raise `--budget`.
 

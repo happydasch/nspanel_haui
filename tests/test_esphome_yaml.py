@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent / "esphome" / "nspanel_haui"
@@ -753,22 +754,47 @@ def test_the_hub_and_firmware_agree_on_the_command_spacing():
 
 def test_a_draw_slice_the_hub_builds_is_never_over_the_firmware_limit():
     """The hub slices a pass; the device's own backstop must be above one slice."""
-    from custom_components.nspanel_haui.haui.picture.draw_wire import DRAW_SLICE_CHARS
+    from custom_components.nspanel_haui.haui.picture.draw_wire import (
+        DRAW_SLICE_CHARS,
+        DRAW_SLICE_CHARS_PACKED,
+    )
 
     firmware_max = int(_substitution(_read("image.yaml"), "draw_program_max"))
     assert firmware_max >= DRAW_SLICE_CHARS
+    assert firmware_max >= DRAW_SLICE_CHARS_PACKED
 
 
 def test_the_firmware_decodes_a_packed_run_back_into_a_fill():
-    """The wire format carries five base-36 numbers, not the display command."""
+    """The enqueue lambda rebuilds ``fill x,y,w,h,colour`` from either packed form.
+
+    A run it cannot decode is counted instead of sent. This test reads the text of
+    the lambda - it does not compile it; ``make esphome-compile`` is what proves the
+    C++ builds, and ``tests/test_draw_wire.py`` what proves the hub's numbers are
+    the ones the decoder reads.
+    """
     image = _read("image.yaml")
 
-    # The enqueue lambda rebuilds "fill x,y,w,h,colour" from five numbers, and a
-    # run it cannot decode is counted instead of sent. Verified against the hub's
-    # packer by compiling the lambda on the host (haui/picture/draw_wire.pack_run).
     assert '"fill %ld,%ld,%ld,%ld,%ld"' in image
     assert "base 36" in image
     assert "id(haui_draw_rejected)++" in image
+
+
+def test_the_firmware_decodes_a_compact_run_by_its_shape():
+    """Format 3 is one base-62 number: nine bits per coordinate, then the colour."""
+    image = _read("image.yaml")
+
+    # A format-2 run always holds four commas and a format-3 run never does, so
+    # the shape picks the branch and no marker has to be sent.
+    assert "if (packed.find(',') == std::string::npos) {" in image
+    # The alphabet is 0-9a-zA-Z, so the digits above '9' are 10 and 36 apart.
+    assert "c - 'a' + 10" in image
+    assert "c - 'A' + 36" in image
+    # 52 bits in a uint64_t, refused before the multiply can wrap.
+    assert "uint64_t value = 0;" in image
+    assert "(0xFFFFFFFFFFFFFULL - digit) / 62" in image
+    for shift, mask in ((43, "0x1FF"), (34, "0x1FF"), (25, "0x1FF"), (16, "0x1FF")):
+        assert f"(value >> {shift}) & {mask}" in image
+    assert "field[4] = value & 0xFFFF;" in image
 
 
 def test_the_firmware_reports_the_draw_format_it_decodes():
@@ -778,10 +804,10 @@ def test_the_firmware_reports_the_draw_format_it_decodes():
     an older firmware streams as they are - the alternative, packing for a
     firmware without the decoder, painted nothing at all.
     """
-    from custom_components.nspanel_haui.haui.picture.draw_wire import DRAW_FORMAT_PACKED
+    from custom_components.nspanel_haui.haui.picture.draw_wire import DRAW_FORMAT_COMPACT
 
     version = _read("version.yaml")
-    assert int(_substitution(version, "draw_format")) == DRAW_FORMAT_PACKED
+    assert int(_substitution(version, "draw_format")) == DRAW_FORMAT_COMPACT
     events = _read("scripts_event.yaml")
     assert events.count('root["draw_format"]') == 2
     assert events.count("int draw_format_val = ${draw_format};") == 2
@@ -946,6 +972,30 @@ def test_the_hub_packs_only_numbers_the_firmware_decoder_accepts():
     # above RGB565 and a coordinate past the panel.
     image = _read("image.yaml")
     assert "field[index] > (65535 - digit) / 36" in image
+
+
+def test_the_hub_packs_only_compact_numbers_the_firmware_decoder_accepts():
+    """Format 3 lays four coordinates in nine bits each; the packer holds to it.
+
+    The firmware masks every field (``& 0x1FF``, ``& 0xFFFF``), so a run past
+    those bounds would wrap silently instead of failing on the hub. The hub
+    refuses it, which is why the display never gets a wrapped coordinate.
+    """
+    from custom_components.nspanel_haui.haui.picture.draw_wire import (
+        DrawWireError,
+        pack_run_compact,
+        unpack_run,
+    )
+
+    widest = 0x1FF
+    run = f"fill {widest},{widest},{widest},{widest},65535"
+    assert unpack_run(pack_run_compact(run)) == run
+    for past in (
+        f"fill {widest + 1},0,0,0,0",
+        "fill 0,0,0,0,65536",
+    ):
+        with pytest.raises(DrawWireError):
+            pack_run_compact(past)
 
 
 def test_a_programs_run_count_is_its_non_empty_segments():

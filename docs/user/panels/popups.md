@@ -48,11 +48,11 @@ the body area and the counter goes with the message.
 
 <img src="../../assets/screens/landscape/popup_select.png" alt="select popup, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/popup_select.png" alt="select popup, portrait" width="142" height="213">
 
-A list to choose from. Tap an entry to select it: the popup closes and the choice is applied. In lists
-that allow more than one choice a tap turns an entry on or off — a picked entry is filled with the
-accent colour and the title counts the picks — and the check button in the header applies them and
-closes the list, while the up button leaves it without choosing anything. A button in the header
-opens the next page of a long list.
+A list to choose from. Tap an entry to select it: the popup closes and the choice is applied. The entry
+in force is filled with the accent colour, so a reopened list shows what is chosen. In lists that allow
+more than one choice a tap turns an entry on or off — the filled entry marks the pick and the title
+counts the picks — and the check button in the header applies them and closes the list, while the up
+button leaves it without choosing anything. A button in the header opens the next page of a long list.
 
 ### Unlock
 

@@ -16,9 +16,11 @@ from custom_components.nspanel_haui.haui.controller.esphome import HAUIESPHomeCo
 from custom_components.nspanel_haui.haui.picture import image_stream
 from custom_components.nspanel_haui.haui.picture.draw_wire import (
     DRAW_SLICE_CHARS,
+    DRAW_SLICE_CHARS_PACKED,
     LEGACY_SLICE_RUNS,
     decode_program,
     pack_run,
+    pack_run_compact,
 )
 from custom_components.nspanel_haui.haui.picture.image_program import Rect
 
@@ -145,7 +147,7 @@ def test_an_image_is_sent_one_slice_at_a_time() -> None:
     controller.send_cmd("draw_runs", runs)
 
     assert len(proxy.programs) == 1, "a slice at a time, not the whole pass at once"
-    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS
+    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS_PACKED
 
     while controller._draw_slices:
         controller.on_draw_report(True)
@@ -344,6 +346,15 @@ def test_a_short_draw_is_a_single_slice() -> None:
     assert _sent(proxy) == [["fill 20,40,120,120,4226"]]
 
 
+def test_a_panel_that_reports_the_compact_format_is_sent_base_62_runs() -> None:
+    """Format 3 decodes one base-62 number, so that is what the panel gets."""
+    controller, proxy, _app = _drawing(draw_format=3)
+
+    controller.send_cmd("draw_runs", ["fill 20,40,120,120,4226"])
+
+    assert proxy.programs == [pack_run_compact("fill 20,40,120,120,4226")]
+
+
 def test_a_panel_that_reports_the_packed_format_is_sent_base_36_runs() -> None:
     """Format 2 decodes ``x,y,w,h,colour``, so that is what the panel gets."""
     controller, proxy, _app = _drawing(draw_format=2)
@@ -417,7 +428,42 @@ def test_a_panel_with_the_acknowledged_draw_gets_full_slices() -> None:
     controller.send_cmd("draw_runs", runs)
 
     assert len(proxy.programs) == 1
-    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS
+    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS_PACKED
+
+
+def test_a_panel_on_the_compact_format_gets_the_longest_slices() -> None:
+    """Format 3 fits the same heap in fewer characters, so a slice holds more runs.
+
+    The caps are the firmware's, not the hub's - a longer program than it stages is
+    refused by name and the picture would not appear - so the length follows the
+    format the panel reported.
+    """
+    runs = _runs(1200)
+
+    compact, compact_proxy, _app = _drawing(draw_format=3)
+    compact.send_cmd("draw_runs", runs)
+    packed, packed_proxy, _app = _drawing(draw_format=2)
+    packed.send_cmd("draw_runs", runs)
+
+    assert len(compact_proxy.programs[0]) <= DRAW_SLICE_CHARS
+    assert len(packed_proxy.programs[0]) <= DRAW_SLICE_CHARS_PACKED
+    assert len(compact_proxy.programs[0]) > len(packed_proxy.programs[0])
+    assert len(compact._draw_slices) < len(packed._draw_slices)
+    assert _sent(compact_proxy)[0][0] == runs[0], "the picture starts at its first run"
+
+
+def test_a_re_sent_pass_is_sliced_shorter() -> None:
+    """A slice the panel refused for heap reasons fits a smaller one."""
+    controller, proxy, app = _drawing(draw_format=3)
+    controller.send_cmd("draw_runs", _runs(3000))
+    first = len(proxy.programs[0])
+    assert first > DRAW_SLICE_CHARS // 2
+
+    controller.on_draw_report(False)
+
+    assert len(proxy.programs[0]) > 0
+    assert all(len(program) <= DRAW_SLICE_CHARS // 2 for program in proxy.programs[1:])
+    assert any("of at most" in message for message, _ in app.logged)
 
 
 def test_a_page_switch_cancels_the_draw_in_flight() -> None:

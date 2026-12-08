@@ -22,7 +22,7 @@ MEDIUM = "The washing machine has finished. Please empty it before the clothes g
 # Needs the small font beside the icon; the full width fits it at the medium font.
 WIDE = (
     "The dishwasher has finished. Please open the door and let the dishes dry "
-    "before you put them away in the cupboard."
+    "before you put them away in the cupboard. Check the filter too."
 )
 
 
@@ -505,7 +505,7 @@ def test_camera_content_streams_into_the_body_area():
     assert 'tText.txt="Someone' in " ".join(page.cmds)
     (stream,) = page.app.streams
     assert stream["entity_id"] == "camera.front_door"
-    assert (stream["rect"].x, stream["rect"].w) == (154, 284)
+    assert (stream["rect"].x, stream["rect"].w) == (130, 310)
     assert stream["quality"].cell == QUALITY[DEFAULT_QUALITY].cell
     assert page._picture_shown is False
 
@@ -574,7 +574,7 @@ def test_image_content_requests_the_picture_and_paints_it_after_the_text():
 
     assert (page.app.pictures[0]["url"], page.app.pictures[0]["rect"].x) == (
         "/local/doorbell.jpg",
-        154,
+        130,
     )
     assert page.cmds[-1] == "fill 154,70,2,2,65535"
     assert "vis tText,0" in page.cmds[: page.cmds.index(page.cmds[-1])]
@@ -713,7 +713,7 @@ def test_a_still_camera_asks_for_one_snapshot_instead_of_a_stream():
     assert page.app.streams == []
     (request,) = page.app.camera_pictures
     assert request["entity_id"] == "camera.front_door"
-    assert (request["rect"].x, request["rect"].w) == (154, 284)
+    assert (request["rect"].x, request["rect"].w) == (130, 310)
     assert request["quality"].cell == QUALITY[DEFAULT_QUALITY].cell
     # the message is drawn first: the first fill has to land after it
     assert 'tText.txt="Someone' in " ".join(page.cmds)

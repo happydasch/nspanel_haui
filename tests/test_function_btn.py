@@ -217,8 +217,8 @@ def test_prev_next_visible_with_multiple_nav_panels():
 
 
 def test_notification_overrides_sleep_when_right_slots_claimed():
-    """Pagination claims right_sec and NEXT right_pri => the notification
-    button takes over the idle (sleep) button on the home panel."""
+    """Pagination claims right_sec and NEXT right_pri => while a notification
+    waits, the badge borrows the idle (sleep) button's slot on the home panel."""
     page, panel = _build(
         {**HOME, "show_idle_button": True, "show_notifications_button": True},
         notif_count=1,
@@ -245,6 +245,44 @@ def test_sleep_button_survives_when_pagination_but_notifications_disabled():
     page._auto_assign_fncs(panel)
     assert _slot(page, page.FNC_BTN_R_SEC) == ("next_page", True)
     assert _slot(page, page.FNC_BTN_L_SEC) == (FncType.NAV_IDLE, True)
+
+
+def test_sleep_button_survives_pagination_while_nothing_waits():
+    """The badge borrows the sleep slot only while a notification is pending.
+
+    Regression: pagination claiming right_sec gave the left-secondary slot to
+    the notification button, which is hidden with an empty queue, so an enabled
+    idle button disappeared from the home panel.
+    """
+    page, panel = _build(
+        {**HOME, "show_idle_button": True, "show_notifications_button": True},
+        notif_count=0,
+        in_nav=True,
+    )
+    page.set_function_component(
+        Component(6, "bFncRSec"), page.FNC_BTN_R_SEC, "next_page", visible=True
+    )
+    page._auto_assign_fncs(panel)
+    assert _slot(page, page.FNC_BTN_R_SEC) == ("next_page", True)
+    assert _slot(page, page.FNC_BTN_L_SEC) == (FncType.NAV_IDLE, True)
+
+
+def test_borrowed_idle_slot_opens_the_idle_page_while_nothing_waits():
+    """The slot the badge borrows stays the sleep button's until one waits."""
+    page, panel = _build(
+        {**HOME, "show_idle_button": True, "show_notifications_button": True},
+        notif_count=0,
+        in_nav=True,
+    )
+    page.set_function_component(
+        Component(6, "bFncRSec"), page.FNC_BTN_R_SEC, "next_page", visible=True
+    )
+    page._auto_assign_fncs(panel)
+
+    page.callback_function_components(None, Component(4, "bFncLSec"), 0)
+
+    assert page.app.controller["navigation"].sleep_calls == [{}]
+    assert page.app.controller["notification"].opened == 0
 
 
 def test_notification_takes_free_right_slot_and_sleep_stays():

@@ -183,7 +183,7 @@ def test_add_notification_fires_the_notif_add_event(dummy_app):
     assert event.value.icon == icon
     assert event.value.persistent is False
     assert event.value.icon_color is None
-    assert event.value.sound == "notification"
+    assert event.value.sound == ""
     assert event.value.notif_id
 
 
@@ -198,7 +198,7 @@ def test_add_notification_defaults(dummy_app):
     assert notification.persistent is False
     assert notification.force_show is False
     assert notification.icon_color is None
-    assert notification.sound == "notification"
+    assert notification.sound == ""
     assert notification.text_size == "auto"
     assert (notification.image, notification.camera) == ("", "")
 
@@ -287,7 +287,7 @@ def test_notification_event_includes_timeout(dummy_app):
     assert payload["title"] == "Door"
     assert payload["timeout"] == 15
     assert payload["icon_color"] is None
-    assert payload["sound"] == "notification"
+    assert payload["sound"] == ""
     assert payload["force_show"] is False
 
 
@@ -320,7 +320,7 @@ def test_clearing_notifications_fires_a_removed_event_for_each(dummy_app):
                 "message": "Someone is here",
                 "icon": "mdi:bell",
                 "icon_color": None,
-                "sound": "notification",
+                "sound": "",
                 "persistent": False,
                 "force_show": False,
                 "timeout": None,
@@ -360,7 +360,7 @@ def test_old_esphome_payload_defaults_missing_fields(dummy_app):
 
     (notification,) = controller.get_notifications()
     assert notification.icon_color is None
-    assert notification.sound == "notification"
+    assert notification.sound == ""
 
 
 def test_device_play_sound_on_notification_event(dummy_app):

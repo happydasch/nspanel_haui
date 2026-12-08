@@ -9,7 +9,8 @@ when a page's visual widgets and this spec disagree. Both HMIs share the Python
 
 Layout rules (see ``docs/develop/nextion-editor.md``):
 
-- 12 px side margins: content spans x 12..308.
+- 12 px side margins: content spans x 12..308. The light, media, cover, fan, info and
+  camera pages run the full width, x 10..309.
 - Pages with a header keep ``tHeader``/``tTitle`` across the top 50 px, with the four
   function buttons at its ends; content starts at y 50.
 - Picture-only pages (clock, clocktwo, weather, system) use the whole height.
@@ -133,6 +134,11 @@ def _entity_rows(layout: dict[str, Rect], y_rows: tuple[int, int]) -> None:
         layout[f"bEntity{i + 1}"] = (35 + 100 * (i % 3), y_rows[i // 3], 50, 50)
 
 
+def _entity_labels(y_rows: tuple[int, int]) -> dict[str, Rect]:
+    """The six shortcut labels, one across the lower edge of each button."""
+    return {f"tEntity{i + 1}": (35 + 100 * (i % 3), y_rows[i // 3], 50, 24) for i in range(6)}
+
+
 def _clock() -> dict[str, Rect]:
     layout = _header(title=False, buttons=False)
     layout.update(
@@ -143,7 +149,8 @@ def _clock() -> dict[str, Rect]:
             "tDate": (0, 268, WIDTH, 32),
         }
     )
-    _entity_rows(layout, (367, 420))
+    _entity_rows(layout, (345, 412))
+    layout.update(_entity_labels((388, 450)))
     return layout
 
 
@@ -177,7 +184,7 @@ def _cover() -> dict[str, Rect]:
             "bStop": (30, 218, 60, 60),
             "bDown": (30, 324, 60, 60),
             "hPos": (115, 90, 90, 304),
-            "tInfo": (12, 430, 296, 36),
+            "tInfo": (10, 430, 300, 36),
         }
     )
     layout.update(_right_tiles(212, 90, 96, 40, 66))
@@ -196,7 +203,7 @@ def _fan() -> dict[str, Rect]:
             "bDown": (30, 324, 60, 60),
             "hSpeed": (115, 90, 90, 304),
             "bPower": (108, 176, 105, 95),
-            "tInfo": (12, 430, 296, 36),
+            "tInfo": (10, 430, 300, 36),
         }
     )
     layout.update(_right_tiles(212, 90, 96, 40, 66))
@@ -226,8 +233,9 @@ def _info() -> dict[str, Rect]:
     # The info page carries the largest text area of any page, above a block of six
     # buttons that show the panel's shortcuts.
     layout = _header()
-    layout["tText"] = (12, 60, 296, 290)
-    _entity_rows(layout, (360, 420))
+    layout["tText"] = (10, 60, 300, 280)
+    _entity_rows(layout, (345, 412))
+    layout.update(_entity_labels((388, 450)))
     return layout
 
 
@@ -235,17 +243,20 @@ def _camera() -> dict[str, Rect]:
     # The dedicated camera page lays its picture area out the same way the info page
     # does, its own width and height taken from that page's text area so a picture
     # fills the page: ``CameraPage`` paints ``tView`` as its picture
-    # (``PICTURE_RECT`` in ``haui/page/camera.py``).
+    # (``PICTURE_RECT`` in ``haui/page/camera.py``), with its shortcuts in a 3 x 2
+    # block below it, each button's label across its lower edge.
     layout = _header()
-    layout["tView"] = (12, 60, 296, 290)
-    _entity_rows(layout, (367, 420))
+    layout["tView"] = (10, 60, 300, 280)
+    _entity_rows(layout, (345, 412))
+    layout.update(_entity_labels((388, 450)))
     return layout
 
 
 def _light() -> dict[str, Rect]:
     layout = _header()
-    for i in range(4):
-        layout[f"btLightFnc{i + 1}"] = (12 + 82 * i, 420, 50, 50)
+    # Four buttons across the full width: 10, 93, 176, 260, ending at 309.
+    for i, x in enumerate((10, 93, 176, 260)):
+        layout[f"btLightFnc{i + 1}"] = (x, 420, 50, 50)
     layout.update(
         {
             # LightPage.PIC_COLOR_RECT_POS draws the colour marker relative to this
@@ -255,7 +266,7 @@ def _light() -> dict[str, Rect]:
             "bPower": (108, 160, 105, 95),
             # The reading sits under the track, as on the cover and fan pages;
             # its own height keeps it clear of the four function buttons at y 420.
-            "tInfo": (12, 370, 296, 32),
+            "tInfo": (10, 370, 300, 32),
         }
     )
     layout.update(_right_tiles(212, 98, 96, 40, 53))
@@ -270,15 +281,15 @@ def _media() -> dict[str, Rect]:
             # the track title and artist, a 170 px sleeve, and the transport trio beside
             # it over the volume slider between its −/+ pair.
             "jProgress": (0, 470, WIDTH, 10),
-            "tMTitle": (12, 60, 296, 40),
-            "tMInterpret": (12, 102, 296, 32),
+            "tMTitle": (10, 60, 300, 40),
+            "tMInterpret": (10, 102, 300, 32),
             "tIcon": (75, 150, 170, 170),
             "bPrev": (52, 337, 50, 50),
             "bPlay": (135, 337, 50, 50),
             "bNext": (218, 337, 50, 50),
-            "bVolDown": (12, 406, 50, 50),
+            "bVolDown": (10, 406, 50, 50),
             "hVolume": (68, 418, 184, 30),
-            "bVolUp": (259, 406, 50, 50),
+            "bVolUp": (260, 406, 50, 50),
         }
     )
     return layout
@@ -391,16 +402,16 @@ def _timer() -> dict[str, Rect]:
 
 
 def _vacuum() -> dict[str, Rect]:
-    # The status line above the controls, the four actions in a row and the two extra
-    # buttons (rooms, spot) under those. The HMI hides the extra buttons in its
+    # The status line under the header, the four actions in a row beneath it and the two
+    # extra buttons (rooms, spot) at the foot. The HMI hides the extra buttons in its
     # Preinitialize event; only a vacuum that offers what they do shows them.
     layout = _header()
     for i, name in enumerate(("bFan", "bAction", "bHome", "bLocate")):
-        layout[name] = (11 + 79 * i, 236, 60, 60)
+        layout[name] = (11 + 79 * i, 100, 60, 60)
     # The second tile sits one pixel higher in the HMI.
-    layout["bAdd1"] = (11, 310, 145, 50)
-    layout["bAdd2"] = (164, 309, 145, 50)
-    layout["tStatus"] = (12, 190, 296, 32)
+    layout["bAdd1"] = (11, 420, 145, 50)
+    layout["bAdd2"] = (164, 419, 145, 50)
+    layout["tStatus"] = (10, 60, 300, 32)
     return layout
 
 

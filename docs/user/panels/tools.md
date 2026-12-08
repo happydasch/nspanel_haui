@@ -92,7 +92,7 @@ that do not belong to an entity: the house rules, the Wi-Fi password, a floor pl
 | Option | Default | Description |
 |--------|---------|-------------|
 | **Pages** | Two demo pages | One page per entry: a text, or a picture from an address or a file. A text page has its own **Text size**: `Auto` (the largest of three fonts its text fits in) or `Large`, `Medium`, `Small`. |
-| **Shortcuts** | | Up to six entities shown as buttons under the text area; tap one to switch it, or to open its panel. |
+| **Shortcuts** | | Up to six entities shown as buttons under the text area, each with its current value in the label under the icon; tap one to switch it, or to open its panel. |
 
 A new panel starts on two demo pages — a text, and the page that explains the next-page button — which
 you replace with your own. The arrows put the pages in order and the bin removes one.

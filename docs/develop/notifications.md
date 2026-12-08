@@ -28,7 +28,7 @@ Everything below the entry points runs inside one `HAUINotificationController` p
 | `persistent` | `bool` | `False` | Sound loops and the popup re-opens until dismissed; forces `force_show` |
 | `force_show` | `bool` | `False` | Open immediately when nothing notification-related is on screen |
 | `icon_color` | `int \| str \| list[int] \| None` | `None` | Icon colour in a `parse_color_value` format; `None`/`""` keeps the theme's `component_text` colour |
-| `sound` | `str` | `"notification"` | Name of an ESPHome `play_sound` sound; `""` is silent (`"none"` is normalised to `""`) |
+| `sound` | `str` | `""` | Name of an ESPHome `play_sound` sound; `""` is silent (`"none"`, the action's default, is normalised to `""`) |
 | `text_size` | `str \| int` | `"auto"` | `"auto"` or a font size 1–3 |
 | `timeout` | `int \| None` | `None` | Seconds from queueing until auto-dismiss; `None`/`0` never expires |
 | `image` | `str` | `""` | A still picture the popup draws in its body: an `http(s)` URL, a `/local/…` file or an uploaded `/api/nspanel_haui/image/…` address |
@@ -50,7 +50,7 @@ The action is a `vol.All(schema, _one_picture_source)`: `image` and `camera` def
 | Path | Options | Notes |
 |------|---------|-------|
 | `nspanel_haui.send_notification` action | `title`, `message`, `icon`, `persistent`, `force_show`, `icon_color`, `sound`, `text_size`, `timeout`, `image`, `camera`, `camera_mode`, `camera_quality` | Recommended; targets one device or every panel (omit `device`). The controller applies `force_show = force_show or persistent` |
-| `notify.<device>` / `notify.<device>_persistent_notification` | `title`, `message` only | The persistent entity sets only `persistent`; the controller's persistent rule supplies `force_show`, the loop and the icon/sound defaults. HA's `NotifyEntity` has no attachment path, so a picture is the action's |
+| `notify.<device>` / `notify.<device>_persistent_notification` | `title`, `message` only | The entities pass `NOTIFY_ENTITY_SOUND` (`notification`), because HA's notify call has no sound field, and the persistent one sets only `persistent`; the controller's persistent rule supplies `force_show` and the loop. HA's `NotifyEntity` has no attachment path, so a picture is the action's |
 | ESPHome `send_notification` action | `title`, `message`, `icon`, `persistent`, `text_size`, `icon_color`, `sound` (all required by the action) | The HA action and notify entities expose the same fields as optional. Sends an `esphome.send_notification` JSON event; no force-show, no timeout and no picture (ESPHome script parameters take no defaults, so the firmware path stays text-only) |
 
 ## Queue lifecycle
@@ -100,7 +100,7 @@ Expiry follows the normal removal path: timers cancelled, list refreshed, `NOTIF
   - On the first frame (`on_first_frame`) or a still's `on_done`, the body widget is hidden **before** the fills are drawn, and the counter and next-page button go with it: a picture has no pages.
   - Firmware that cannot draw (`firmware_supports_draw_runs`, from the device state's `yaml_version`) logs one warning and keeps the message, the way the info page and the media sleeve do.
   - The stream is the app's one stream, owned by the page instance (`CameraStream._page`), so a popup replaces a running camera page's stream and `_stop_panel()` gives the rectangle back **before** the close callback opens the next popup. A `still` camera owns no stream, so it gives nothing back and closes without cutting another page's stream.
-  - The quality is the notification's `camera_quality` when it names one, else the popup's `quality` option (default `mid`); `NotifyPage.quality()` is the one place that resolves it, and a card plans the same snapshot at the same quality (`panel_cards._async_camera_frame`).
+  - The quality is the notification's `camera_quality` when it names one, else the popup's `quality` option (default `mid`); `NotifyPage.quality()` is the one place that resolves it, and a card plans the same snapshot at the same quality (`panel_cards._async_camera_frame`). A still is a whole paint at the finest cell the still budget (`STILL_PASS_RUNS`) holds, plus the preset's own refinement to `detail_cell` in the same program — a popup has no later frame to sharpen it, and without that a busy picture at `high` and at `mid` were the same program.
 - **Paging and buttons.** Long messages are split into static pages; the title shows a `(page/total)` counter and the inner-right header button advances manually, disappearing on the last page. `btn_left`/`btn_right` are shown only when set, with optional colours; the outer-right header slot keeps the normal close action, the only dismissal for buttonless popups.
 - **Lifetime.** The queue and its timers own a queued popup's lifetime. `NotifyPage.suspends_auto_page()` returns `True`, so the automatic page switch waits while a notification is on screen. The popup page also serves non-queued notices (entity unavailable, update notices, timer finished): they bypass the queue, may use `close_timeout`, and have no `notif_id`, so the controller does not treat them as notification views.
 
@@ -108,7 +108,7 @@ Expiry follows the normal removal path: timers cancelled, list refreshed, `NOTIF
 
 `HAUIDevice.process_event()` reacts to the controller's internal events:
 
-- `NOTIF_ADD` plays `notification.sound` when it is non-empty, but only with the device setting `sound_on_notification` on (default `False`); a silent notification plays nothing.
+- `NOTIF_ADD` plays `notification.sound` when it is non-empty, but only with the device setting `sound_on_notification` on (default `False`); a silent notification plays nothing. The action's `sound` field defaults to `none`, so a notification that names none is silent whatever that setting says.
 - With `sound_on_notification` on, a persistent notification starts the repeating loop at `persistent_sound_interval` seconds (default 5). Each round plays the sound of the **first queued audible persistent notification** in queue order: a silent persistent entry neither mutes the loop nor blocks a later audible one, and the loop stops when no audible persistent notification remains.
 - `NOTIF_REMOVE` and `NOTIF_CLEAR` stop the loop when no persistent notification remains.
 

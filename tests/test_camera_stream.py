@@ -1721,7 +1721,9 @@ def test_a_card_picture_is_the_whole_rectangle_in_one_paint():
         "every pixel of the area is painted, so nothing of what was there shows through"
     )
     assert all(_inside(rect, run) for run in runs), "and nothing is painted outside it"
-    assert len(runs) <= STILL_PASS_RUNS, "one program, inside the still budget"
+    # The whole paint is what the still budget pays for; the refinement the picture is owed
+    # goes on top of it, and stays inside the preset's own detail budget.
+    assert len(runs) <= STILL_PASS_RUNS + QUALITY["mid"].detail_runs
 
 
 def test_a_card_picture_follows_the_quality_the_panel_is_set_to():
@@ -1736,6 +1738,25 @@ def test_a_card_picture_follows_the_quality_the_panel_is_set_to():
 
     assert counts["low"] < counts["mid"] < counts["high"], counts
     assert counts["high"] <= STILL_PASS_RUNS
+
+
+def test_a_card_picture_at_high_is_finer_than_at_medium():
+    """A busy picture coarsens past both cells, and High's refinement is what sets it apart.
+
+    A photograph the still budget cannot hold at either quality lands on the same cell
+    twice, so the whole paint alone made High and Medium the same program - the cell a
+    quality names never entered into a still. The refinement a still is owed is what a
+    panel settles on, and what makes the setting visible.
+    """
+    rect = Rect(12, 65, 260, 240)
+    frame = _detailed_frame()
+
+    counts = {
+        name: len(camera_stream.plan_still_frame(frame, rect, QUALITY[name]))
+        for name in ("high", "mid", "low")
+    }
+
+    assert counts["low"] < counts["mid"] < counts["high"], counts
 
 
 def test_a_card_picture_that_is_not_an_image_is_refused():

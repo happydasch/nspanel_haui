@@ -23,8 +23,8 @@ _FNC_NEXT_PAGE = "notif_next_page"
 # tests/test_page_notify.py checks them against the exported layouts.
 _TEXT_BOXES: dict[str, dict[str, TextBox]] = {
     "landscape": {
-        "tText": TextBox(284, 185, 2, 150),
-        "tTextFull": TextBox(426, 185, 2, 200),
+        "tText": TextBox(310, 185, 2, 150),
+        "tTextFull": TextBox(430, 185, 2, 200),
     },
     "portrait": {
         "tText": TextBox(296, 240, 2, 150),
@@ -38,8 +38,8 @@ _TEXT_BOXES: dict[str, dict[str, TextBox]] = {
 # ``tests/test_page_notify.py`` checks them against both generated layouts.
 PICTURE_RECT: dict[str, dict[str, Rect]] = {
     "landscape": {
-        "tText": Rect(154, 60, 284, 185),
-        "tTextFull": Rect(12, 60, 426, 185),
+        "tText": Rect(130, 60, 310, 185),
+        "tTextFull": Rect(10, 60, 430, 185),
     },
     "portrait": {
         "tText": Rect(12, 155, 296, 240),

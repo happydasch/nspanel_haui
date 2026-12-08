@@ -125,10 +125,17 @@ class Device:
 
 
 class DeviceConfig:
-    """Two navigation panels, so a page gets its previous/next header buttons."""
+    """Two navigation panels, so a page gets its previous/next header buttons.
+
+    A test that sets ``panels`` gives the page fewer of them: with a single
+    navigation panel the header collapses prev/next into the secondary slots.
+    """
+
+    def __init__(self, panels: list[str] | None = None) -> None:
+        self.panels = panels or ["home", "panel"]
 
     def get_panels(self, nav_only: bool) -> list[str]:
-        return ["home", "panel"]
+        return list(self.panels)
 
 
 class PageApp:
@@ -182,6 +189,10 @@ class PageApp:
         self.logs: list[str] = []
         # the decimals Home Assistant draws an entity with, by entity id
         self.display_precisions: dict[str, int] = {}
+        # the one-shot timers a page scheduled, by handle, and the ones it cancelled
+        self.timers: dict[str, Any] = {}
+        self.timer_cancels: list[str] = []
+        self._timer_seq = 0
 
     def call_service(self, service: str, return_response: bool = False, **kwargs: Any) -> Any:
         """Record a service call made through the app, answering it when asked."""
@@ -207,6 +218,10 @@ class PageApp:
 
     def log(self, msg: str, **kwargs: Any) -> None:
         self.logs.append(str(msg))
+
+    def warn_missing_entity(self, entity_id: str, purpose: str) -> None:
+        """A page read an entity the fake does not hold, as the hub warns once."""
+        self.log(f"Entity '{entity_id}' not available for {purpose}", level="WARNING")
 
     def render_template(self, template: str) -> str:
         """The hub renders a template; the fake returns the value it was given."""
@@ -240,13 +255,24 @@ class PageApp:
             self.ticks[period].remove(cb)
 
     def run_in(self, cb: Any, delay: float, **kwargs: Any) -> str:
-        return "timer"
+        """Record a one-shot timer; ``fire_timers()`` runs the ones still pending."""
+        self._timer_seq += 1
+        handle = f"timer{self._timer_seq}"
+        self.timers[handle] = cb
+        return handle
 
     def run_every(self, cb: Any, start: Any, interval: float, **kwargs: Any) -> str:
         return "interval"
 
     def cancel_timer(self, handle: str) -> None:
-        pass
+        self.timer_cancels.append(handle)
+        self.timers.pop(handle, None)
+
+    def fire_timers(self) -> None:
+        """Run every pending one-shot timer, as each of their deadlines would."""
+        pending, self.timers = list(self.timers.values()), {}
+        for cb in pending:
+            cb({})
 
     def start_camera_page_stream(self, **kwargs: Any) -> None:
         """Record what the camera page hands to the hub's stream."""

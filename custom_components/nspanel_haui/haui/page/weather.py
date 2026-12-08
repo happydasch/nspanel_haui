@@ -142,7 +142,7 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
     # tTime and tDate per orientation (w, h, borderw, txt_maxl; font), as in the HMIs
     CARD_BOXES = {
         "landscape": {
-            "tTime": CardBox(TextBox(262, 128, 2, 10), 6),
+            "tTime": CardBox(TextBox(300, 128, 2, 10), 6),
             "tDate": CardBox(TextBox(220, 32, 2, 50), 1),
         },
         "portrait": {

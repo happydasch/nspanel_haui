@@ -715,8 +715,11 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         The badge can live on any header slot whose fnc_name is NAV_NOTIF (set
         by _auto_assign_fncs; normally a right slot, or the idle button's
         left-secondary slot as a fallback when pagination claims both right
-        slots).
+        slots). A fallback slot is shared: the badge takes it while a
+        notification is waiting and hands it back to the idle button when the
+        queue empties.
         """
+        has_notifications = self.app.controller["notification"].has_notifications()
         for slot in (
             self.FNC_BTN_R_SEC,
             self.FNC_BTN_R_PRI,
@@ -724,11 +727,18 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
             self.FNC_BTN_L_PRI,
         ):
             item = self._fnc_items.get(slot)
-            if item is not None and item["fnc_name"] == self.FNC_TYPE_NAV_NOTIF:
-                notification = self.app.controller["notification"]
+            if item is None:
+                continue
+            if item.get("notif_fallback"):
+                self.update_function_component(
+                    slot,
+                    self.FNC_TYPE_NAV_NOTIF if has_notifications else self.FNC_TYPE_NAV_IDLE,
+                )
+                return
+            if item["fnc_name"] == self.FNC_TYPE_NAV_NOTIF:
                 self.update_function_component(
                     slot,
                     color=self.get_color("header_accent"),
-                    visible=notification.has_notifications(),
+                    visible=has_notifications,
                 )
                 return

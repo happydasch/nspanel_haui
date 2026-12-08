@@ -27,6 +27,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Changed
 
+- Select popup: the entry in force is **filled with the accent colour** in a single-choice list too, so
+  a reopened fan speed, source or preset list shows its current value the way a room list marks its
+  picks ([Popups](docs/user/panels/popups.md#select))
 - Camera stream: a frame is paced on the pass that was just sent, not on the quality's interval — the
   next frame follows as soon as the panel has drawn the last one, between a tenth of a second and the
   quality's own slot, so a scene whose blocks change little is shown faster than the quality's frames a
@@ -92,9 +95,35 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   had to give up; a moving scene never pays for it, and the Diagnostics card says whether that pass is
   still to come, has landed, or the area's own size puts it out of reach
   ([Camera](docs/user/panels/entities.md#camera))
+- Notifications: a notification is **silent unless it names a `sound`** — the action's `sound` field
+  defaulted to `notification`, so every message beeped whether or not the caller chose a sound. The two
+  notify entities keep playing `notification`, because Home Assistant's notify action carries no sound
+  to name ([Notifications](docs/user/actions.md#nspanel_hauisend_notification))
+- Display: the pages are laid out to a **10 px content margin** — the Info, Notify and Media text and
+  picture areas are wider, the grid tiles are 5 px apart, and the shortcut rows of the Info, Clock and
+  Camera pages sit higher, each button with a label under its icon that shows that item's **current
+  value** (a sensor's reading with its unit, fitted to the label) and is hidden for an empty slot
+  ([Info](docs/user/panels/tools.md#info), [Clock](docs/user/panels/backgrounds.md#clock),
+  [Camera](docs/user/panels/entities.md#camera))
+- Clock and Weather: the time area is drawn in **capitals only** — the cycle card's big text and the
+  date line paired with it, dates and entry values alike — because a lowercase letter's descender
+  reaches out of its line and the date line's box sits on the time widget's, so the tail of a `Monday`
+  was drawn into the big time (`MONDAY, 01.01.`; the fitting measures the capitals that are drawn)
+  ([Background Panels](docs/user/panels/backgrounds.md#cycle-cards))
+- Display: a picture travels **denser and in longer slices** on a firmware that reports draw format 3 —
+  each rectangle is one base-62 number (nine bits per coordinate, then the RGB565 colour: under ten
+  characters) instead of five base-36 fields, and a slice carries 12 000 characters instead of 8 000,
+  so a full-page photo is a quarter fewer bytes and about half the slices; the picture itself, its
+  colours and its rate on the panel are unchanged
+  ([Firmware](docs/develop/esphome.md#actions))
 
 ### Fixed
 
+- Display: the **idle button** stays on a **Grid** home panel whose items paginate — pagination claims
+  the inner-right header slot, so the notifications button fell back onto the idle button's slot, where
+  it is hidden while the queue is empty and the sleep button vanished. The slot is shared now: the bell
+  shows while a notification waits and the idle button returns when the queue is empty
+  ([Header buttons](docs/user/editor/panels.md#header-buttons))
 - Panel: **Rooms** on a **Vacuum** panel takes more than one room — every tapped room is marked (a
   filled row, and the count beside the title) and the check button in the header cleans all of them in
   one area clean, where the list closed on the first tap and left a single room
@@ -128,6 +157,18 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   layers and being sharpened patch by patch, so a photographic frame no longer shows hard-edged
   patches, an 8–32 pixel mosaic under part of its own detail, or — on a dark scene — one flat rectangle
   ([Camera](docs/user/panels/entities.md#camera))
+- Notifications: a notification's camera at **`camera_quality: high`** is a finer picture than at the
+  popup's default again — a still is one paint, and a busy picture the still budget had to coarsen
+  landed on the same block size at `high` and at `mid`, so the setting looked ignored. The preset's
+  refinement is planned into the same program, which is the picture a live camera settles on
+  ([Notifications](docs/user/actions.md#nspanel_hauisend_notification))
+
+- Media: the sleeve takes the **next track's cover** when a player runs from one song into the next
+  without ever stopping — the cover changed only when the player reported a stop, so an album or a
+  playlist that kept playing showed the first track's art for the rest of it. The new picture is taken
+  once the player has stayed on it for a few seconds, which is what keeps the art a player publishes
+  *before* it says the track changed from painting over the song that is still playing
+  ([Media](docs/user/panels/entities.md#media))
 
 ## [0.6.2] — 2026-12-02
 

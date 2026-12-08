@@ -192,7 +192,13 @@ SOUND_NAMES: frozenset[str] = frozenset(
         "elise",
     }
 )
-DEFAULT_NOTIFICATION_SOUND = "notification"
+#: The sound the notification action plays when it names none: silence. A panel that
+#: beeps at every message is one users turn off, so a sound is a choice.
+DEFAULT_NOTIFICATION_SOUND = "none"
+#: The sound the notify entities play: Home Assistant's notify call carries no sound to
+#: name, and a notify channel that stays silent would be a regression for every script
+#: already using it (the persistent entity also loops this one until it is dismissed).
+NOTIFY_ENTITY_SOUND = "notification"
 
 # The two ways a notification shows its camera: the live stream (firmware, frames
 # a second) or one snapshot taken when the popup opens - a doorbell that shows who

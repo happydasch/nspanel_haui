@@ -27,7 +27,7 @@ from typing import Any
 from ...haui.controller.update import HAUIUpdateController
 from ...haui.device import HAUIDevice
 from ...haui.mapping.const import ESP_NS_EVENT, ESPEvent, ESPResponse, ServerRequest
-from ...haui.picture.draw_wire import DRAW_FORMAT_PACKED, DRAW_PIPELINE, decode_program
+from ...haui.picture.draw_wire import DRAW_FORMAT_COMPACT, DRAW_PIPELINE, decode_program
 from ...hub.adapter import ItemProxy
 from ...hub.app import NSPanelHAUI
 from .button_entities import (
@@ -467,9 +467,9 @@ class VirtualESPHomeProxy:
             # Empty means "unknown" to the hub, never "outdated".
             "tft_version": self._device_info.get("tft_version", ""),
             "firmware_variant": self._device_info.get("firmware_variant", ""),
-            # The sandbox firmware is this tree's, so it decodes the packed runs
-            # the hub sends and the preview replays them either way.
-            "draw_format": DRAW_FORMAT_PACKED,
+            # The sandbox firmware is this tree's, so it decodes the newest packed
+            # runs the hub sends and the preview replays them either way.
+            "draw_format": DRAW_FORMAT_COMPACT,
             # A camera stream takes the hub's lookahead path here, as it does on a
             # current panel: the simulator holds one program behind the one it
             # paints and reports each with its own number.

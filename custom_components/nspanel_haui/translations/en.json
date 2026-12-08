@@ -131,7 +131,7 @@
         },
         "sound": {
           "name": "Sound",
-          "description": "Sound played for the notification. 'none' keeps it silent."
+          "description": "Sound played for the notification. 'none', the default, keeps it silent; sounds play only when the device's sound-on-notification setting is on."
         },
         "timeout": {
           "name": "Timeout",

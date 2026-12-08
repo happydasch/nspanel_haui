@@ -44,12 +44,17 @@ import probatio as vol  # noqa: E402
 import pytest  # noqa: E402
 
 from custom_components.nspanel_haui.const import DOMAIN  # noqa: E402
-from custom_components.nspanel_haui.haui.mapping.const import CAMERA_MODES, SOUND_NAMES  # noqa: E402
+from custom_components.nspanel_haui.haui.mapping.const import (  # noqa: E402
+    CAMERA_MODES,
+    DEFAULT_NOTIFICATION_SOUND,
+    SOUND_NAMES,
+)
 from custom_components.nspanel_haui.haui.picture.image_program import (  # noqa: E402
     MAX_RUN_BUDGET,
     MIN_RUN_BUDGET,
 )
 from custom_components.nspanel_haui.haui.picture.image_stream import QUALITY  # noqa: E402
+from custom_components.nspanel_haui.haui.controller.notification import _normalize_sound  # noqa: E402
 from custom_components.nspanel_haui.services import async_register_services  # noqa: E402
 from custom_components.nspanel_haui.services.dispatch import _resolve_target_apps  # noqa: E402
 from custom_components.nspanel_haui.services.schemas import (  # noqa: E402
@@ -725,7 +730,7 @@ async def test_send_notification_text_size_passthrough(mock_hass, mock_nav, mock
         persistent=False,
         force_show=False,
         icon_color=None,
-        sound="notification",
+        sound="none",
         text_size=2,
         timeout=None,
         image="",
@@ -757,7 +762,7 @@ async def test_send_notification_timeout_passthrough(mock_hass, mock_nav, mock_e
         persistent=False,
         force_show=False,
         icon_color=None,
-        sound="notification",
+        sound="none",
         text_size="auto",
         timeout=10,
         image="",
@@ -814,6 +819,14 @@ def test_send_notification_schema_accepts_every_sound(sound):
 def test_send_notification_schema_rejects_an_unknown_sound():
     with pytest.raises(vol.Invalid):
         SERVICE_SEND_NOTIFICATION_SCHEMA({"title": "t", "sound": "airhorn"})
+
+
+def test_send_notification_is_silent_unless_it_names_a_sound():
+    """A panel that beeps at every message is one users turn off: a sound is a choice."""
+    data = SERVICE_SEND_NOTIFICATION_SCHEMA({"title": "t"})
+
+    assert data["sound"] == DEFAULT_NOTIFICATION_SOUND
+    assert _normalize_sound(data["sound"]) == ""
 
 
 def test_send_notification_schema_no_longer_takes_a_type():

@@ -1324,6 +1324,41 @@ def test_whole_paints_coarser_when_the_replay_budget_cannot_hold_the_density():
     assert planner.cell > MIN_CELL_PX, "the density gave way, not the budget"
 
 
+def test_whole_adds_the_refinement_a_replay_has_no_later_frame_for():
+    """A replayed picture is not a layer of a stream: its refinement goes out with it.
+
+    A budget that cannot hold the cell the preset names leaves the whole paint coarser, and
+    a stream sharpens that over the frames after it. A card or a notification popup paints
+    once, so the refinement is planned into the same program - down to the cell the preset
+    is worth (``detail_cell``), never past it.
+    """
+    frame = _textured(RECT)
+    budget = 600
+
+    coarse = DeltaPlanner(RECT, cell=MIN_CELL_PX, detail_cell=2, cover=True)
+    plain = coarse.whole(frame, budget=budget)
+    assert coarse.cell > 2, "the budget could not hold the cell the preset is worth"
+
+    refined = DeltaPlanner(RECT, cell=MIN_CELL_PX, detail_cell=2, cover=True)
+    runs = refined.whole(frame, budget=budget, refine=True)
+
+    assert refined.cell == 2, "the refinement reached the cell the preset names"
+    assert runs[: len(plain)] == plain, "the picture first, its detail painted over it"
+    assert len(runs) > len(plain)
+    assert _coverage(runs, RECT).getextrema()[0] >= 1, "nothing of the area is left unpainted"
+
+
+def test_whole_adds_nothing_when_the_picture_landed_at_its_cell():
+    """A picture drawn at the cell its preset names owes no refinement."""
+    frame = _textured(RECT)
+    budget = 20_000
+
+    plain = DeltaPlanner(RECT, cell=3, detail_cell=3, cover=True)
+    refined = DeltaPlanner(RECT, cell=3, detail_cell=3, cover=True)
+
+    assert refined.whole(frame, budget=budget, refine=True) == plain.whole(frame, budget=budget)
+
+
 def test_a_cropped_frame_fills_the_rectangle_instead_of_banding_it():
     """A wide frame in a tall area is cropped, so no band of empty margins is painted."""
     plane = Rect(0, 0, 80, 120)

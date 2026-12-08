@@ -284,14 +284,20 @@ class CycleCardsMixin:
     # texts
 
     def _render_cycle_card(self) -> None:
-        """Draws the current card into ``tTime`` and the line below it."""
+        """Draws the current card into ``tTime`` and the line paired with it.
+
+        Both widgets are drawn in capitals only: their boxes overlap in both HMIs,
+        so a lowercase letter's descender, which reaches out of its line, would be
+        drawn into the other widget's text.  The fitting runs on the capitals that
+        are drawn, which are the wider form.
+        """
         main_texts, sub_text = self._card_texts(self._cycle_cards[self._current_card_index])
         boxes = self.CARD_BOXES["portrait" if self.app.device.is_portrait else "landscape"]
         t_time, t_date = self.COMPONENTS.t_time, self.COMPONENTS.t_date
         time_box, date_box = boxes[t_time.name], boxes[t_date.name]
         self.set_component_text_color(t_time, self.get_color("text"))
         self.set_component_text_color(t_date, self.get_color("text"))
-        main_text, font = self._fit_card(main_texts, time_box)
+        main_text, font = self._fit_card([text.upper() for text in main_texts], time_box)
         if font != self._time_font:
             self.send_cmd(f"{t_time.name}.font={font}")
             self._time_font = font
@@ -300,12 +306,12 @@ class CycleCardsMixin:
         self.send_cmd(f"ref {getattr(self.COMPONENTS, self.ICON_COMPONENT).name}")
 
     def _sub_line(self, text: str, card_box: CardBox) -> str:
-        """The line under the card's big text.
+        """The line under the card's big text, in the capitals it is drawn in.
 
         A page that shows entries beside the card's own text (the clock and weather pages
         put their date entries there) overrides this.
         """
-        return fit_line([text], card_box.font, card_box.box)
+        return fit_line([text.upper()], card_box.font, card_box.box)
 
     @staticmethod
     def _fit_card(texts: list[str], card_box: CardBox) -> tuple[str, int]:

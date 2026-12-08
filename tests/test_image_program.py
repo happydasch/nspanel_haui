@@ -17,6 +17,9 @@ from custom_components.nspanel_haui.haui.picture import image_program
 from custom_components.nspanel_haui.haui.picture.cells import cell_colours, grid_shape
 from custom_components.nspanel_haui.haui.picture.draw_wire import (
     DRAW_SLICE_CHARS,
+    DRAW_SLICE_CHARS_PACKED,
+    pack_run,
+    pack_run_compact,
     program_slices,
 )
 from custom_components.nspanel_haui.haui.picture.image_program import (
@@ -545,15 +548,20 @@ def test_the_top_of_the_range_draws_at_the_displays_own_resolution():
 
 
 def test_the_top_of_the_range_is_sent_in_slices_the_panel_can_hold():
-    """However fine ``quality`` asks for, no slice outgrows the panel."""
+    """However fine ``quality`` asks for, no slice outgrows the panel's own cap."""
     (program,) = image_runs(_photo(), Rect(0, 0, 480, 320), budget=MAX_RUN_BUDGET)
 
     assert len(program) <= MAX_RUN_BUDGET
-    slices = program_slices(program)
-    assert len(slices) > 1, "a full-page image at the top of the range needs several calls"
-    assert [run for part in slices for run in part] == program
-    for part in slices:
-        assert program_length(part) <= DRAW_SLICE_CHARS
+    compact = program_slices(program)
+    packed = program_slices(program, max_chars=DRAW_SLICE_CHARS_PACKED, pack=pack_run)
+    assert len(packed) > len(compact), "the same pass needs more calls at 8 000 characters"
+    for slices, pack, cap in (
+        (compact, pack_run_compact, DRAW_SLICE_CHARS),
+        (packed, pack_run, DRAW_SLICE_CHARS_PACKED),
+    ):
+        assert [run for part in slices for run in part] == program
+        for part in slices:
+            assert program_length(part, pack=pack) <= cap
 
 
 def test_the_display_size_follows_the_orientation():

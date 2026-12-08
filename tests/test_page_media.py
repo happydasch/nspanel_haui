@@ -1444,6 +1444,124 @@ def test_a_picture_the_player_publishes_before_its_state_moves_is_left_alone():
     assert [cmd for cmd in app.cmds if cmd.startswith("fill ")] == ["fill 12,76,170,170,9"]
 
 
+def test_a_track_that_moves_on_without_a_stop_takes_its_cover():
+    """An album running from one track into the next never leaves ``playing``.
+
+    The only thing that changes is the metadata, so the update carrying the next track's
+    art looks exactly like an art pre-announcement. Nothing is drawn while that is
+    undecided; the sleeve takes the picture once the player is still playing it after
+    the wait, which is what a track that really changed looks like.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    controller = _hold_pass(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/second.png"
+    app.cmds.clear()
+
+    player.attributes["entity_picture"] = second
+    player.attributes["media_title"] = "Second Cup"
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+
+    # undecided: the cover that is up stays, and no second fetch is made
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert controller.draw_cancels == 0
+    assert _icon_commands(app) == []
+    assert "fill" not in " ".join(app.cmds)
+
+    app.fire_timers()
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+    assert _icon_commands(app) == []
+    app.cover(["fill 12,76,170,170,9"])
+
+    # the pass still painting the old track is cut when the new picture's starts
+    assert controller.draw_cancels == 1
+    assert [cmd for cmd in app.cmds if cmd.startswith("fill ")] == ["fill 12,76,170,170,9"]
+
+
+def test_a_wait_for_the_next_track_ends_when_the_player_stops():
+    """The art a player publishes before it says the track changed stays unpainted.
+
+    That pre-announcement is why the wait exists: the stop that follows it takes the
+    sleeve in the same update, and the wait it overtook must paint nothing afterwards.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/other.png"
+    player.attributes["entity_picture"] = second
+    player.attributes["media_title"] = "Other Song"
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+
+    player.state = "idle"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "idle", {})
+
+    # the stopped song's claim is gone: the new picture is the sleeve's, and the wait
+    # that the stop overtook is cancelled rather than left to run
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+    assert app.timers == {}
+
+    app.fire_timers()
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE, second]
+
+
+def test_an_announcement_the_player_takes_back_takes_nothing():
+    """Art published for a moment and withdrawn is not a track the player moved to.
+
+    A player that goes back to the picture of the song it is playing says the change
+    never happened, so the sleeve keeps its picture and nothing is fetched at all.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/maybe.png"
+    player.attributes["entity_picture"] = second
+    player.attributes["media_title"] = "Maybe"
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+    assert app.timers
+
+    player.attributes["entity_picture"] = _PICTURE
+    player.attributes["media_title"] = "Morning Coffee"
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", second, _PICTURE, {})
+
+    assert app.timers == {}
+    app.fire_timers()
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+
+
+def test_a_pause_and_a_resume_do_not_fetch_the_same_cover_under_another_url():
+    """A proxied picture comes back with another token on every resume.
+
+    Same track, same art: the wait belongs to a *track* the player moved to, so another
+    URL for the song the sleeve already holds never even starts one.
+    """
+    app = _cover_app(_PICTURE)
+    page = _show_cover(app)
+    app.cover(["fill 12,76,170,170,16"])
+    player = app.entities[_ENTITY_ID]
+    second = "http://radio.example/same.png"
+    player.state = "paused"
+    page.callback_media_entity(_ENTITY_ID, "state", "playing", "paused", {})
+    player.attributes["entity_picture"] = second
+    page.callback_media_entity(_ENTITY_ID, "entity_picture", _PICTURE, second, {})
+
+    player.state = "playing"
+    page.callback_media_entity(_ENTITY_ID, "state", "paused", "playing", {})
+
+    assert app.timers == {}
+    app.fire_timers()
+
+    assert [request["url"] for request in app.cover_requests] == [_PICTURE]
+    assert _icon_commands(app) == []
+
+
 def test_a_panel_rendered_again_keeps_the_picture_the_display_holds():
     """A settings reload renders the displayed panel again without loading the page.
 

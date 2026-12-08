@@ -19,6 +19,7 @@ from ..picture.draw_wire import (
     display_run,
     draw_format,
     draw_pipeline,
+    draw_slice_chars,
     pack_program,
     program_slices,
     run_packer,
@@ -474,10 +475,10 @@ class HAUIESPHomeController(HAUIBase):
         """The packing this panel's firmware decodes (``draw_wire.draw_format``).
 
         Read from the handshake, not from the version: firmware 1 streams the
-        display instructions, 2 the base-36 runs, and a panel that reports
-        nothing predates the field and takes the instructions. Sending the wrong
-        one paints nothing at all - the firmware refuses every run it cannot
-        decode - so this is the one thing a draw must not guess.
+        display instructions, 2 the base-36 runs, 3 one base-62 number per run, and
+        a panel that reports nothing predates the field and takes the instructions.
+        Sending the wrong one paints nothing at all - the firmware refuses every
+        run it cannot decode - so this is the one thing a draw must not guess.
         """
         return run_packer(self._draw_format())
 
@@ -643,12 +644,20 @@ class HAUIESPHomeController(HAUIBase):
     def _plan_draw_slices(self) -> None:
         """Cut the remembered pass into slices for this panel and start sending.
 
-        A panel on a firmware without the acknowledged draw gets short slices: it
-        streams a slice at the pacer's fixed pace, and the display has to have
-        caught up before the next one lands, or its receive buffer overruns and
-        runs are lost (``draw_wire.LEGACY_SLICE_RUNS``).
+        Two things bound a slice, both the firmware's: the format it decodes sets
+        the characters per run and the cap that fits its heap (``draw_slice_chars``),
+        and a panel without the acknowledged draw needs slices cut short by run
+        count - it streams a slice at the pacer's fixed pace, and the display has
+        to have caught up before the next one lands, or its receive buffer overruns
+        and runs are lost (``draw_wire.LEGACY_SLICE_RUNS``).
+
+        A re-sent pass halves its cap: the panel refused the pass it was given, and
+        a slice that did not fit a fragmented heap fits a smaller one.
         """
         runs = self._draw_runs
+        max_chars = draw_slice_chars(self._draw_format())
+        if self._draw_retried:
+            max_chars //= 2
         self._cancel_timer("_draw_timer")
         self._draw_pack = self._draw_packer()
         # A re-sent pass owes no report to the programs of the one it replaces, so
@@ -657,12 +666,13 @@ class HAUIESPHomeController(HAUIBase):
         legacy = self._draw_format() < DRAW_FORMAT_PACKED
         slices = program_slices(
             runs,
+            max_chars=max_chars,
             pack=self._draw_pack,
             max_runs=LEGACY_SLICE_RUNS if legacy else None,
         )
         self.log(
-            f"draw_runs: {len(runs)} run(s), {len(slices)} slice(s), "
-            f"{self._draw_pack(runs[0])!r} to start",
+            f"draw_runs: {len(runs)} run(s), {len(slices)} slice(s) of at most "
+            f"{max_chars} characters, {self._draw_pack(runs[0])!r} to start",
             level="DEBUG",
         )
         self._draw_slices = slices

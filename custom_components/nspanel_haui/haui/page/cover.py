@@ -21,7 +21,7 @@ from ..utils.text import TextBox, fit_line
 _INFO_FONT = 2
 _INFO_BOXES = {
     "landscape": TextBox(160, 32, 2, 10),
-    "portrait": TextBox(296, 36, 2, 10),
+    "portrait": TextBox(300, 36, 2, 10),
 }
 
 # The function of the header's secondary left button: it switches the slider

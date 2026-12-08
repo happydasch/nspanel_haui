@@ -96,6 +96,20 @@ def test_tapping_other_entry_reports_it():
     assert selections == ["high"]
 
 
+def test_a_single_choice_fills_the_entry_in_force_like_a_picked_room():
+    """One list, one mark: the chosen entry is filled, not merely coloured text.
+
+    A single choice closes on the tap, so the fill is what an entry shows when the
+    list is opened again - and it is the mark a multiple choice makes meanwhile.
+    """
+    page, _selections = _select_page(items=["low", "auto", "high"], selected="auto")
+
+    assert "bSel2.bco=22" in page.cmds, "the entry in force is filled with the accent colour"
+    assert "bSel2.pco=33" in page.cmds, "its text takes the page background, so it stays readable"
+    assert "bSel1.bco=33" in page.cmds, "an unchosen row keeps the page background"
+    assert "bSel1.pco=11" in page.cmds
+
+
 def test_a_multiple_selection_is_reported_once_its_delay_ends():
     page, selections = _select_page(
         items=["Kitchen", "Office", "Bath"], selected=["Kitchen"], multiple=True

@@ -274,14 +274,16 @@ class SelectPage(HAUIPage):
                     orientation = "portrait" if self.app.device.is_portrait else "landscape"
                     size = "full" if self._select_mode == "full" else "regular"
                     sel_name = fit_line([sel_name], 1, _SELECTION_BOXES[orientation][size])
-                color = self.get_color("component_active")
-                back_color = self.get_color("background")
-                # selected can also be a list
-                if self._multiple and sel_value in self._selected:
-                    color = self.get_color("background")
-                    back_color = self.get_color("component_accent")
-                elif not self._multiple and sel_value == self._selected:
-                    color = self.get_color("component_accent")
+                # The entry in force is filled with the accent colour and its text
+                # takes the page background, so a single choice and a multiple
+                # choice mark an entry the same way: the list reads the same
+                # however it was opened.
+                if self._multiple:
+                    picked = sel_value in self._selected
+                else:
+                    picked = sel_value == self._selected
+                color = self.get_color("background" if picked else "component_active")
+                back_color = self.get_color("component_accent" if picked else "background")
                 self.update_function_component(
                     btn.name,
                     text=sel_name,

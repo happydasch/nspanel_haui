@@ -33,7 +33,7 @@ from .cells import (
     grid_size,
     span_rect,
 )
-from .draw_wire import COMMAND_SPACING_MS, pack_program
+from .draw_wire import COMMAND_SPACING_MS, pack_program, pack_run_compact
 
 # Latency is at most ``runs * COMMAND_SPACING_MS`` at the pacer's pace.
 TARGET_DRAW_MS: Final = 600
@@ -616,6 +616,11 @@ def image_runs(
     return programs
 
 
-def program_length(runs: Iterable[str]) -> int:
-    """Characters the panel receives for ``runs``: the packed program (``draw_wire``)."""
-    return len(pack_program(runs))
+def program_length(runs: Iterable[str], *, pack: Callable[[str], str] = pack_run_compact) -> int:
+    """Characters the panel receives for ``runs``: the packed program (``draw_wire``).
+
+    The newest format is the default - one base-62 number per run. A caller that
+    plans for another firmware passes its packer, with that format's slice cap
+    (``draw_wire.draw_slice_chars``).
+    """
+    return len(pack_program(runs, pack=pack))

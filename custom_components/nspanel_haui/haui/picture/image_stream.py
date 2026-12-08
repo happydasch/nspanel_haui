@@ -615,7 +615,13 @@ class DeltaPlanner:
         self._motion = []
         self._wash_owed = False
 
-    def whole(self, image: Image.Image, *, budget: int | None = None) -> list[str]:
+    def whole(
+        self,
+        image: Image.Image,
+        *,
+        budget: int | None = None,
+        refine: bool = False,
+    ) -> list[str]:
         """Paint the whole rectangle in one program: what a replayed picture needs.
 
         A card, a preview or a docs screenshot is painted by the browser rather than by
@@ -626,6 +632,10 @@ class DeltaPlanner:
         Args:
             image: The decoded picture, fitted exactly as ``show_image`` draws it.
             budget: Runs the program may cost; ``STILL_PASS_RUNS`` when not given.
+            refine: Add the preset's refinement (``detail_cell``) in the same program, so
+                a picture the one-time budget had to coarsen still reaches the cell the
+                preset is worth - the picture a panel settles on, not a layer of it. The
+                refinement is dropped when it does not fit ``detail_runs``.
 
         Returns:
             The ``fill`` instructions, top to bottom.
@@ -641,9 +651,47 @@ class DeltaPlanner:
         self.cell = cell
         self._settle()
         runs = self._commit(grid, spans, cell, reason=WHOLE_FIRST_FRAME)
-        # A replayed picture is complete: nothing of it is owed to a later pass.
+        # A replayed picture is complete: nothing of it is owed to a later pass, so the
+        # refinement it is owed belongs to this one.
         self._settled = True
+        if refine:
+            runs += self._detail_whole(canvas)
         return runs
+
+    def _detail_whole(self, canvas: Image.Image) -> list[str]:
+        """Paint the refinement the picture ``whole`` just painted is owed, in that program.
+
+        ``_detail`` lays a refinement down a band at a time over the frames after a quiet
+        one, because a stream has to keep painting what moves meanwhile. A replay has no
+        next frame, so its refinement goes out whole - and only when it fits
+        ``detail_runs``, or the picture keeps the cell it landed on.
+
+        Args:
+            canvas: The frame, fitted to the rectangle.
+
+        Returns:
+            The refinement's ``fill`` instructions, ``[]`` when there is none to paint.
+        """
+        model = self._model
+        if self.detail_cell is None or model is None or self.cell <= self.detail_cell:
+            # The picture landed on the cell its preset names: there is nothing to add.
+            return []
+        cell = max(MIN_CELL_PX, min(self.cell - 1, self.detail_cell))
+        grid = _grid(canvas, self.rect, cell)
+        shown = _rescaled(model, self.rect, self.cell, cell)
+        spans = _merged(grid, shown, DETAIL_BAND)
+        if len(spans) > self.detail_runs:
+            return []
+        self.cell = cell
+        self._model = _painted_after(shown, spans)
+        self._settle()
+        self._detailed = True
+        self._wash_owed = False
+        self._band = 0
+        self._band_waited = 0
+        self.frames += 1
+        self.runs = len(spans)
+        return [span.run(self.rect, cell) for span in spans]
 
     def plan(self, image: Image.Image) -> PlannedPass:
         """The pass that shows ``image``, and the model updated to it.

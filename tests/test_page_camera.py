@@ -96,6 +96,30 @@ def test_the_row_offers_only_the_slots_the_page_has():
         assert len(page_class.ENTITY_BAR) == 6, page_class.__name__
 
 
+def test_every_slot_has_the_label_widget_the_hmis_compile():
+    """A labelled page names one label per button, in the same slot order."""
+    assert len(CameraPage.ENTITY_LABELS) == len(CameraPage.ENTITY_BAR)
+    for name in CameraPage.ENTITY_LABELS:
+        assert getattr(CameraPage.COMPONENTS, name, None) is not None, name
+
+
+def test_a_shortcut_label_shows_its_items_reading():
+    """The label under a button carries the value the item shows everywhere else."""
+    app, _page = _with_items("light.hall", "switch.fan")
+
+    assert 'tEntity1.txt="On"' in app.cmds
+    assert 'tEntity2.txt="On"' in app.cmds
+    assert _visible(app, "tEntity1") and _visible(app, "tEntity2")
+
+
+def test_a_label_without_an_item_is_hidden():
+    """An empty slot's label goes with its button; the button after it keeps its place."""
+    app, _page = _with_items("light.hall")
+
+    assert not _visible(app, "tEntity2")
+    assert not _visible(app, "tEntity6")
+
+
 def test_every_listed_slot_is_a_widget_of_the_page():
     for page_class in (CameraPage, InfoPage):
         for name in page_class.ENTITY_BAR:
@@ -266,6 +290,7 @@ def test_a_render_while_enlarged_leaves_the_button_row_out():
     page.update_entity_bar()  # what an item's state change calls
 
     assert not [cmd for cmd in app.cmds if cmd == "vis bEntity1,1"]
+    assert not [cmd for cmd in app.cmds if cmd == "vis tEntity1,1"], "its label goes too"
 
 
 def test_toggling_clears_what_the_other_layout_left_behind():

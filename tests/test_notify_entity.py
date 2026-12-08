@@ -73,7 +73,9 @@ def test_message_is_queued_on_the_app_worker(monkeypatch):
     assert app.sent == []
     ((fn, args),) = app.queued
     fn(*args)
-    assert app.sent == [{"title": "Front", "message": "Door open", "persistent": False}]
+    assert app.sent == [
+        {"title": "Front", "message": "Door open", "persistent": False, "sound": "notification"}
+    ]
 
 
 def test_persistent_entity_leaves_force_show_to_the_controller(monkeypatch):
@@ -88,4 +90,6 @@ def test_persistent_entity_leaves_force_show_to_the_controller(monkeypatch):
 
     ((fn, args),) = app.queued
     fn(*args)
-    assert app.sent == [{"title": "Front", "message": "Door open", "persistent": True}]
+    assert app.sent == [
+        {"title": "Front", "message": "Door open", "persistent": True, "sound": "notification"}
+    ]

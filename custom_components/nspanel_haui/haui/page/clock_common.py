@@ -125,7 +125,9 @@ def info_entry(item: HAUIItem) -> str:
     return f"{item.get_icon()}{format_reading(item.get_value(), item.get_reading_unit())}"
 
 
-def entry_line(page: Any, line: LineBox, items: list[HAUIItem], trail: str = "") -> str:
+def entry_line(
+    page: Any, line: LineBox, items: list[HAUIItem], trail: str = "", *, upper: bool = False
+) -> str:
     """A reading line: the panel's entries, then the optional *trail* text.
 
     Each entry is drawn as its icon and its value, two spaces apart, so a line reads as
@@ -137,11 +139,14 @@ def entry_line(page: Any, line: LineBox, items: list[HAUIItem], trail: str = "")
         line: The ``LineBox`` of the widget that draws it.
         items: The panel's entries; a ``skip`` place draws nothing.
         trail: Text the line ends with, the date on the date line.
+        upper: Draw the line in capitals, for the widget paired with the big time.
     """
     parts = [entry for entry in (info_entry(item) for item in items if not item.is_skip()) if entry]
     if trail:
         parts.append(trail)
-    return fitted_line(page, line, "  ".join(parts))
+    text = "  ".join(parts)
+    # The fitting runs on the capitals that are drawn: they are the wider form.
+    return fitted_line(page, line, text.upper() if upper else text)
 
 
 def date_line(page: Any, text: str, card_box: CardBox, items: list[HAUIItem]) -> str:
@@ -150,6 +155,9 @@ def date_line(page: Any, text: str, card_box: CardBox, items: list[HAUIItem]) ->
     The widget and its font are the ones the cycle cards draw the date in
     (``CARD_BOXES``), so the entries and the date share one fitted line.
 
+    The line is drawn in capitals only, date and entries alike: its box overlaps the
+    big time widget's, so a lowercase letter's descender would be drawn into the time.
+
     Args:
         page: The page drawing the line.
         text: What the cycle card puts under its big text, the date on the time card.
@@ -157,7 +165,7 @@ def date_line(page: Any, text: str, card_box: CardBox, items: list[HAUIItem]) ->
         items: The panel's date entries, drawn before the date.
     """
     line = LineBox({orientation(page): card_box.font}, {orientation(page): card_box.box})
-    return entry_line(page, line, items, trail=text)
+    return entry_line(page, line, items, trail=text, upper=True)
 
 
 if TYPE_CHECKING:

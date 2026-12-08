@@ -204,14 +204,14 @@ def test_the_date_line_draws_the_panels_entries_before_the_date(monkeypatch):
     )
 
     line = next(command for command in page.cmds if command.startswith("tDate.txt="))
-    assert line.endswith('  Tue 02 Dec"')
+    assert line.endswith(f'  {page.app.device.format_date().upper()}"')
     assert "21°C" in line
 
 
 def test_the_date_line_is_the_date_alone_without_entries(monkeypatch):
     page = _show(monkeypatch, render_cards=True)
 
-    assert 'tDate.txt="Tue 02 Dec"' in page.cmds
+    assert f'tDate.txt="{page.app.device.format_date().upper()}"' in page.cmds
 
 
 def test_weather_icon_is_hidden_without_a_weather_item(monkeypatch):
@@ -239,6 +239,29 @@ def test_an_item_saved_without_an_entity_is_the_same_empty_place(monkeypatch):
 
     assert "vis bEntity1,0" in page.cmds
     assert 'bEntity2.txt="icon-light.kitchen"' in page.cmds
+
+
+def test_a_shortcut_label_carries_its_items_reading(monkeypatch):
+    """The label under a button is the value the item shows everywhere else."""
+    page = _show(
+        monkeypatch,
+        items=[{"item": "light.kitchen", "value": "On"}, {"item": "sensor.hall", "value": "21°C"}],
+    )
+
+    assert 'tEntity1.txt="On"' in page.cmds
+    assert 'tEntity2.txt="21°C"' in page.cmds
+    assert "vis tEntity1,1" in page.cmds and "vis tEntity2,1" in page.cmds
+
+
+def test_an_empty_shortcut_hides_its_label(monkeypatch):
+    page = _show(
+        monkeypatch,
+        items=[{"item": "light.kitchen", "value": "On"}, {"item": "skip"}],
+    )
+
+    assert "vis tEntity1,1" in page.cmds
+    assert "vis tEntity2,0" in page.cmds
+    assert "vis tEntity3,0" in page.cmds
 
 
 def test_a_skipped_item_is_not_listened_to(monkeypatch):

@@ -97,7 +97,9 @@ The header buttons are set automatically:
 button** is on, and never on the home panel itself — with **Show idle button** on, the home panel
 shows the idle button in its place. The second button on the right shows the next-page button on a
 grid or row with several pages, the unlock button on a locked panel, or otherwise the notifications
-button while **Show notifications button** is on.
+button while **Show notifications button** is on. With the right side of the header full, the
+notifications button borrows the idle button's slot while a notification is waiting and gives it back
+when the queue is empty.
 
 ### Locked panels
 

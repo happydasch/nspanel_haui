@@ -28,7 +28,7 @@ MAX_COARSE_SPEEDS = 3
 _INFO_FONT = 2
 _INFO_BOXES = {
     "landscape": TextBox(160, 32, 2, 10),
-    "portrait": TextBox(296, 36, 2, 10),
+    "portrait": TextBox(300, 36, 2, 10),
 }
 
 # The function of the settings menu: a fan's preset, oscillation and direction are

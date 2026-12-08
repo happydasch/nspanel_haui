@@ -29,13 +29,22 @@ from ..version import firmware_supports_draw_runs
 
 # The sleeve's rectangle: what the current HMIs compile for ``tIcon``. Cover programs
 # use absolute pixels, so these must match the installed TFT.
-ICON_RECT = {"landscape": Rect(12, 65, 170, 170), "portrait": Rect(75, 150, 170, 170)}
+ICON_RECT = {"landscape": Rect(10, 65, 170, 170), "portrait": Rect(75, 150, 170, 170)}
 
 # How often the sleeve's picture is painted again after a pass that did not land whole,
 # or a write that reached the widget while it was painted. A pass the display took is
 # not repaired, and a picture that keeps failing is the icon's: two more tries cover a
 # lost band or a stray write without leaving a sleeve repainting for ever.
 COVER_REPAINT_LIMIT = 2
+
+# How long a playing player has to stay on the picture it published before the sleeve
+# takes it. A player announces the next track's art a moment *before* it says the track
+# changed, so a swap on the announcement draws the next cover over a song that is still
+# playing (the sequence a user reported: the cover changes, then the song stops). Waiting
+# this long lets the stop that follows an announcement win, while a player that moves from
+# one track to the next without ever stopping - which announces nothing else - still hands
+# its sleeve over, a few seconds after the song started.
+COVER_SETTLE_SECONDS = 4.0
 
 # The volume pair's step in percent when the panel sets none: 0.1 of the range, which is
 # the step Home Assistant's own ``volume_up``/``volume_down`` services use for a player
@@ -58,12 +67,12 @@ _PAUSED_STATE = "paused"
 # window it is shown through; ``tests/test_page_media.py`` checks it against both layouts.
 _METADATA_BOXES: dict[str, dict[str, TextBox]] = {
     "landscape": {
-        "tMTitle": TextBox(242, 40, 2, 30),
-        "tMInterpret": TextBox(242, 32, 2, 30),
+        "tMTitle": TextBox(245, 40, 2, 30),
+        "tMInterpret": TextBox(245, 32, 2, 30),
     },
     "portrait": {
-        "tMTitle": TextBox(296, 40, 2, 30),
-        "tMInterpret": TextBox(296, 32, 2, 30),
+        "tMTitle": TextBox(300, 40, 2, 30),
+        "tMInterpret": TextBox(300, 32, 2, 30),
     },
 }
 #: The font each metadata widget is compiled in.
@@ -254,6 +263,10 @@ class MediaPage(HAUIPage):
         # whether the song that claimed the sleeve has stopped playing, which is what
         # lets the next playback's picture take it even before the player says so
         self._cover_ended = False
+        # the picture a playing player published for a track it moved to, and the timer
+        # that gives it `COVER_SETTLE_SECONDS` to prove the track really changed
+        self._cover_switch = ""
+        self._cover_settle: str | None = None
         self._sleeve_state: tuple[int, str | None, int | None] | None = None
 
     def start_panel(self, panel: HAUIPanel) -> None:
@@ -319,6 +332,7 @@ class MediaPage(HAUIPage):
         # a visit to the page tries its picture again, whatever failed before
         self._cover_failed = ""
         self._cover_ended = False
+        self._cancel_cover_switch()
         self.release_widget(self.COMPONENTS.t_icon)
         self._cancel_timers()
 
@@ -390,11 +404,19 @@ class MediaPage(HAUIPage):
         repaints over it: a title, an artist, a volume tick or a dropped
         ``entity_picture`` leaves the picture alone.
 
-        The one picture a playing player may still take over is the next track's, when
-        the player stopped for a moment and then started it with the new art in the same
-        update (``_cover_ended``): the claim then belongs to a song that is over, so it
-        is not the sleeve's any more. A claim made during the playback that is playing
-        is never given up for another URL.
+        The one picture a playing player may still take over is the next track's, in
+        either of the two shapes a player announces it: it stopped for a moment and then
+        started the new track with the new art in the same update (``_cover_ended``, so
+        the claim belongs to a song that is over), or the track moved on without the
+        player ever leaving ``playing`` - an album running from one track to the next -
+        where only the metadata changed, ``_track_key`` included. The second shape is
+        indistinguishable from a pre-announcement in the update that carries it, so it
+        waits: ``_announce_cover`` gives the player ``COVER_SETTLE_SECONDS`` to say the
+        track changed, and a stop, a pause or the same art published again cancels the
+        wait. A player that announces nothing else keeps the new picture published and
+        still playing, and takes the sleeve when the wait ends. Art published for the
+        track the sleeve already holds - the same cover under another URL, which is what
+        a pause and a resume can look like - is never swapped.
 
         The sleeve belongs to the picture from the moment it is asked for: the widget
         is taken (``hold_widget``) right here, because a program is *streamed* to the
@@ -414,7 +436,7 @@ class MediaPage(HAUIPage):
             # the player is not reporting: whatever the sleeve shows is still the last
             # thing it said, and a blip is not the end of a track
             return
-        url = str(item.get_item_attr("entity_picture", "") or "")
+        url = self._picture_url(item)
         if url and url == self._cover_failed:
             # this picture could not be fetched: the icon stays, and the same URL is not
             # asked for again on every update of a player that sits there paused
@@ -436,10 +458,19 @@ class MediaPage(HAUIPage):
                     # plays the next one: its picture is the sleeve's now
                     self._cover_url = ""
                     self._cover_token = object()
+                elif url != self._cover_url and self._track_moved(track):
+                    # the player moved to another track without ever leaving
+                    # ``playing``: an album running on, where only the metadata changed.
+                    # The update that carries it looks just like a pre-announcement, so
+                    # it waits until the player has settled on it (``_announce_cover``)
+                    self._cover_ended = False
+                    self._announce_cover(url)
+                    return
                 else:
-                    # this playback's picture is up, painting or on its way, and another
-                    # URL published now is the next track's, announced before the player
-                    # says the track changed: the state has to change first
+                    # the picture that is up, published again (or the same song's art
+                    # under another token): nothing to change, and an announcement from
+                    # an earlier update is withdrawn
+                    self._cancel_cover_switch()
                     self._cover_ended = False
                     return
             elif paused and (not track or not self._cover_track or track == self._cover_track):
@@ -480,6 +511,68 @@ class MediaPage(HAUIPage):
             for key in ("media_content_id", "media_title", "media_artist", "media_album_name")
         )
 
+    def _track_moved(self, track: tuple[str, ...]) -> bool:
+        """Whether the player is on another track than the one the sleeve claimed.
+
+        A player that publishes no track at all says nothing about it, so it is never
+        taken to have moved: its cover stays.
+
+        Args:
+            track: The track the player holds, from ``_track_key``.
+        """
+        return bool(track and self._cover_track and track != self._cover_track)
+
+    def _announce_cover(self, url: str) -> None:
+        """Wait for a playing player to settle before the picture it published takes over.
+
+        A player publishes the next track's art a moment before it says the track changed,
+        so the update that carries it looks exactly like a track that moved on without the
+        player ever leaving ``playing``. Only time tells them apart: the pre-announcement
+        is followed by a stop (or by the same art published again), and a track that really
+        changed is followed by nothing. The wait is cancelled by whichever arrives first,
+        and otherwise hands the sleeve the picture ``COVER_SETTLE_SECONDS`` later.
+
+        Args:
+            url: The picture the player published while it was playing.
+        """
+        if not url or url == self._cover_url or url == self._cover_switch:
+            return
+        self._cancel_cover_switch()
+        self._cover_switch = url
+        self._cover_settle = self.app.run_in(partial(self._settle_cover, url), COVER_SETTLE_SECONDS)
+
+    def _settle_cover(self, url: str, _data: dict | None = None) -> None:
+        """Take the picture a playing player announced, once it still plays it.
+
+        Args:
+            url: The picture the player published for the track it moved to.
+            _data: The timer's own payload, unused.
+        """
+        self._cover_settle = None
+        if self._cover_switch != url:
+            # a later announcement replaced this wait, or a state ended it
+            return
+        self._cover_switch = ""
+        item = self._media_item
+        if item is None or not self.item_is_available(item):
+            return
+        if item.get_item_state() not in _PLAYING_STATES:
+            # the state moved while this waited: it decides the sleeve, not the picture
+            return
+        if url == self._cover_url or self._picture_url(item) != url:
+            return
+        self.log(f"media cover: the player settled on {url}; the sleeve takes it")
+        self._show_cover(url)
+
+    def _cancel_cover_switch(self) -> None:
+        """Stop waiting for a playing player to settle on the picture it published."""
+        self._cover_switch = ""
+        self._cancel_timer("_cover_settle")
+
+    def _picture_url(self, item: HAUIItem) -> str:
+        """The picture the player publishes right now, or nothing when it publishes none."""
+        return str(item.get_item_attr("entity_picture", "") or "")
+
     def _show_cover(self, url: str) -> None:
         """Give the sleeve to the player's picture and ask the hub for its program.
 
@@ -496,6 +589,8 @@ class MediaPage(HAUIPage):
         # read against, and it is a fresh claim rather than a stopped song's
         self._cover_track = self._track_key()
         self._cover_ended = False
+        # whatever a playing player announced before this is either this picture or stale
+        self._cancel_cover_switch()
         self.hold_widget(self.COMPONENTS.t_icon)
         self.app.request_picture(url, self.icon_rect, partial(self._cover_ready, self._cover_token))
 
@@ -648,6 +743,7 @@ class MediaPage(HAUIPage):
         self._cover_repaints = 0
         # no claim left to be stale: the next playback asks for its picture afresh
         self._cover_ended = False
+        self._cancel_cover_switch()
         self.release_widget(self.COMPONENTS.t_icon)
         with self.rec_cmd:
             self._write_sleeve(*self._sleeve_content())

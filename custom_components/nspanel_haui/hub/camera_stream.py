@@ -1523,9 +1523,11 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
     A card render has no display to bring up to date: it replays one page once, so the
     picture it carries is the whole rectangle at the cell size of the quality a panel on
     that page would be started with - one pixel a cell coarser only while that does not
-    fit the still budget (``STILL_PASS_RUNS``, which has no frame rate to keep). The
-    card, the preview and the docs screenshots therefore show the picture the panel
-    itself would draw, not a layer of it.
+    fit the still budget (``STILL_PASS_RUNS``, which has no frame rate to keep). A picture
+    that had to coarsen still gets the preset's own refinement (``detail_cell``), painted
+    in the same program, because a still has no later frame to sharpen it: the card, the
+    preview and the docs screenshots therefore show the picture the panel settles on, not
+    a layer of it.
 
     Pure and synchronous (decoding and planning are CPU), so a caller hands it to an
     executor instead of running it on the event loop.
@@ -1545,9 +1547,10 @@ def plan_still_frame(frame: bytes, rect: Rect, quality: PictureQuality) -> list[
     """
     planner = settings_for(quality, rect, cover=True).planner()
     try:
-        return planner.whole(decode_image(frame))
+        image = decode_image(frame)
     except ImageProgramError as exc:
         raise ImageStreamError(f"the frame could not be decoded: {exc}") from exc
+    return planner.whole(image, refine=True)
 
 
 def request_camera_picture(

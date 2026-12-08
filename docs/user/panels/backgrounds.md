@@ -44,7 +44,9 @@ the top line is right-aligned beside the icon, so it grows towards the icon as i
 
 The date line is drawn in capitals only, date and entries alike: `21°C  MONDAY, 01.01.`. Its box sits on
 the large text's own box — above the time in landscape, below it in portrait — and a lowercase letter
-reaches below its line, so a descender such as the tail of a `y` would be drawn into the time.
+reaches below its line, so a descender such as the tail of a `y` would be drawn into the time. The time
+keeps the case it is read in and is drawn at most in font 6 while it holds a lowercase letter, which
+keeps its own tail inside the widget.
 
 ## Clock
 
@@ -92,10 +94,12 @@ time and both temperatures; a panel with a single card never cycles.
 - A temperature card prints the unit its sensor reports, so a sensor in °F reads in °F.
 - The time card always shows the date below the time; **Show date** adds a *separate* date card.
 - With no card turned on, the time card is shown.
-- The card's big text and the line paired with it are drawn in capitals only, dates included: the date
-  card reads `THU 16`, an entity card's `heating` reads `HEATING`, and the date line under or above the
-  time reads `MONDAY, 01.01.`. Their two boxes overlap, so a lowercase descender would be drawn into
-  the other line's text. The entries on the **Top line** keep their own case.
+- The card's big text keeps the case of its value: the date card draws `Mon 16`, an entity card's value
+  `heating` stays lower case. The line paired with it is drawn in capitals only, the date line under or
+  above the time included (`MONDAY, 01.01.`): its box overlaps the big text's, so a lowercase descender
+  would be drawn into the other line's text. A big text holding a lowercase letter is drawn at most in
+  font 6, which leaves that descender inside its own widget. The entries on the **Top line** keep their
+  own case.
 - **Cards always fit.** A value that is too wide is shortened step by step: a 12-hour time loses
   AM/PM, `21°C` becomes `21°`, `21.456 °C` becomes `21.5°C` and then `21°C`. If that is not enough a
   smaller font is used, and only a value too wide for the smallest font is cut and ends in `..`.
@@ -106,7 +110,9 @@ time and both temperatures; a panel with a single card never cycles.
 <img src="../../assets/screens/landscape/clocktwo.png" alt="clocktwo panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/clocktwo.png" alt="clocktwo panel, portrait" width="142" height="213">
 
 A word clock: a grid of letters lights up the words that spell the time, for example "IT IS HALF PAST
-TWELVE". The time is rounded to 5 minutes; four dots show the extra minutes.
+TWELVE". The time is rounded to 5 minutes; four dots show the extra minutes. German counts to the
+coming half hour — *ES IST FÜNF VOR HALB ZWEI* at 1:25 and *ES IST FÜNF NACH HALB ZWEI* at 1:35 — says
+*VIERTEL VOR* on the three-quarter mark and *EIN UHR* on the full hour.
 
 | Option | Default | Description |
 |--------|---------|-------------|

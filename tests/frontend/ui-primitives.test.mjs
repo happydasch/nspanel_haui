@@ -271,7 +271,7 @@ test('a hover card opens under its trigger, above it when there is no room, or i
 
 test('a tile places its card before it shows, on a hover and on a tap', () => {
   const root = render(infoTile({
-    key: 'stream', label: 'Camera stream', value: '0.9 of 1 fps',
+    key: 'stream', label: 'Camera stream', value: '0.9 fps',
     facts: [['Camera', 'gate']], note: 'Dropped frames count too.',
   }));
   const wrap = root.querySelector('.haui-tile-info');

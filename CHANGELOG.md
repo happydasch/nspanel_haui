@@ -35,6 +35,12 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   quality's own slot, so a scene whose blocks change little is shown faster than the quality's frames a
   second and a still picture keeps its slower cadence (no snapshot flood)
   ([Camera](docs/user/panels/entities.md#camera))
+- Editor: the **Camera stream** diagnostics report the frames a second of the **last 30 seconds**
+  instead of an average since the stream began, so the rate the panel is really achieving is not
+  dragged down by the seconds the picture was arriving, the display was dark or the camera was
+  silent — and the quality's own rate is shown beside it as the slowest the stream is paced at, since
+  a stream is expected to beat it rather than to fall short of it
+  ([Camera](docs/user/panels/entities.md#camera))
 - Camera stream: the refinement is laid down **a band at a time**, a second of fills each, instead of one
   program of up to forty seconds — the passes in between paint whatever moves, so a room is never held
   behind the density of a picture that is sharpening, and a scene that never goes calm still gets it
@@ -105,10 +111,13 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   value** (a sensor's reading with its unit, fitted to the label) and is hidden for an empty slot
   ([Info](docs/user/panels/tools.md#info), [Clock](docs/user/panels/backgrounds.md#clock),
   [Camera](docs/user/panels/entities.md#camera))
-- Clock and Weather: the time area is drawn in **capitals only** — the cycle card's big text and the
-  date line paired with it, dates and entry values alike — because a lowercase letter's descender
-  reaches out of its line and the date line's box sits on the time widget's, so the tail of a `Monday`
-  was drawn into the big time (`MONDAY, 01.01.`; the fitting measures the capitals that are drawn)
+- Clock and Weather: the **date line is drawn in capitals only** (`MONDAY, 01.01.`) while the big text
+  keeps the case of its value, and a big text holding a lowercase letter is drawn at most in font 6 —
+  a lowercase letter's descender reaches out of its line and the date line's box sits on the time
+  widget's, so the tail of a `Monday` was drawn into the big time
+  ([Background Panels](docs/user/panels/backgrounds.md#cycle-cards))
+- Display: TFT **1.2.4** moves the landscape **Clock** panel's big time and the date line under it 5 px
+  down, leaving more room between them and the top line above
   ([Background Panels](docs/user/panels/backgrounds.md#cycle-cards))
 - Display: a picture travels **denser and in longer slices** on a firmware that reports draw format 3 —
   each rectangle is one base-62 number (nine bits per coordinate, then the RGB565 colour: under ten
@@ -119,6 +128,12 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Fixed
 
+- Panel: **Clock Two** reads in German the way German counts — *ES IST FÜNF VOR HALB ZWEI* at :25 and
+  *ES IST FÜNF NACH HALB ZWEI* at :35 instead of lighting *vor* and *nach* at once, *VIERTEL VOR* on
+  the three-quarter mark instead of *DREIVIERTEL VOR*, and *EIN UHR* on the full hour. A render writes
+  the whole letter matrix again, so a command the display lost in a buffer overflow no longer leaves a
+  letter dark or lit until the panel is opened again
+  ([#139](https://github.com/happydasch/nspanel_haui/issues/139), [Panel Clock Two](docs/user/panels/backgrounds.md#clocktwo))
 - Display: the **idle button** stays on a **Grid** home panel whose items paginate — pagination claims
   the inner-right header slot, so the notifications button fell back onto the idle button's slot, where
   it is hidden while the queue is empty and the sleep button vanished. The slot is shared now: the bell

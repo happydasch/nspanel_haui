@@ -135,6 +135,17 @@ class Card(NamedTuple):
     item: HAUIItem | None = None
 
 
+#: The largest font a card whose text holds a lower-case letter is drawn in: a display
+#: font as tall as its widget leaves the letter's tail outside the box, where the date
+#: line's box overlaps it.  Font 6 keeps that tail inside.
+LOWERCASE_FONT = 6
+
+
+def _has_lowercase(text: str) -> bool:
+    """Whether *text* holds a letter in lower case, which may reach below its line."""
+    return text != text.upper()
+
+
 class CycleCardsMixin:
     """Rotate ``tTime``/``tDate`` through the panel's cycle cards.
 
@@ -286,10 +297,9 @@ class CycleCardsMixin:
     def _render_cycle_card(self) -> None:
         """Draws the current card into ``tTime`` and the line paired with it.
 
-        Both widgets are drawn in capitals only: their boxes overlap in both HMIs,
-        so a lowercase letter's descender, which reaches out of its line, would be
-        drawn into the other widget's text.  The fitting runs on the capitals that
-        are drawn, which are the wider form.
+        The card's text keeps the case it is read in, and a lower-case letter caps the
+        font it is drawn in (``_fit_card``): the date line's box overlaps the big text's
+        in both HMIs, so a descender has to stay inside the widget.
         """
         main_texts, sub_text = self._card_texts(self._cycle_cards[self._current_card_index])
         boxes = self.CARD_BOXES["portrait" if self.app.device.is_portrait else "landscape"]
@@ -297,7 +307,7 @@ class CycleCardsMixin:
         time_box, date_box = boxes[t_time.name], boxes[t_date.name]
         self.set_component_text_color(t_time, self.get_color("text"))
         self.set_component_text_color(t_date, self.get_color("text"))
-        main_text, font = self._fit_card([text.upper() for text in main_texts], time_box)
+        main_text, font = self._fit_card(main_texts, time_box)
         if font != self._time_font:
             self.send_cmd(f"{t_time.name}.font={font}")
             self._time_font = font
@@ -317,17 +327,23 @@ class CycleCardsMixin:
     def _fit_card(texts: list[str], card_box: CardBox) -> tuple[str, int]:
         """The first of *texts* that fits the widget, and the font to draw it in.
 
-        Every form is tried in the widget's font, then in each smaller font
-        (display fonts grow with their id), so a card is drawn smaller rather
-        than cut.  A font without a glyph for one of the characters is skipped:
-        the big fonts hold Latin-1 only ("zamknięta" needs a smaller one).  Only
-        when even font 0 is too large is the last form cut, in the widget's font.
+        Every form is tried in the largest font its text allows, then in each smaller
+        font (display fonts grow with their id), so a card is drawn smaller rather
+        than cut.  A lower-case letter reaches below its line, out of a box the font
+        fills, so a text holding one stops at ``LOWERCASE_FONT``: the clock's font 7
+        fills its big time widget whole, and the date line's box sits on it.  A font
+        without a glyph for one of the characters is skipped: the big fonts hold
+        Latin-1 only ("zamknięta" needs a smaller one).  Only when even font 0 is too
+        large is the last form cut, in the font it is drawn in.
         """
-        for font in range(card_box.font, -1, -1):
+        top = card_box.font
+        if any(_has_lowercase(text) for text in texts):
+            top = min(top, LOWERCASE_FONT)
+        for font in range(top, -1, -1):
             for text in texts:
                 if has_glyphs(text, font) and fits_line(text, font, card_box.box):
                     return text, font
-        return fit_line(texts, card_box.font, card_box.box), card_box.font
+        return fit_line(texts, top, card_box.box), top
 
     def _card_texts(self, card: Card) -> tuple[list[str], str]:
         """The card's big text, preferred form first, and the line below it."""

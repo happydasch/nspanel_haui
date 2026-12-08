@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -120,6 +121,12 @@ BUSY_RETRY_INTERVAL: Final = 0.1
 #: plan and a fence - and only the panel says which of them dominates, so the
 #: stream measures all of them and reports.
 STREAM_SUMMARY_INTERVAL: Final = 30.0
+#: Seconds the rate the diagnostics report is measured over: the same window the summary
+#: line uses, so the card and the log cannot disagree about a frame rate. A preset's rate
+#: is the slowest a frame is paced at, not what it achieves (``_pace``), so a mean since
+#: the stream started says nothing about now - it carries the arrival's seconds and every
+#: second the display was dark.
+RATE_WINDOW: Final = STREAM_SUMMARY_INTERVAL
 #: The ways a frame does not reach the panel, as ``_frame_status`` and ``_send``
 #: name them: the display was painting, the display was dark, the picture moved
 #: while the frame was planned, or the panel refused the draw.
@@ -236,6 +243,9 @@ class _Stats:
         self.frames = 0
         self.completed = 0
         self.unchanged = 0
+        #: When each draw was confirmed, newest last and pruned to ``RATE_WINDOW``: a
+        #: rate is draws over a window of time, not over a stream's whole life.
+        self._drawn: deque[float] = deque()
         #: What the stream's own work cost: the fills it sent, the camera's
         #: snapshots and their time, its plans and their time, and the fences the
         #: panel answered them with.
@@ -317,9 +327,29 @@ class _Stats:
             Whether this was the stream's first completed draw.
         """
         with self._lock:
+            now = monotonic()
             self.completed += 1
             self.ack_ms += seconds * 1000.0
+            self._drawn.append(now)
+            while self._drawn and self._drawn[0] <= now - RATE_WINDOW:
+                self._drawn.popleft()
             return self.completed == 1
+
+    def rate(self, seconds: float) -> float:
+        """Draws the panel confirmed a second over the last ``seconds``.
+
+        Args:
+            seconds: The window to count them in - the stream's age where that is
+                shorter, at most ``RATE_WINDOW``, beyond which the pruned history says
+                nothing.
+
+        Returns:
+            Confirmed draws a second, 0.0 before the stream has drawn anything.
+        """
+        with self._lock:
+            now = monotonic()
+            drawn = sum(1 for stamp in self._drawn if stamp > now - seconds)
+        return drawn / seconds if seconds > 0 else 0.0
 
     def note_lost(self, outcome: str) -> None:
         """Count a frame the stream did not paint, by the outcome that says why.
@@ -566,8 +596,20 @@ class CameraStream:
 
     @property
     def age(self) -> float:
-        """Seconds since this stream started, which its frame rate is averaged over."""
+        """Seconds since this stream started."""
         return monotonic() - self._started_at
+
+    @property
+    def rate(self) -> float:
+        """Confirmed draws a second, over the last ``RATE_WINDOW`` or the stream's age.
+
+        The number a picture quality is judged on, and the one the Diagnostics card shows
+        against the quality's own. It is a window, not a mean since the stream started: the
+        arrival, a dark display and a camera that stopped answering are seconds without
+        draws, and averaging them in hid what the panel is doing now - at Medium the
+        lifetime mean was a fifth below the rate the stream had been running at a minute in.
+        """
+        return self._stats.rate(min(RATE_WINDOW, self.age))
 
     async def async_start(self) -> None:
         """Begin streaming, replacing whatever this panel was streaming before.
@@ -1484,9 +1526,9 @@ def stream_snapshot(app: NSPanelHAUI) -> dict[str, Any] | None:
 
     Returns:
         The camera it draws, the rectangle, the rate the page asked for against the
-        one it achieved as confirmed draws, the cell size the display is at against
-        the one the page gave it, what a frame costs (``averages``) and every frame
-        it counted (``counters``).
+        one it achieved as confirmed draws over the last ``rate_window`` seconds, the
+        cell size the display is at against the one the page gave it, what a frame
+        costs (``averages``) and every frame it counted (``counters``).
     """
     stream = stream_for(app)
     if stream is None:
@@ -1499,10 +1541,12 @@ def stream_snapshot(app: NSPanelHAUI) -> dict[str, Any] | None:
         "rect": {"x": rect.x, "y": rect.y, "w": rect.w, "h": rect.h},
         # A page asks for a rate and a cell size; a busy scene is what makes the
         # panel miss the first and coarsen the second. The rate is the draws the
-        # panel confirmed: an accepted frame may still be painting, and a still
-        # one (`unchanged`) paints nothing and must not count as a frame achieved.
+        # panel confirmed in the last ``rate_window`` seconds: an accepted frame may
+        # still be painting, and a still one (`unchanged`) paints nothing and must
+        # not count as a frame achieved.
         "fps": stream.fps,
-        "rate": round(counters["completed"] / age, 2) if age > 0 else 0.0,
+        "rate": round(stream.rate, 2),
+        "rate_window": round(min(RATE_WINDOW, age), 1),
         "age": round(age, 1),
         "cell": stream.planner.cell,
         "requested_cell": stream.settings.cell,

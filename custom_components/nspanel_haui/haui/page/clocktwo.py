@@ -95,18 +95,12 @@ MATRIX_WORDS: dict[str, dict] = {
         "past": [40, 41, 42, 43],  # nach
         "five-u": [7, 8, 9, 10],  # fünf
         "ten-u": [11, 12, 13, 14],  # zehn
-        "quarter-u": {
-            "past": [26, 27, 28, 29, 30, 31, 31, 32],  # viertel
-            "to": [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 31, 32],  # dreiviertel
-        },
-        "twenty-u": {
-            "*": [15, 16, 17, 18, 19, 20, 21],  # zwanzig
-            ("five-u", "past"): [33, 34, 35, 44, 45, 46, 47],  # vor halb
-            ("five-u", "to"): [40, 41, 42, 43, 44, 45, 46, 47],  # nach halb
-        },
+        "quarter-u": [26, 27, 28, 29, 30, 31, 32],  # viertel, in dreiviertel
+        "twenty-u": [15, 16, 17, 18, 19, 20, 21],  # zwanzig
         "half-u": [44, 45, 46, 47],  # halb
         #
-        "one": [55, 56, 57, 58],  # eins
+        # ein uhr, but halb eins and viertel vor eins
+        "one": {"oclock": [55, 56, 57], "*": [55, 56, 57, 58]},
         "two": [62, 63, 64, 65],  # zwei
         "three": [66, 67, 68, 69],  # drei
         "four": [73, 74, 75, 76],  # vier
@@ -216,19 +210,38 @@ HOUR_WORDS = [
     "eleven",
 ]
 
-MINUTE_RANGES = [
-    (5, 10, ["five-u", "past"]),
-    (10, 15, ["ten-u", "past"]),
-    (15, 20, ["quarter-u", "past"]),
-    (20, 25, ["twenty-u", "past"]),
-    (25, 30, ["twenty-u", "five-u", "past"]),
-    (30, 35, ["half-u"]),
-    (35, 40, ["twenty-u", "five-u", "to"]),
-    (40, 45, ["twenty-u", "to"]),
-    (45, 50, ["quarter-u", "to"]),
-    (50, 55, ["ten-u", "to"]),
-    (55, 60, ["five-u", "to"]),
-]
+MINUTE_RANGES: dict[str, list[tuple[int, int, list[str]]]] = {
+    "en": [
+        (5, 10, ["five-u", "past"]),
+        (10, 15, ["ten-u", "past"]),
+        (15, 20, ["quarter-u", "past"]),
+        (20, 25, ["twenty-u", "past"]),
+        (25, 30, ["twenty-u", "five-u", "past"]),
+        (30, 35, ["half-u"]),
+        (35, 40, ["twenty-u", "five-u", "to"]),
+        (40, 45, ["twenty-u", "to"]),
+        (45, 50, ["quarter-u", "to"]),
+        (50, 55, ["ten-u", "to"]),
+        (55, 60, ["five-u", "to"]),
+    ],
+    # German counts to the coming half hour, so :25 is "fünf vor halb zwei"
+    # and :35 "fünf nach halb zwei": one of vor/nach, never both. The
+    # three-quarter mark keeps VIERTEL and says vor.
+    "de": [
+        (5, 10, ["five-u", "past"]),
+        (10, 15, ["ten-u", "past"]),
+        (15, 20, ["quarter-u", "past"]),
+        (20, 25, ["twenty-u", "past"]),
+        (25, 30, ["five-u", "to", "half-u"]),
+        (30, 35, ["half-u"]),
+        (35, 40, ["five-u", "past", "half-u"]),
+        (40, 45, ["twenty-u", "to"]),
+        (45, 50, ["quarter-u", "to"]),
+        (50, 55, ["ten-u", "to"]),
+        (55, 60, ["five-u", "to"]),
+    ],
+}
+MINUTE_RANGES["pl"] = MINUTE_RANGES["en"]  # Polish counts from the hour too
 
 INDEX_LETTER_START = 2
 INDEX_LETTER_LENGTH = 110
@@ -393,9 +406,13 @@ class ClockTwoPage(HAUIPage):
             self.COMPONENTS.t_notif.name,
             visible=self._show_notifications,
         )
-        self.init_interface(panel)
 
     def render_panel(self, panel: HAUIPanel) -> None:
+        # The whole matrix again, not only the letters that changed: a command
+        # the display lost — a Nextion RX overflow — leaves a letter dark or
+        # lit, and the tick's delta would never correct it. A render is where
+        # that is repaired.
+        self.write_matrix()
         self.update_interface()
         self.app.controller["notification"].blinker.refresh()
 
@@ -404,7 +421,12 @@ class ClockTwoPage(HAUIPage):
 
     # clock
 
-    def init_interface(self, panel: HAUIPanel) -> None:
+    def write_matrix(self) -> None:
+        """Write the whole letter matrix: every letter's text and unlit colour.
+
+        Every render starts here, so nothing a lost command left behind on the
+        display survives it.
+        """
         pattern = re.compile(r"\[([^\]]+)\]|.")
         self._clock_letters = [
             (match.group(1) if match.group(1) else match.group(0)) or ""
@@ -512,7 +534,7 @@ class ClockTwoPage(HAUIPage):
         if self._show_intro_text or (minutes < 5 and self._show_intro_text_full_hour):
             words += ["it-is"]
         # set minutes
-        for start, end, range_words in MINUTE_RANGES:
+        for start, end, range_words in MINUTE_RANGES[self._clock_language]:
             if start <= minutes < end:
                 words += range_words
                 break

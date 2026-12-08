@@ -36,6 +36,8 @@ class Blinker:
 
     def __init__(self) -> None:
         self.callback: Any = None
+        #: whether a notification nobody read yet is waiting
+        self.new_notifications = False
 
     def refresh(self) -> None:
         if self.callback is not None:
@@ -153,6 +155,8 @@ class PageApp:
         self.entities = entities
         self.theme = Theme()
         self.temperature_unit = temperature_unit
+        #: Home Assistant's time zone; a page that draws the time reads it.
+        self.timezone = "UTC"
         self.listeners: list[tuple[str, str | None]] = []
         self.ticks: dict[str, list[Any]] = {}
         controller = controller or Controller()
@@ -246,6 +250,10 @@ class PageApp:
 
     def get_temperature_unit(self) -> str:
         return self.temperature_unit
+
+    def get_timezone(self) -> str:
+        """Home Assistant's time zone; a test that cares about the time sets it."""
+        return self.timezone
 
     def subscribe_tick(self, period: str, cb: Any) -> None:
         self.ticks.setdefault(period, []).append(cb)

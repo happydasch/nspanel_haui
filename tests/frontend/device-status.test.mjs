@@ -199,7 +199,7 @@ const streaming = {
   camera_stream: {
     entity: 'camera.front_door',
     rect: { x: 65, y: 68, w: 320, h: 240 },
-    fps: 3, rate: 1.4, age: 27,
+    fps: 3, rate: 1.4, rate_window: 27, age: 27,
     cell: 4, requested_cell: 3, band: 28,
     fills: 312, snapshot_ms: 180, plan_ms: 6, ack_ms: 240,
     frames: 40, completed: 38, unchanged: 9, busy: 3, idle: 1, stale: 2, failed: 1,
@@ -218,12 +218,29 @@ test('a camera stream shows what a picture quality is judged by', () => {
 
   assert.ok(view.includes('haui-diag-tile-wide'), 'the stream reads across the card');
   assert.ok(view.includes('Camera stream'));
-  assert.ok(view.includes('1.4 of 3 fps'), 'the rate it manages against the one it asked for');
+  assert.ok(view.includes('1.4 fps'), 'the rate the panel is achieving');
+  assert.ok(view.includes('3 fps or more'), 'next to the quality that asks for it');
   assert.ok(view.includes('Front door'), 'the camera by name, not its entity id');
   assert.ok(view.includes('4 px, coarsened from 3 px'), 'and the coarsening said in words');
   assert.match(view, /Frames dropped<\/dt><dd class=is-warning>7/, 'every frame it lost, by why');
   assert.ok(view.includes('312') && view.includes('180 ms') && view.includes('240 ms'));
   assert.equal(diagnosticsModel(streaming).stream.frames, 40);
+});
+
+test('a stream faster than its quality reads as a rate, not as an overshoot', () => {
+  // A quality's rate is the slowest a frame is paced at, so a stream that beats it is
+  // doing what it should: the tile shows the rate it achieves and names the quality
+  // beside it, because "9.2 of 3 fps" read as if the stream had gone wrong.
+  const faster = {
+    ...streaming,
+    camera_stream: { ...streaming.camera_stream, fps: 3, rate: 9.2, cell: 3, requested_cell: 3 },
+  };
+  const view = markup(deviceDiagnostics({ status: faster, hass: cameraHass, expanded: true }));
+
+  assert.ok(view.includes('9.2 fps'), 'the rate it is achieving');
+  assert.ok(view.includes('3 fps or more'), 'and the rate its quality guarantees');
+  assert.ok(!view.includes('9.2 of 3'), 'never as a comparison it appears to fail');
+  assert.ok(!view.includes('coarsened'), 'a picture at its own block size has no warning');
 });
 
 test('a panel that is not streaming shows no camera tile', () => {
@@ -239,12 +256,13 @@ test('a stream with nothing drawn yet says so instead of a rate', () => {
   };
   const view = markup(deviceDiagnostics({ status: starting, hass: cameraHass, expanded: true }));
   assert.ok(view.includes('Starting'), 'the first whole paint is still running');
-  assert.ok(!view.includes('0.0 of 3 fps'), 'an accepted frame is not a frame achieved');
+  assert.ok(!view.includes('0.0 fps'), 'an accepted frame is not a frame achieved');
 });
 
 test('the copied report carries the camera stream, without the entity id', () => {
   const report = diagnosticsReport('kitchen', streaming);
-  assert.ok(report.includes('Camera stream: camera.<entity>, 1.4 of 3 fps'));
+  assert.ok(report.includes('Camera stream: camera.<entity>, 1.4 fps over the last 27s, up 27s'),
+    'the window the rate was taken over, and how long the stream has run');
   assert.ok(report.includes('4 px cells (coarsened from 3)'), 'the density it settled on');
   assert.ok(report.includes('Per frame: 312 fills, snapshot 180 ms, plan 6 ms, draw 240 ms'));
   assert.ok(report.includes('40 accepted, 38 confirmed, 9 still'), 'and every way a frame was lost');

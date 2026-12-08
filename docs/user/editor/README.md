@@ -82,7 +82,8 @@ The header icon is a green check or an alert with the number of issues: the pane
   link as a `Display link: … bps` line.
 
 While a camera stream runs, the card carries a **Camera stream** group as well: the frames a second
-the panel confirmed against the rate its **Picture quality** asks for, the block size the display is
+the panel confirmed over the last 30 seconds, the **Picture quality** that asks for its own rate (the
+slowest the stream is paced at, so it is usually beaten), the block size the display is
 at against the one the page gave it, what a frame costs (**Fills a frame**, **Snapshot**, **Plan**,
 **Draw time**), and the **Still frames** and **Frames dropped** counters. They are the numbers
 **Copy report** puts in a bug report ([Camera panel](../panels/entities.md#camera)). In **Simulated**

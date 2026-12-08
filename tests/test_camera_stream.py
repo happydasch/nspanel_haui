@@ -1375,7 +1375,8 @@ def test_the_diagnostics_rate_counts_confirmed_draws_not_accepted_frames():
 
     ``frames`` counts every accepted frame, a still one included and one that may
     still be in flight; ``rate`` is the draws the panel confirmed over the stream's
-    own age, which is what the Diagnostics card compares with the quality's rate.
+    own age while that is shorter than the rate's window, which is what the
+    Diagnostics card compares with the quality's rate.
     """
     app = _app()
     stream = _stream(app)
@@ -1390,6 +1391,39 @@ def test_the_diagnostics_rate_counts_confirmed_draws_not_accepted_frames():
     assert snapshot is not None
     assert snapshot["frames"] == 90 and snapshot["completed"] == 30
     assert snapshot["rate"] == 3.0, "30 confirmed draws in 10 s"
+    assert snapshot["rate_window"] == 10.0, "the stream is younger than the window"
+
+
+def test_the_diagnostics_rate_is_the_last_window_not_the_stream_s_whole_life(monkeypatch):
+    """A rate is draws over recent seconds: a mean since the stream began hides them.
+
+    A stream that drew thirty frames in its first half minute and nothing since has
+    achieved a rate of zero, not one that keeps sliding towards it as the minutes
+    pass - which is what a stream showing a still scene, a dark display or a camera
+    that stopped answering would otherwise report while it is drawing again.
+    """
+    app = _app()
+    stream = _stream(app)
+    clock = [camera_stream.monotonic()]
+    monkeypatch.setattr(camera_stream, "monotonic", lambda: clock[0])
+    stream._started_at = clock[0]
+    for _ in range(24):
+        stream._stats.note_completed(0.0)
+    clock[0] += 60.0
+
+    stalled = camera_stream.stream_snapshot(app)
+
+    assert stalled is not None
+    assert stalled["age"] == 60.0 and stalled["completed"] == 24
+    assert stalled["rate"] == 0.0, "no draw in the last 30 s"
+    assert stalled["rate_window"] == 30.0, "the window, not the stream's life"
+
+    for _ in range(6):
+        stream._stats.note_completed(0.0)
+    resumed = camera_stream.stream_snapshot(app)
+
+    assert resumed is not None
+    assert resumed["rate"] == pytest.approx(6 / 30.0), "six draws in the window"
 
 
 def test_the_status_payload_carries_the_stream_with_the_rest_of_the_panel_state():

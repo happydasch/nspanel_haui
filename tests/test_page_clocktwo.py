@@ -1,13 +1,15 @@
 """Clocktwo (word clock) page."""
 
 import datetime
+import re
 
+import pytest
 from support.page_app import PageApp
 
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
 from custom_components.nspanel_haui.haui.mapping.background import BACKGROUNDS
 from custom_components.nspanel_haui.haui.mapping.color import Theme
-from custom_components.nspanel_haui.haui.page.clocktwo import ClockTwoPage
+from custom_components.nspanel_haui.haui.page.clocktwo import MATRIX, ClockTwoPage
 from custom_components.nspanel_haui.haui.utils.color import contrast_ratio
 
 
@@ -19,16 +21,86 @@ def _page(app: PageApp) -> ClockTwoPage:
     return ClockTwoPage(app, {"page_id": ClockTwoPage.DESCRIPTOR.page_id})
 
 
-def test_init_interface_draws_the_entire_word_clock_matrix():
+def _letters(language: str) -> list[str]:
+    """The alphabet a matrix spells, one entry per letter widget."""
+    return [
+        match.group(1) if match.group(1) else match.group(0)
+        for match in re.finditer(r"\[([^\]]+)\]|.", MATRIX[language])
+    ]
+
+
+def _phrase(page: ClockTwoPage, when: datetime.datetime, language: str) -> str:
+    """What the lit letters of a time read, a space wherever the words leave a gap."""
+    active, _specials, _words = page.get_matrix_from_time(when)
+    letters = _letters(language)
+    text = ""
+    for index, lit in enumerate(active):
+        if not lit:
+            continue
+        text += (" " if index and not active[index - 1] else "") + letters[index]
+    return text
+
+
+def test_a_render_writes_the_whole_matrix_again():
+    """A command the display lost leaves a letter dark or lit; a render repairs it."""
     app = PageApp({})
     page = _page(app)
-    panel = _panel(app)
-    page.read_options(panel)
+    page.set_panel(_panel(app))
+    app.cmds.clear()
 
-    page.init_interface(panel)
+    page.refresh_panel()
 
-    assert len(app.cmds) == (110 + 4) * 2
-    assert app.cmds[:2] == [f"l1.pco={app.theme.get('component_background')}", 'l1.txt="I"']
+    texts = [cmd for cmd in app.cmds if re.fullmatch(r"[ls]\d+\.txt=.*", cmd)]
+    colors = [cmd for cmd in app.cmds if re.fullmatch(r"[ls]\d+\.pco=\d+", cmd)]
+    assert len(texts) == 110 + 4
+    assert len(colors) == 110 + 4
+
+
+@pytest.mark.parametrize(
+    ("hour", "minute", "expected"),
+    [
+        (13, 0, "ES IST EIN UHR"),
+        (13, 5, "ES IST FÜNF NACH EINS"),
+        (13, 10, "ES IST ZEHN NACH EINS"),
+        (13, 15, "ES IST VIERTEL NACH EINS"),
+        (13, 20, "ES IST ZWANZIG NACH EINS"),
+        (13, 25, "ES IST FÜNF VOR HALB ZWEI"),
+        (13, 30, "ES IST HALB ZWEI"),
+        (13, 35, "ES IST FÜNF NACHHALB ZWEI"),
+        (13, 40, "ES IST ZWANZIG VOR ZWEI"),
+        (13, 45, "ES IST VIERTELVOR ZWEI"),
+        (13, 50, "ES IST ZEHN VOR ZWEI"),
+        (13, 55, "ES IST FÜNF VOR ZWEI"),
+    ],
+)
+def test_german_reads_the_time_the_way_german_counts(hour, minute, expected):
+    """One of vor/nach, never both, and the three-quarter mark keeps VIERTEL.
+
+    German counts to the coming half hour: :25 is "fünf vor halb zwei" and :35
+    "fünf nach halb zwei". NACH and HALB are neighbours in the row, and so are
+    DREIVIERTEL's VIERTEL and VOR, so those runs read joined.
+    """
+    app = PageApp({})
+    page = _page(app)
+    page.read_options(_panel(app, {"clock_language": "de"}))
+
+    assert _phrase(page, datetime.datetime(2026, 1, 1, hour, minute), "de") == expected
+
+
+def test_the_half_hour_phrases_lit_their_own_half_hour_word():
+    """A stray VOR next to NACH is what read as "fünf vor nachhalb"."""
+    app = PageApp({})
+    page = _page(app)
+    page.read_options(_panel(app, {"clock_language": "de"}))
+
+    before, _specials, _words = page.get_matrix_from_time(datetime.datetime(2026, 1, 1, 13, 25))
+    after, _specials, _words = page.get_matrix_from_time(datetime.datetime(2026, 1, 1, 13, 35))
+
+    vor, nach, halb = range(33, 36), range(40, 44), range(44, 48)
+    assert all(before[index] for index in [*vor, *halb])
+    assert not any(before[index] for index in nach)
+    assert all(after[index] for index in [*nach, *halb])
+    assert not any(after[index] for index in vor)
 
 
 def test_intro_text_full_hour_default_matches_descriptor():

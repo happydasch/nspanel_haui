@@ -273,7 +273,7 @@ The quality sets what the picture is drawn at and how often a frame arrives:
 | **Medium** | 3-pixel blocks | 8-pixel blocks | 3 frames a second at least | the default: a recognisable picture that keeps up |
 | **Low** | 6-pixel blocks | the picture's own blocks | 6 frames a second at least | a large picture, or a camera that pans |
 
-The frames a second is a ceiling on the rate, not a schedule: a frame's pass is followed by the next one
+The frames a second is the **slowest** a frame is paced at, not a schedule: a frame's pass is followed by the next one
 as soon as it is drawn and the display is free again, so a scene whose blocks change little comes back
 sooner than the quality's number — up to ten frames a second — and one whose frame needs everything the
 panel gives it comes back exactly on it. What the panel spends is the same either way: 650 blocks a
@@ -333,8 +333,8 @@ What to expect:
   and a frame that arrives while the display is still busy is skipped; the one after it follows as
   soon as the display is free.
 - **The numbers are in the editor.** While the picture runs, the device's **Diagnostics** card shows
-  the frames a second it manages against the ones the quality aims for, what a frame costs, and the
-  block size the picture was drawn at.
+  the frames a second the panel confirmed over the last 30 seconds beside the quality that asks for
+  its own rate, what a frame costs, and the block size the picture was drawn at.
 - **The magnifier** shows the picture over the whole content below the header and hides the shortcut
   buttons and the labels under them. An enlarged picture does not time out or dim, and the area the
   small layout leaves goes back to the page background.

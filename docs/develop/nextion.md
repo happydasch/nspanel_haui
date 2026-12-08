@@ -168,7 +168,7 @@ camera stream camera.front_door: 1.4 fps, 312 fills, snapshot 180 ms, plan 6 ms,
 | `cell` | The cell the picture is *drawn* at: the quality's own, or the finest cell its one-time budget could afford (a busy photograph lands a cell or two coarser, evenly). |
 | `detail` | What the refinement of the picture is doing: `pending` (it comes with the next calm frame, or it is being laid down a band at a time - `DeltaPlanner.refining`), `added` (the picture has the detail its quality names), or `skipped` (its detail would cost more than the refinement may spend). The card shows it beside the block size, so a picture coarser than its quality is explainable without the log. |
 
-The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its means run over the whole stream where the line's cover one window — `fps` there is `completed / age`, the confirmed draws the stream has kept since it started. `frames` is not that number: it counts every frame the panel accepted, including one that is still painting and a still one that sent nothing (`unchanged`). The counters are written by the loop and the worker and read by the diagnostics, so `_Stats` takes a lock around every write and read; a window and a report never see half a total. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
+The same numbers are in the device's diagnostics (`camera_stream` in `diagnostics.py`) and in the editor's Diagnostics card, which is what to paste into an issue. The card reads the stream from the panel's status payload (`camera_stream.stream_snapshot`), so it costs no poll of its own, and its `rate` is the same window the line reports — confirmed draws over the last `RATE_WINDOW` seconds (30 s), or over the stream's age while that is shorter — where its means run over the whole stream. A rate is not `completed / age`: the arrival, a dark display and a camera that stopped answering are seconds without draws, and a mean since the stream started reported a fifth of the rate a stream was achieving minutes later. `frames` is not that number either: it counts every frame the panel accepted, including one that is still painting and a still one that sent nothing (`unchanged`). The counters are written by the loop and the worker and read by the diagnostics, so `_Stats` takes a lock around every write and read; a window and a report never see half a total. Before changing a preset, read one line per quality on the scene the panel really shows: a calm scene and a panning one differ by an order of magnitude, and only the panning one says anything about a rate.
 
 `make stream-preview` does that without a panel: it plays a clip through the same planner, on the display's own fill rate, and writes an animation paced by the passes plus a sheet of moments (`scripts/camera_stream/README.md`). A frame that arrives while the display paints is dropped there too, so a preset that is too fine looks like the slideshow it is.
 
@@ -408,12 +408,13 @@ what a display waits for when nothing else is running, so both overlap the paint
   picture waits for the panel's acknowledgement, not for the frame's slot.
 - **The next frame is paced on the pass that was just sent** (`_pace`): its slot is that pass's own
   fills at the display's rate, never more than the interval its quality names and never less than
-  `MAX_FPS`. A preset's `fps` is therefore a ceiling on the *rate*, not a floor under the sleep: on a
-  moving scene High's passes cost 0.6 s of a 1 s slot and Medium's 0.26 s of 0.33 s, and sleeping the
-  rest left the panel idle for a quarter to two fifths of every frame. A frame that found nothing to
-  paint keeps the quality's interval - it is a camera poll, not a pass, and polling at `MAX_FPS` would
-  cost a snapshot ten times a second on a still picture. The display's work stays under
-  `FILLS_PER_SECOND` either way, because a pass never exceeds the budget its slot names.
+  `MAX_FPS`. A preset's `fps` is therefore the **slowest** a frame is paced at, not a schedule it
+  is held to: on a moving scene High's passes cost 0.6 s of a 1 s slot and Medium's 0.26 s of
+  0.33 s, and sleeping the rest left the panel idle for a quarter to two fifths of every frame, so
+  a stream now runs as fast as its own passes allow, up to ten frames a second. A frame that found
+  nothing to paint keeps the quality's interval - it is a camera poll, not a pass, and polling at
+  `MAX_FPS` would cost a snapshot ten times a second on a still picture. The display's work stays
+  under `FILLS_PER_SECOND` either way, because a pass never exceeds the budget its slot names.
 
 Planning a 320x240 rectangle costs 3-17 ms for a delta and up to 98 ms for the picture itself at High,
 3-19 ms at Medium, on the development machine - against a paint of 1 s and 0.33 s: the CPU is not the

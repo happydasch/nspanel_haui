@@ -8,16 +8,18 @@ exact instruction strings.
 from __future__ import annotations
 
 import io
-import math
 import random
 
 import pytest
 from PIL import Image, ImageDraw
 
 from custom_components.nspanel_haui.haui.picture import image_program
-from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
+from custom_components.nspanel_haui.haui.picture.cells import cell_colours, grid_shape
 from custom_components.nspanel_haui.haui.picture.draw_wire import (
     DRAW_SLICE_CHARS,
+    DRAW_SLICE_CHARS_PACKED,
+    pack_run,
+    pack_run_compact,
     program_slices,
 )
 from custom_components.nspanel_haui.haui.picture.image_program import (
@@ -37,6 +39,7 @@ from custom_components.nspanel_haui.haui.picture.image_program import (
     image_runs,
     program_length,
 )
+from custom_components.nspanel_haui.haui.utils.color import rgb565_to_rgb, rgb_to_rgb565
 
 RED = rgb_to_rgb565((255, 0, 0))
 GREEN = rgb_to_rgb565((0, 255, 0))
@@ -329,13 +332,13 @@ def test_a_photograph_is_merged_into_blocks_not_one_line_per_row():
     then joining only rows that split into the identical columns leaves one fill
     per row wherever that happens - which the display shows as horizontal lines
     across the picture (the camera stream was fixed the same way, and both merge
-    through ``image_program.cover_rectangles``). Rectangles grow down as well as
+    through ``cells.cover_rectangles``). Rectangles grow down as well as
     right, so a run is as tall as the picture allows.
     """
     rect = Rect(0, 0, 160, 160)
     canvas, colour = image_program.fit_image(image_program.decode_image(_grainy(160)), rect)
     cell = 2
-    cells = image_program._cells(canvas, rect.w // cell, rect.h // cell)
+    cells = cell_colours(canvas, grid_shape(rect, cell))
 
     # The cover's tolerance: the band a still picture is drawn within.
     spans = image_program._spans(cells, rect, cell, 16, rgb565_to_rgb(colour))
@@ -545,15 +548,20 @@ def test_the_top_of_the_range_draws_at_the_displays_own_resolution():
 
 
 def test_the_top_of_the_range_is_sent_in_slices_the_panel_can_hold():
-    """However fine ``quality`` asks for, no slice outgrows the panel."""
+    """However fine ``quality`` asks for, no slice outgrows the panel's own cap."""
     (program,) = image_runs(_photo(), Rect(0, 0, 480, 320), budget=MAX_RUN_BUDGET)
 
     assert len(program) <= MAX_RUN_BUDGET
-    slices = program_slices(program)
-    assert len(slices) > 1, "a full-page image at the top of the range needs several calls"
-    assert [run for part in slices for run in part] == program
-    for part in slices:
-        assert program_length(part) <= DRAW_SLICE_CHARS
+    compact = program_slices(program)
+    packed = program_slices(program, max_chars=DRAW_SLICE_CHARS_PACKED, pack=pack_run)
+    assert len(packed) > len(compact), "the same pass needs more calls at 8 000 characters"
+    for slices, pack, cap in (
+        (compact, pack_run_compact, DRAW_SLICE_CHARS),
+        (packed, pack_run, DRAW_SLICE_CHARS_PACKED),
+    ):
+        assert [run for part in slices for run in part] == program
+        for part in slices:
+            assert program_length(part, pack=pack) <= cap
 
 
 def test_the_display_size_follows_the_orientation():
@@ -585,7 +593,7 @@ def _runs_at(data: bytes, rect: Rect, cell: int) -> int:
     """Runs the program at exactly ``cell`` would carry."""
     canvas, colour = image_program.fit_image(image_program.decode_image(data), rect)
     spans = image_program._spans(
-        image_program._cells(canvas, math.ceil(rect.w / cell), math.ceil(rect.h / cell)),
+        cell_colours(canvas, grid_shape(rect, cell)),
         rect,
         cell,
         COLOUR_TOLERANCE,

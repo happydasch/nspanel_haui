@@ -530,6 +530,23 @@ class HAAdapter:
             raise AppStoppedError(self.name) from exc
         return await future
 
+    def run_on_loop(self, coro: Any, *, timeout: float = 10) -> Any:
+        """Await ``coro`` on the Home Assistant event loop and return its result.
+
+        The reverse of ``async_run_on_worker``: off-worker work that needs
+        something Home Assistant only offers as a coroutine - a camera's
+        snapshot (``async_camera_snapshot``) - hands it to the loop and waits for
+        the answer. Call it from a thread that is not the event loop: it blocks.
+
+        Args:
+            coro: The coroutine to run.
+            timeout: Seconds to wait before giving up.
+
+        Raises:
+            TimeoutError: When ``coro`` did not finish within ``timeout``.
+        """
+        return _run_on_loop(self._loop, coro, timeout=timeout)
+
     def run_off_worker(self, fn: Callable[..., Any], *args: Any, timeout: float = 60.0) -> Any:
         """Run blocking work (HTTP, disk) off the worker and return its result.
 

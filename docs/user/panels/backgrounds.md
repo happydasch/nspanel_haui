@@ -42,6 +42,12 @@ entity as an entry to read its state there, and give an entry a **Value** templa
 entity does not state directly, such as `{{ state_attr('weather.home', 'pressure') }} hPa`. In portrait
 the top line is right-aligned beside the icon, so it grows towards the icon as it fills.
 
+The date line is drawn in capitals only, date and entries alike: `21°C  MONDAY, 01.01.`. Its box sits on
+the large text's own box — above the time in landscape, below it in portrait — and a lowercase letter
+reaches below its line, so a descender such as the tail of a `y` would be drawn into the time. The time
+keeps the case it is read in and is drawn at most in font 6 while it holds a lowercase letter, which
+keeps its own tail inside the widget.
+
 ## Clock
 
 <img src="../../assets/screens/landscape/clock.png" alt="clock panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/clock.png" alt="clock panel, portrait" width="142" height="213">
@@ -55,7 +61,7 @@ to 6 buttons.
 | **Background** | Dark Color | See [background](#background). |
 | **Show weather** | On | Show the weather icon. |
 | **Weather icon color** | Color | **Color** colours the icon by condition, **Monochrome** uses the text colour. |
-| **Items** | — | Up to 6 entities shown as buttons at the bottom. |
+| **Items** | — | Up to 6 entities shown as buttons at the bottom, each with its current value in the label under the icon. Tapping anywhere on a shortcut — icon or label — switches the entity or opens its panel. |
 | **Top line** | — | Up to 2 entries on the line above the date, each an icon and a value. |
 | **Date line** | — | Up to 2 entries before the date, each an icon and a value. |
 | **Show notifications** | On | Show the notification bell. |
@@ -88,6 +94,12 @@ time and both temperatures; a panel with a single card never cycles.
 - A temperature card prints the unit its sensor reports, so a sensor in °F reads in °F.
 - The time card always shows the date below the time; **Show date** adds a *separate* date card.
 - With no card turned on, the time card is shown.
+- The card's big text keeps the case of its value: the date card draws `Mon 16`, an entity card's value
+  `heating` stays lower case. The line paired with it is drawn in capitals only, the date line under or
+  above the time included (`MONDAY, 01.01.`): its box overlaps the big text's, so a lowercase descender
+  would be drawn into the other line's text. A big text holding a lowercase letter is drawn at most in
+  font 6, which leaves that descender inside its own widget. The entries on the **Top line** keep their
+  own case.
 - **Cards always fit.** A value that is too wide is shortened step by step: a 12-hour time loses
   AM/PM, `21°C` becomes `21°`, `21.456 °C` becomes `21.5°C` and then `21°C`. If that is not enough a
   smaller font is used, and only a value too wide for the smallest font is cut and ends in `..`.
@@ -98,7 +110,9 @@ time and both temperatures; a panel with a single card never cycles.
 <img src="../../assets/screens/landscape/clocktwo.png" alt="clocktwo panel, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/clocktwo.png" alt="clocktwo panel, portrait" width="142" height="213">
 
 A word clock: a grid of letters lights up the words that spell the time, for example "IT IS HALF PAST
-TWELVE". The time is rounded to 5 minutes; four dots show the extra minutes.
+TWELVE". The time is rounded to 5 minutes; four dots show the extra minutes. German counts to the
+coming half hour — *ES IST FÜNF VOR HALB ZWEI* at 1:25 and *ES IST FÜNF NACH HALB ZWEI* at 1:35 — says
+*VIERTEL VOR* on the three-quarter mark and *EIN UHR* on the full hour.
 
 | Option | Default | Description |
 |--------|---------|-------------|

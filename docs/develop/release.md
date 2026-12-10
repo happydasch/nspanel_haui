@@ -45,7 +45,7 @@ Semantic Versioning, and every version string the tooling writes must parse as P
 | `nextion/nspanel_haui.tft`, `nextion/nspanel_haui_portrait.tft` | the embedded `system.tftVersion` | recompiled in the Nextion Editor |
 
 - `yaml_version` and `tft_version` are independent serials. The firmware reports the latter as `tft_required_version`, so a display fix can require a newer TFT than the firmware it ships with. Never rewrite the TFT version to match the firmware version.
-- `--tft-update` writes the **release** version into `tft_version`, so it is the wrong tool once the display serial has run ahead of the integration: both TFTs carry `1.2.2`, and `python -m scripts.bump_version 0.6.2 --tft-update` would require the older `0.6.2` and send every panel a ~12 MB download whose version counts backwards. Such a change is bumped forward with `python -m scripts.bump_tft_version --version <serial>` (same-length versions only, e.g. `python -m scripts.bump_tft_version --version X.Y.Z`), `tft_version` set to the same value by hand, both TFTs recompiled in the Nextion Editor, and HMI, TFT and `version.yaml` committed together; the run also rewrites the virtual layouts under `frontend/virtual/`, which carry the `tftVersion` text as a widget attribute. `1.2.2` is the current display serial: the next display change bumps it forward (`1.2.3`, `1.3.0`, …), never back to the release number.
+- `--tft-update` writes the **release** version into `tft_version`, so it is the wrong tool once the display serial has run ahead of the integration: both TFTs carry `1.2.4`, and `python -m scripts.bump_version 0.6.3 --tft-update` would require the older `0.6.3` and send every panel a ~12 MB download whose version counts backwards. Such a change is bumped forward with `python -m scripts.bump_tft_version --version <serial>` (same-length versions only, e.g. `python -m scripts.bump_tft_version --version X.Y.Z`), `tft_version` set to the same value by hand, both TFTs recompiled in the Nextion Editor, and HMI, TFT and `version.yaml` committed together; the run also rewrites the virtual layouts under `frontend/virtual/`, which carry the `tftVersion` text as a widget attribute. `1.2.4` is the current display serial: the next display change bumps it forward (`1.2.5`, `1.3.0`, …), never back to the release number.
 - `hub_api_version` is a third, separate number (currently `1.0`, in `esphome/nspanel_haui/version.yaml` and `haui/version.py`). It describes the handshake and event contract, and only an incompatible change to either bumps its major part.
 - A TFT change committed under an unchanged `tft_version` never reaches a panel that already reports that version: `scripts/verify_nextion/check_hmi_bump.py` fails the `tests (3.14)` job when an HMI or a TFT changed against the PR base and `tft_version` did not advance.
 - Stable tags are `vX.Y.Z`, and the prepared notes file is named after the tag. `release.yml` fires on any `v*` tag and its preflight refuses one whose commit is not reachable from `master`, so a tag on a development commit can never become the latest stable release. A manual dispatch works only on a `v*` ref.
@@ -135,10 +135,10 @@ commit the regenerated files in that pull request. It stays out of `make check` 
 
 ```bash
 git switch dev && git pull
-git switch -c release/0.6.2
-python -m scripts.bump_version 0.6.2                      # firmware-only release
-python -m scripts.bump_version 0.6.2 --tft-update         # release with a new TFT
-python -m scripts.bump_version 0.6.2 --check --tft-update # dry run
+git switch -c release/0.6.3
+python -m scripts.bump_version 0.6.3                      # firmware-only release
+python -m scripts.bump_version 0.6.3 --tft-update         # release with a new TFT
+python -m scripts.bump_version 0.6.3 --check --tft-update # dry run
 ```
 
 Every run updates `manifest.json`, `pyproject.toml` and `yaml_version`; only `--tft-update` also writes ESPHome `tft_version` and both HMI `system.tftVersion` values, which is legal only for a same-length version — a length-changing bump needs the Nextion Editor. Recompile both TFTs after `--tft-update`, and merge the prep branch into `dev` (`gh pr create --base dev`, merge commit) so the promotion carries the bump.
@@ -180,8 +180,8 @@ Then tag the merge commit from a checkout of the canonical repository:
 
 ```bash
 git switch master && git pull
-git tag -a v0.6.2 -m "NSPanel HAUI 0.6.2"
-git push origin v0.6.2
+git tag -a v0.6.3 -m "NSPanel HAUI 0.6.3"
+git push origin v0.6.3
 ```
 
 `release.yml` refuses a `v*` tag whose commit is not on `master`, so a tag pushed to a

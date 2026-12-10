@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Wyślij powiadomienie",
-      "description": "Pokaż powiadomienie na panelu z tytułem, wiadomością, ikoną, kolorem ikony, dźwiękiem oraz opcjonalnie obrazem lub kamerą na żywo.",
+      "description": "Pokaż powiadomienie na panelu z tytułem, wiadomością, ikoną, kolorem ikony, dźwiękiem oraz opcjonalnie obrazem lub kamerą, na żywo albo jako jedno zdjęcie.",
       "fields": {
         "device": {
           "name": "Urządzenie",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Kamera",
-          "description": "Kamera wyświetlana na żywo w okienku powiadomienia, dopóki jest otwarte, w jakości obrazu okienka powiadomień. Podaj to albo obraz, nie oba."
+          "description": "Kamera wyświetlana w okienku powiadomienia, dopóki jest otwarte, w wybranej poniżej jakości kamery lub w jakości obrazu okienka powiadomień. Podaj to albo obraz, nie oba."
+        },
+        "camera_mode": {
+          "name": "Tryb kamery",
+          "description": "Na żywo pokazuje kamerę jako ruchomy obraz, dopóki okienko jest otwarte; Zdjęcie wykonuje jedno ujęcie przy otwarciu okienka, więc kamera nie jest zajęta przez czytane powiadomienie."
+        },
+        "camera_quality": {
+          "name": "Jakość kamery",
+          "description": "Jakość obrazu kamery tego powiadomienia: jak drobny jest obraz i, dla kamery na żywo, jak często przychodzi klatka. Puste używa jakości obrazu okienka powiadomień."
         }
       }
     },
@@ -307,7 +315,7 @@
         },
         "quality": {
           "name": "Picture quality",
-          "description": "High, Mid or Low - how sharp the picture is and how often it tries for a new frame. High is a picture at the display's own resolution, about one frame a second, Mid 3 px at three, Low 6 px at six. A panel that cannot keep up draws it coarser by itself, and a calm scene asks the detail back; it never gets sharper than this."
+          "description": "High, Mid or Low - how sharp the picture is and how often it tries for a new frame. High draws one display pixel per block, about one frame a second; Mid 3 px at three frames a second, Low 6 px at six. A picture is drawn in the frame's own colours and at one block size from edge to edge: a frame too busy for the time a picture may take is drawn a block or two coarser, and a panel that cannot keep up spends a pass on what moved and finishes the frame in the passes after it instead of drawing the picture flatter. At High a still picture gets one more pass at two-pixel blocks a few seconds later."
         }
       }
     },

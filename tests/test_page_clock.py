@@ -204,14 +204,14 @@ def test_the_date_line_draws_the_panels_entries_before_the_date(monkeypatch):
     )
 
     line = next(command for command in page.cmds if command.startswith("tDate.txt="))
-    assert line.endswith('  Tue 02 Dec"')
+    assert line.endswith(f'  {page.app.device.format_date().upper()}"')
     assert "21°C" in line
 
 
 def test_the_date_line_is_the_date_alone_without_entries(monkeypatch):
     page = _show(monkeypatch, render_cards=True)
 
-    assert 'tDate.txt="Tue 02 Dec"' in page.cmds
+    assert f'tDate.txt="{page.app.device.format_date().upper()}"' in page.cmds
 
 
 def test_weather_icon_is_hidden_without_a_weather_item(monkeypatch):
@@ -239,6 +239,29 @@ def test_an_item_saved_without_an_entity_is_the_same_empty_place(monkeypatch):
 
     assert "vis bEntity1,0" in page.cmds
     assert 'bEntity2.txt="icon-light.kitchen"' in page.cmds
+
+
+def test_a_shortcut_label_carries_its_items_reading(monkeypatch):
+    """The label under a button is the value the item shows everywhere else."""
+    page = _show(
+        monkeypatch,
+        items=[{"item": "light.kitchen", "value": "On"}, {"item": "sensor.hall", "value": "21°C"}],
+    )
+
+    assert 'tEntity1.txt="On"' in page.cmds
+    assert 'tEntity2.txt="21°C"' in page.cmds
+    assert "vis tEntity1,1" in page.cmds and "vis tEntity2,1" in page.cmds
+
+
+def test_an_empty_shortcut_hides_its_label(monkeypatch):
+    page = _show(
+        monkeypatch,
+        items=[{"item": "light.kitchen", "value": "On"}, {"item": "skip"}],
+    )
+
+    assert "vis tEntity1,1" in page.cmds
+    assert "vis tEntity2,0" in page.cmds
+    assert "vis tEntity3,0" in page.cmds
 
 
 def test_a_skipped_item_is_not_listened_to(monkeypatch):
@@ -291,6 +314,28 @@ def test_item_button_opens_the_items_popup_like_grid(monkeypatch):
     page.callback_function_component("bEntity1", "item")
 
     assert [item.get_item_id() for item in executed] == ["light.kitchen"]
+
+
+def test_a_hotspot_over_a_shortcut_runs_the_same_item(monkeypatch):
+    """The hotspot covers the button and its label: its tap runs the slot's item."""
+    page = _show(monkeypatch, items=[{"item": "light.kitchen"}, {"item": "switch.fan"}])
+    executed = []
+    page.execute_item = executed.append
+
+    page.callback_function_component("oEntity2", "item")
+
+    assert [item.get_item_id() for item in executed] == ["switch.fan"]
+
+
+def test_a_hotspot_follows_its_slot_and_draws_nothing_of_its_own(monkeypatch):
+    """A hotspot goes with the shortcut it covers; it has no text, icon or colour."""
+    page = _show(monkeypatch, items=[{"item": "light.kitchen"}, {"item": "skip"}])
+
+    assert "vis oEntity1,1" in page.cmds
+    assert "vis oEntity2,0" in page.cmds
+    assert "vis oEntity3,0" in page.cmds
+    written = [command for command in page.cmds if command.startswith("oEntity")]
+    assert written == [command for command in written if command.startswith("vis ")], written
 
 
 def test_item_buttons_follow_their_entities_state(monkeypatch):

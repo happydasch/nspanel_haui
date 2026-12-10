@@ -9,6 +9,196 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [0.6.3] — 2026-12-10
+
+### Added
+
+- Notifications: a camera can be shown as **one snapshot** instead of a live stream
+  (`camera_mode: still`), and the notification picks its own **picture quality** (`camera_quality`) —
+  the same `high`/`mid`/`low` presets the Camera panel offers — instead of always using the popup's
+  option, so a doorbell shows the moment it rang without holding the camera
+  ([Notifications](docs/user/actions.md#nspanel_hauisend_notification))
+- Preview: a camera panel's **Simulated** preview streams a moving picture by itself — a new panel's
+  camera names one of the sample world's cameras and no Home Assistant camera answers to that entity,
+  so its stream showed the page's placeholder for ever. The virtual app now answers with the sample
+  world's visitor walking across the same scene the cards draw, so a picture quality can be watched in
+  the editor without a camera and without a panel
+  ([Camera](docs/user/panels/entities.md#camera))
+
+### Changed
+
+- Display: a **Clock or Camera shortcut taps anywhere on it** — a hotspot over each button and the
+  label under it carries the tap the button alone used to answer, so a shortcut no longer has to be
+  aimed at its icon; the portrait rows sit 10 px higher and the portrait **Camera** picture ends
+  above them ([Clock](docs/user/panels/backgrounds.md#clock), [Camera](docs/user/panels/entities.md#camera))
+- Display: the portrait **Grid**'s power button sits in each tile's **top-right corner** instead of
+  beside its icon, so the two no longer overlap on the narrower tile
+  ([Grid](docs/user/panels/grouping.md#grid))
+- Display: the **Row** panel's controls fill their row — in landscape the toggle sits at the row's
+  right edge, where the slider, its value and the cover buttons end, and in portrait the slider is
+  10 px wider with its value and its toggle beside it instead of under it
+  ([Row](docs/user/panels/grouping.md#row))
+- Select popup: the entry in force is **filled with the accent colour** in a single-choice list too, so
+  a reopened fan speed, source or preset list shows its current value the way a room list marks its
+  picks ([Popups](docs/user/panels/popups.md#select))
+- Camera stream: a frame is paced on the pass that was just sent, not on the quality's interval — the
+  next frame follows as soon as the panel has drawn the last one, between a tenth of a second and the
+  quality's own slot, so a scene whose blocks change little is shown faster than the quality's frames a
+  second and a still picture keeps its slower cadence (no snapshot flood)
+  ([Camera](docs/user/panels/entities.md#camera))
+- Editor: the **Camera stream** diagnostics report the frames a second of the **last 30 seconds**
+  instead of an average since the stream began, so the rate the panel is really achieving is not
+  dragged down by the seconds the picture was arriving, the display was dark or the camera was
+  silent — and the quality's own rate is shown beside it as the slowest the stream is paced at, since
+  a stream is expected to beat it rather than to fall short of it
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the refinement is laid down **a band at a time**, a second of fills each, instead of one
+  program of up to forty seconds — the passes in between paint whatever moves, so a room is never held
+  behind the density of a picture that is sharpening, and a scene that never goes calm still gets it
+  (after at most eight passes of movement)
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: **what moves is painted coarse first** — a frame whose moved cells would cost more than
+  half its slot goes out in the quality's 8-pixel blocks, a sixth to a twentieth of the fills the
+  picture's own cells take, and the passes after it paint that area back at the picture's density, so a
+  subject crossing the room arrives at the rate it moves instead of a second per position. Only what
+  moved is coarse: the rest of the picture keeps its detail, *Low* keeps its density throughout, and the
+  summary line counts the washed passes
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a picture arrives in **two** passes instead of four or five — one coarse wash of
+  16-pixel blocks that is up in a seventh of a second, then the picture at the block size its time
+  pays for. The 16- and 8-pixel layers between them are gone: each held the display for its own
+  length while the camera moved on, and the detail they were reaching one step at a time is what the
+  refinement paints once the scene is calm
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the refinement paints the **detail** the coarser picture could not show, not the
+  picture again — a cell is sent only where the block the panel shows for it is further off than a
+  third of the dead band, so a flat sky or a wall costs nothing and a photograph's detail is 467–2 228
+  fills at **High** where the whole picture at two pixels is 13 700. Every block it paints is the finer
+  picture's own colour and every block it leaves is one the coarser picture already showed, so nothing
+  on the panel gets worse while it sharpens, and a still picture is done in one to four seconds at
+  **High** and under one at *Medium* instead of fifteen and seven
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a still picture is sharpened back to the block size its quality names — not only at
+  **High** but at *Medium* and *Low* too, so a busy frame that landed a block or two coarser is no
+  longer stuck there for the rest of the stream; the pass happens in a calm frame, once per picture,
+  and is given up on when the picture's detail would cost more than the refinement may spend
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: one frame is one pass of at most a second — a frame's budget is capped at one second of
+  fills (`MAX_FRAME_RUNS`) whatever rate the picture is drawn at, and a pass the panel never confirms
+  holds the stream for that second plus its grace rather than for a fixed startup wait
+- Camera stream: a frame that moved more than a pass carries widens its dead band until the frame fits
+  one pass, instead of leaving the blocks it cannot send behind — a panning picture is one whole frame
+  per pass, and no block is more than the widest band (`MAX_WIDEN_BAND`, 48) off; a still camera keeps
+  the band its quality chose, and the stream's summary line counts the passes that widened
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a picture is painted in the frame's own colours — every block carries a colour the
+  camera sent, and neighbouring blocks are never merged because they look alike, which is what turned
+  a sky or a wall into flat patches with hard edges
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: one frame is one bounded pass — a frame that changed more than a pass carries is
+  finished over the passes after it, its most visible block first, and it keeps the block size the
+  picture was drawn at, so a busy picture stays current without a long program that holds the display
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the next pass is planned while the panel paints the last one — the snapshot, the
+  decode and the plan overlap the paint instead of sitting between two passes, and a frame that several
+  passes are planned from is decoded once
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: **High** aims at the display's own pixel — a smooth scene (a sky, a wall, a glow) is
+  drawn block for block as the panel can show it, and a frame too busy for the time a picture may take
+  lands a block or two coarser instead of in pieces at two sizes
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: **High** spends one more pass on a picture once the scene is calm — the same picture,
+  whole, at two-pixel blocks, so a photograph is not stuck at the three-pixel density its first pass
+  had to give up; a moving scene never pays for it, and the Diagnostics card says whether that pass is
+  still to come, has landed, or the area's own size puts it out of reach
+  ([Camera](docs/user/panels/entities.md#camera))
+- Display: the pages are laid out to a **10 px content margin** — the Info, Notify and Media text and
+  picture areas are wider, the grid tiles are 5 px apart, and the shortcut rows of the Info, Clock and
+  Camera pages sit higher, each button with a label under its icon that shows that item's **current
+  value** (a sensor's reading with its unit, fitted to the label) and is hidden for an empty slot
+  ([Info](docs/user/panels/tools.md#info), [Clock](docs/user/panels/backgrounds.md#clock),
+  [Camera](docs/user/panels/entities.md#camera))
+- Clock and Weather: the **date line is drawn in capitals only** (`MONDAY, 01.01.`) while the big text
+  keeps the case of its value, and a big text holding a lowercase letter is drawn at most in font 6 —
+  a lowercase letter's descender reaches out of its line and the date line's box sits on the time
+  widget's, so the tail of a `Monday` was drawn into the big time
+  ([Background Panels](docs/user/panels/backgrounds.md#cycle-cards))
+- Display: TFT **1.2.4** moves the landscape **Clock** panel's big time and the date line under it 5 px
+  down, leaving more room between them and the top line above
+  ([Background Panels](docs/user/panels/backgrounds.md#cycle-cards))
+- Display: a picture travels **denser and in longer slices** on a firmware that reports draw format 3 —
+  each rectangle is one base-62 number (nine bits per coordinate, then the RGB565 colour: under ten
+  characters) instead of five base-36 fields, and a slice carries 12 000 characters instead of 8 000,
+  so a full-page photo is a quarter fewer bytes and about half the slices; the picture itself, its
+  colours and its rate on the panel are unchanged
+  ([Firmware](docs/develop/esphome.md#actions))
+- Hub: the per-slice `Draw program finished` line is a **DEBUG** message — a full-page picture writes
+  about nine of them, so the routine INFO log no longer carries them; set the panel's log level to
+  **DEBUG** to measure a panel's real draw rate
+  ([Nextion](docs/develop/nextion.md#measuring-a-panels-real-draw-rate))
+
+### Fixed
+
+- Editor: a **local TFT or firmware file can be chosen again** for another install; the file dialog
+  offers only `.tft` files for the display and `.bin` files for the firmware
+  ([Updates](docs/user/update.md))
+- Panel: **Clock Two** reads in German the way German counts — *ES IST FÜNF VOR HALB ZWEI* at :25 and
+  *ES IST FÜNF NACH HALB ZWEI* at :35 instead of lighting *vor* and *nach* at once, *VIERTEL VOR* on
+  the three-quarter mark instead of *DREIVIERTEL VOR*, and *EIN UHR* on the full hour. A render writes
+  the whole letter matrix again, so a command the display lost in a buffer overflow no longer leaves a
+  letter dark or lit until the panel is opened again
+  ([#139](https://github.com/happydasch/nspanel_haui/issues/139), [Panel Clock Two](docs/user/panels/backgrounds.md#clocktwo))
+- Display: the **idle button** stays on a **Grid** home panel whose items paginate — pagination claims
+  the inner-right header slot, so the notifications button fell back onto the idle button's slot, where
+  it is hidden while the queue is empty and the sleep button vanished. The slot is shared now: the bell
+  shows while a notification waits and the idle button returns when the queue is empty
+  ([Header buttons](docs/user/editor/panels.md#header-buttons))
+- Panel: **Rooms** on a **Vacuum** panel takes more than one room — every tapped room is marked (a
+  filled row, and the count beside the title) and the check button in the header cleans all of them in
+  one area clean, where the list closed on the first tap and left a single room
+  ([Vacuum](docs/user/panels/entities.md#vacuum), [Popups](docs/user/panels/popups.md#select))
+- Preview: a vacuum's **Rooms** pick starts its clean in the editor's Simulated preview — the sandbox
+  simulated every vacuum service but `clean_area`, so the popup closed and the panel stayed on its old
+  state with nothing to show the room was sent
+  ([Vacuum](docs/user/panels/entities.md#vacuum))
+- Preview: the editor's Simulated preview and its panel cards draw a media cover again — a device
+  that has not reported its firmware version yet, and a host built before any device info arrived,
+  gave the virtual app a version of `""`, which reads as firmware too old to draw, so the sleeve kept
+  the player's icon while the wall panel showed the picture
+  ([Media](docs/user/panels/entities.md#media))
+- Camera stream: the Live preview and a camera card get their picture again — the page replay that
+  seeds them held one 12 000-fill picture, less than a two-pixel whole paint (13 700 fills at the
+  camera page's own area, 23 300 enlarged), so it trimmed the picture while recording it and could no
+  longer describe the area at all ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the extra pass of **High** is no longer starved by a live camera — it waited for a
+  frame with nothing in it at all, and a real camera moves a few cells every second, so the picture
+  stayed at three pixels for ever; a frame whose changes fit a quarter of a pass now lets the whole pass
+  take its place ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: the extra pass can reach two pixels on every rectangle the camera page has — one
+  program's ceiling was below what two pixels of a photograph cost there, so the pass gave up without
+  saying so ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a pass longer than 12 seconds is awaited for its own length instead of being abandoned
+  and repainted — the whole-picture pass and the extra detail pass both outlast that, so every one of
+  them was declared lost and the picture never reached the density it was painted at
+  ([Camera](docs/user/panels/entities.md#camera))
+- Camera stream: a picture is drawn at one block size from edge to edge — the quality's own, or the
+  finest the time a picture may take can afford — instead of staying on the blocks of the startup
+  layers and being sharpened patch by patch, so a photographic frame no longer shows hard-edged
+  patches, an 8–32 pixel mosaic under part of its own detail, or — on a dark scene — one flat rectangle
+  ([Camera](docs/user/panels/entities.md#camera))
+- Notifications: a notification's camera at **`camera_quality: high`** is a finer picture than at the
+  popup's default again — a still is one paint, and a busy picture the still budget had to coarsen
+  landed on the same block size at `high` and at `mid`, so the setting looked ignored. The preset's
+  refinement is planned into the same program, which is the picture a live camera settles on
+  ([Notifications](docs/user/actions.md#nspanel_hauisend_notification))
+
+- Media: the sleeve takes the **next track's cover** when a player runs from one song into the next
+  without ever stopping — the cover changed only when the player reported a stop, so an album or a
+  playlist that kept playing showed the first track's art for the rest of it. The new picture is taken
+  once the player has stayed on it for a few seconds, which is what keeps the art a player publishes
+  *before* it says the track changed from painting over the song that is still playing
+  ([Media](docs/user/panels/entities.md#media))
+
 ## [0.6.2] — 2026-12-02
 
 ### Added
@@ -1101,6 +1291,7 @@ See [Updating](docs/user/update.md) for the steps.
 - The notification indicator takes the idle button's slot when no right header
   slot is free.
 
+[0.6.3]: https://github.com/happydasch/nspanel_haui/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/happydasch/nspanel_haui/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/happydasch/nspanel_haui/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/happydasch/nspanel_haui/compare/v0.5.8...v0.6.0

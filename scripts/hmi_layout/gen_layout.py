@@ -14,8 +14,10 @@ A spec is a module next to this script exposing ``WIDTH``, ``HEIGHT``,
 (``{page: {widget: {attr: int}}}``), ``PARTIAL`` and ``check_bounds()``.
 ``landscape_layout.py`` is partial (unlisted widgets keep their geometry),
 ``portrait_layout.py`` complete (every visual widget must be listed). A spec that
-names a ``SIBLING_HMI`` must hold the same widgets and copies its ``sendkey``
-settings, so a touch toggled in one project reaches the other TFT too.
+names a ``SIBLING_HMI`` must hold the same widgets and copies its ``sendkey`` and
+``id`` settings, so a touch toggled in one project reaches the other TFT too and
+both projects report a widget under the same id — the hub addresses the two
+displays through one ``COMPONENTS`` registry.
 
 Usage::
 
@@ -44,7 +46,7 @@ PAGE_HEADER_FMT = "<IIIII?bbb16s16b"
 PAGE_COMPONENT_FMT = "<III"
 PAGE_TYPE = 121
 GEOMETRY_ATTRS = ("x", "y", "w", "h", "endx", "endy")
-SIBLING_ATTRS = ("sendkey",)  # copied from the sibling HMI onto every widget
+SIBLING_ATTRS = ("sendkey", "id")  # copied from the sibling HMI onto every widget
 
 STAMP_POLY = 0x04C11DB7
 STAMP_TAIL = bytes(40)

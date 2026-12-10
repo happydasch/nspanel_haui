@@ -35,7 +35,7 @@ sent with `force_show` or `persistent`, or when you tap the notification indicat
 | **Title** | A title that is too long is cut and ends in `..` |
 | **Icon** | Shown only when the notification has one, beside the text (above it in portrait), in its `icon_color` or the theme's text colour |
 | **Message** | Without an icon it uses the whole area, so more text fits; `\n` starts a new line |
-| **Picture** | A notification sent with an `image` or a `camera` shows it in place of the message, beside the icon or over the whole area without one. A camera streams while the popup is open. See [pictures in a notification](../actions.md#pictures-in-a-notification). |
+| **Picture** | A notification sent with an `image` or a `camera` shows it in place of the message, beside the icon or over the whole area without one. A camera streams while the popup is open, or shows one snapshot when the notification asks for a still. See [pictures in a notification](../actions.md#pictures-in-a-notification). |
 | **Dismiss** | Removes the notification; closing the popup in another way keeps it waiting |
 
 The popup picks the largest of three font sizes at which the whole message fits on one page; set
@@ -48,9 +48,11 @@ the body area and the counter goes with the message.
 
 <img src="../../assets/screens/landscape/popup_select.png" alt="select popup, landscape" width="300" height="213"> <img src="../../assets/screens/portrait/popup_select.png" alt="select popup, portrait" width="142" height="213">
 
-A list to choose from. Tap an entry to select it: the popup closes and the choice is applied. In lists
-that allow more than one choice a tap turns an entry on or off, and a button in the header opens the
-next page of a long list.
+A list to choose from. Tap an entry to select it: the popup closes and the choice is applied. The entry
+in force is filled with the accent colour, so a reopened list shows what is chosen. In lists that allow
+more than one choice a tap turns an entry on or off — the filled entry marks the pick and the title
+counts the picks — and the check button in the header applies them and closes the list, while the up
+button leaves it without choosing anything. A button in the header opens the next page of a long list.
 
 ### Unlock
 

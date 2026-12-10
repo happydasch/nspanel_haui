@@ -11,10 +11,9 @@ from __future__ import annotations
 
 import asyncio
 import io
-import sys
 import types
 from typing import Any
-from unittest.mock import ANY, AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 
 # The runner imports Home Assistant lazily, so nothing has to be stubbed before it.
@@ -23,24 +22,40 @@ class _CameraUnavailable(Exception):
 
 
 import pytest  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
-from custom_components.nspanel_haui.haui.picture.image_program import Rect  # noqa: E402
+from custom_components.nspanel_haui.haui.picture.image_program import (  # noqa: E402
+    Rect,
+    decode_image,
+)
 from custom_components.nspanel_haui.haui.picture.image_stream import (  # noqa: E402
-    DEFAULT_FRAME_RUNS,
+    DEAD_BAND,
+    DEFAULT_CELL_PX,
     DEFAULT_QUALITY,
-    FIRST_FRAME_RUNS,
+    FILLS_PER_SECOND,
+    FIRST_PAINT_RUNS,
+    FRAME_SECONDS,
+    MAX_FRAME_RUNS,
+    MIN_CELL_PX,
+    MIN_FRAME_RUNS,
     QUALITY,
+    STILL_PASS_RUNS,
+    WHOLE_FIRST_FRAME,
+    WIDEN_BAND_STEP,
+    DeltaPlanner,
     ImageStreamError,
     PictureQuality,
+    PlannedPass,
+    slot_runs,
 )
 from custom_components.nspanel_haui.hub import camera_stream  # noqa: E402
 from custom_components.nspanel_haui.hub.camera_stream import (  # noqa: E402
     MAX_CAMERA_FAILURES,
     MAX_SNAPSHOT_SIDE,
-    REFINE_AFTER_CALM_FRAMES,
     SNAPSHOT_SCALE,
     CameraStream,
+    StreamSettings,
+    settings_for,
     snapshot_size,
 )
 
@@ -59,11 +74,18 @@ def _frame(colour: tuple[int, int, int] = (30, 60, 90)) -> bytes:
     return buffer.getvalue()
 
 
+def _encode(picture: Image.Image) -> bytes:
+    """A picture as a camera delivers it: encoded bytes."""
+    buffer = io.BytesIO()
+    picture.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
 def _detailed_frame() -> bytes:
     """A snapshot with something to add in every layer, unlike a flat colour.
 
-    A flat frame is complete after the first coarse layer - the ladder's finer layers
-    and the picture have nothing left to paint - so a test that counts programs needs
+    A flat frame is complete after its coarse wash - neither the picture pass that follows
+    it nor the refinement has anything left to paint - so a test that counts programs needs
     a picture whose detail arrives in steps.
     """
     picture = Image.new("RGB", (128, 96))
@@ -100,6 +122,10 @@ def _app(*, page: str = "home", display_state: str = "on", drawing: bool = False
     app.device.device_info = {"display_state": display_state}
     app.async_run_on_worker = AsyncMock(side_effect=lambda fn, *args: fn(*args))
     app.log = MagicMock()
+    # The picture the stream asks its app for (``NSPanelHAUI.async_camera_snapshot``).
+    # A camera that answers nothing, so a test that wants a frame stubs it and one
+    # that does not never gets an invented picture.
+    app.async_camera_snapshot = AsyncMock(side_effect=RuntimeError("no camera"))
     return app
 
 
@@ -139,24 +165,56 @@ def _status_app() -> Any:
     return app
 
 
-def _stream(app: Any, **kwargs: Any) -> CameraStream:
+def _settings(**kwargs: Any) -> StreamSettings:
+    """A stream's settings, a mid-density picture unless the caller says otherwise."""
+    return StreamSettings(
+        rect=kwargs.pop("rect", RECT),
+        cell=kwargs.pop("cell", DEFAULT_CELL_PX),
+        band=kwargs.pop("band", DEAD_BAND),
+        max_runs=kwargs.pop("max_runs", slot_runs(4.0)),
+        paint_runs=kwargs.pop("paint_runs", FIRST_PAINT_RUNS),
+        fps=kwargs.pop("fps", 4.0),
+        **kwargs,
+    )
+
+
+def _stream(app: Any, *, settings: StreamSettings | None = None, **kwargs: Any) -> CameraStream:
     """A stream for ``app``, registered the way ``async_start`` registers it.
 
-    Settings the caller leaves out are ``CameraStream``'s own. A test that models
-    the camera page's stream passes ``cover=True``, because that stream must
-    compare equal to the one the page asks for.
+    A test that models the camera page's stream passes ``cover=True`` and
+    ``progressive=True``, because that stream has to compare equal to the one the
+    page asks for.
     """
+    on_first_frame = kwargs.pop("on_first_frame", None)
     stream = CameraStream(
         _hass(),
         app,
         entity_id="camera.front_door",
-        rect=RECT,
-        fps=kwargs.pop("fps", 4.0),
-        **kwargs,
+        settings=settings if settings is not None else _settings(**kwargs),
+        on_first_frame=on_first_frame,
     )
     stream._page = app.controller["navigation"].page
     camera_stream._STREAMS[app.name] = stream
     return stream
+
+
+def _pass(
+    stream: CameraStream,
+    runs: list[str] | None = None,
+    *,
+    planner: DeltaPlanner | None = None,
+    reason: str | None = WHOLE_FIRST_FRAME,
+) -> PlannedPass:
+    """A pass for a test that submits one without planning a frame for it.
+
+    The planner answers with a ``PlannedPass``; a whole paint is the default because that
+    is what a stream's first pass is, and ``reason=None`` makes it a delta.
+    """
+    return PlannedPass(
+        runs=list(runs or []),
+        planner=stream.planner if planner is None else planner,
+        reason=reason,
+    )
 
 
 def test_a_whole_paint_is_logged_with_its_reason():
@@ -170,10 +228,8 @@ def test_a_whole_paint_is_logged_with_its_reason():
 
     app = _app()
     stream = _stream(app)
-    planner = stream.planner.clone()
-    planner.full_reason = image_stream.WHOLE_REPAIR
 
-    stream._send_on_worker(["fill 0,0,64,48,1024"], planner=planner)
+    stream._send_on_worker(_pass(stream, ["fill 0,0,64,48,1024"], reason=image_stream.WHOLE_REPAIR))
 
     assert any(image_stream.WHOLE_REPAIR in str(call.args[0]) for call in app.log.call_args_list), (
         app.log.call_args_list
@@ -184,10 +240,8 @@ def test_a_delta_is_not_logged_as_a_whole_paint():
     """An update is the stream working; only a whole paint is worth a line."""
     app = _app()
     stream = _stream(app)
-    planner = stream.planner.clone()
-    assert planner.full_reason is None
 
-    stream._send_on_worker(["fill 0,0,8,8,1024"], planner=planner)
+    stream._send_on_worker(_pass(stream, ["fill 0,0,8,8,1024"], reason=None))
 
     assert not any("whole paint" in str(call.args[0]) for call in app.log.call_args_list), (
         app.log.call_args_list
@@ -200,7 +254,7 @@ def test_a_frame_is_drawn_once_and_remembered_for_the_last_record():
     stream = _stream(app)
     runs = ["fill 0,0,64,48,1024"]
 
-    assert stream._send_on_worker(runs) == "ok"
+    assert stream._send_on_worker(_pass(stream, runs)) == "ok"
 
     app.controller["esphome"].draw_stream_frame.assert_called_once_with(
         runs, full=True, covers=RECT, external=True, on_done=ANY
@@ -212,17 +266,17 @@ def test_a_frame_is_skipped_while_the_panel_is_still_drawing():
     app = _app(drawing=True)
     stream = _stream(app)
 
-    assert stream._send_on_worker(["fill 0,0,64,48,1024"]) == "busy"
+    assert stream._send_on_worker(_pass(stream, ["fill 0,0,64,48,1024"])) == "busy"
 
     app.controller["esphome"].draw_stream_frame.assert_not_called()
 
     current = stream.planner
-    _, _, planned = stream._plan(_frame(), stream.planner.clone())
-    assert planned is not current
+    planned = stream._plan(_frame(), stream.planner.clone())
+    assert planned.planner is not current
     assert current.frames == 0
     assert not current.painted
 
-    assert stream._send_on_worker(["fill 0,0,64,48,1024"], planner=planned) == "busy"
+    assert stream._send_on_worker(planned) == "busy"
 
     assert stream.planner is current
     assert current.frames == 0
@@ -238,16 +292,16 @@ def test_a_pass_the_panel_lost_makes_the_next_frame_a_full_paint():
     """
     app = _app()
     stream = _stream(app)
-    stream._send_on_worker(*stream._plan(_frame(), stream.planner.clone()))
+    stream._send_on_worker(stream._plan(_frame(), stream.planner.clone()))
     assert stream.planner.painted
 
     app.controller["esphome"].draw_failures = 1
-    stream._send_on_worker([], False, stream._plan(_frame(), stream.planner.clone())[2])
+    stream._send_on_worker(_pass(stream, reason=None))
 
-    runs, full, _planned = stream._plan(_frame(), stream.planner.clone())  # the same picture again
+    planned = stream._plan(_frame(), stream.planner.clone())  # the same picture again
 
-    assert full, "the next frame paints the rectangle whole"
-    assert _unpainted(runs, RECT) == 0, "every pixel of it, with nothing cleared first"
+    assert planned.whole, "the next frame paints the rectangle whole"
+    assert _unpainted(planned.runs, RECT) == 0, "every pixel of it, with nothing cleared first"
 
 
 def test_the_page_that_owns_the_rectangle_can_ask_for_the_picture_whole():
@@ -259,13 +313,13 @@ def test_the_page_that_owns_the_rectangle_can_ask_for_the_picture_whole():
     """
     app = _app()
     stream = _stream(app)
-    stream._send_on_worker(*stream._plan(_frame(), stream.planner.clone()))
+    stream._send_on_worker(stream._plan(_frame(), stream.planner.clone()))
 
     camera_stream.repaint_page_stream(app)
-    assert stream._send_on_worker(*stream._plan(_frame(), stream.planner.clone())) == "stale"
-    _runs, full, _planned = stream._plan(_frame(), stream.planner.clone())
+    assert stream._send_on_worker(stream._plan(_frame(), stream.planner.clone())) == "stale"
+    planned = stream._plan(_frame(), stream.planner.clone())
 
-    assert full
+    assert planned.whole
 
 
 def test_no_stream_means_nothing_to_repaint():
@@ -282,7 +336,7 @@ def test_a_page_change_ends_the_stream(next_page):
     stream = _stream(app)
     app.controller["navigation"].page = MagicMock(page_id=next_page)
 
-    assert stream._send_on_worker(["fill 0,0,64,48,1024"]) == "stop"
+    assert stream._send_on_worker(_pass(stream, ["fill 0,0,64,48,1024"])) == "stop"
 
 
 def test_a_sleeping_display_costs_nothing_and_wakes_whole():
@@ -302,8 +356,8 @@ def test_a_sleeping_display_costs_nothing_and_wakes_whole():
     assert stream._repaint_pending, "the frame after the wake paints the rectangle whole"
 
     app.device.device_info["display_state"] = "on"
-    runs, full, _planned = stream._plan(_frame(), stream.planner.clone())
-    assert full and runs, "so the picture comes back at once, not as a delta"
+    planned = stream._plan(_frame(), stream.planner.clone())
+    assert planned.whole and planned.runs, "so the picture comes back at once, not as a delta"
 
 
 def test_a_reported_state_that_is_missing_is_not_off():
@@ -311,7 +365,7 @@ def test_a_reported_state_that_is_missing_is_not_off():
     app = _app(display_state="")
     stream = _stream(app)
 
-    assert stream._send_on_worker(["fill 0,0,64,48,1024"]) == "ok"
+    assert stream._send_on_worker(_pass(stream, ["fill 0,0,64,48,1024"])) == "ok"
 
 
 def test_a_panel_without_the_draw_path_ends_the_stream_instead_of_spinning():
@@ -319,7 +373,7 @@ def test_a_panel_without_the_draw_path_ends_the_stream_instead_of_spinning():
     app = _app()
     del app.controller["esphome"].draw_stream_frame
 
-    assert _stream(app)._send_on_worker(["fill 0,0,64,48,1024"]) == "stop"
+    assert _stream(app)._send_on_worker(_pass(_stream(app), ["fill 0,0,64,48,1024"])) == "stop"
 
 
 def test_a_stream_stops_during_a_tft_install():
@@ -333,11 +387,11 @@ def test_a_stream_stops_during_a_tft_install():
     app.controller["update"] = types.SimpleNamespace(tft_install_active=True)
     stream = _stream(app)
 
-    assert stream._send_on_worker(["fill 0,0,64,48,1024"]) == "stop"
+    assert stream._send_on_worker(_pass(stream, ["fill 0,0,64,48,1024"])) == "stop"
     app.controller["esphome"].draw_stream_frame.assert_not_called()
 
     app.controller["update"].tft_install_active = False
-    assert _stream(app)._send_on_worker(["fill 0,0,64,48,1024"]) == "ok"
+    assert _stream(app)._send_on_worker(_pass(_stream(app), ["fill 0,0,64,48,1024"])) == "ok"
 
 
 def test_an_image_over_the_picture_makes_the_stream_repaint_whole():
@@ -349,13 +403,13 @@ def test_an_image_over_the_picture_makes_the_stream_repaint_whole():
     """
     app = _app()
     stream = _stream(app)
-    stream._send_on_worker(*stream._plan(_frame(), stream.planner.clone()))
+    stream._send_on_worker(stream._plan(_frame(), stream.planner.clone()))
     assert stream.planner.painted
 
     assert camera_stream.repaint_rect(app, Rect(0, 0, 8, 8)) is None  # it asked the stream
-    assert stream._send_on_worker(*stream._plan(_frame(), stream.planner.clone())) == "stale"
+    assert stream._send_on_worker(stream._plan(_frame(), stream.planner.clone())) == "stale"
 
-    assert stream._plan(_frame(), stream.planner.clone())[1], (
+    assert stream._plan(_frame(), stream.planner.clone()).whole, (
         "the next frame paints the rectangle whole"
     )
 
@@ -397,12 +451,14 @@ def test_an_image_in_another_rectangle_leaves_the_stream_alone():
     """A program that never touches the picture costs the stream nothing."""
     app = _app()
     stream = _stream(app)
-    stream._send_on_worker(*stream._plan(_frame(), stream.planner.clone()))
+    stream._send_on_worker(stream._plan(_frame(), stream.planner.clone()))
 
     camera_stream.repaint_rect(app, Rect(100, 100, 8, 8))
 
-    runs, full, _planned = stream._plan(_frame(), stream.planner.clone())
-    assert not runs and not full, "the picture the panel shows is still the stream's"
+    planned = stream._plan(_frame(), stream.planner.clone())
+    assert not planned.runs and not planned.whole, (
+        "the picture the panel shows is still the stream's"
+    )
 
 
 def test_the_placeholder_goes_away_once_the_first_frame_is_drawn():
@@ -411,8 +467,8 @@ def test_the_placeholder_goes_away_once_the_first_frame_is_drawn():
     hidden = []
     stream = _stream(app, on_first_frame=lambda: hidden.append("hidden"))
 
-    stream._send_on_worker(["fill 0,0,64,48,1024"])
-    stream._send_on_worker(["fill 0,0,8,8,2048"])
+    stream._send_on_worker(_pass(stream, ["fill 0,0,64,48,1024"]))
+    stream._send_on_worker(_pass(stream, ["fill 0,0,8,8,2048"]))
 
     assert hidden == ["hidden"]
 
@@ -423,7 +479,7 @@ def test_an_empty_frame_leaves_the_placeholder_alone():
     hidden = []
     stream = _stream(app, on_first_frame=lambda: hidden.append("hidden"))
 
-    assert stream._send_on_worker([]) == "ok"
+    assert stream._send_on_worker(_pass(stream)) == "ok"
 
     assert hidden == []
 
@@ -435,8 +491,8 @@ def test_a_delta_does_not_claim_to_cover_the_whole_picture():
     whole = ["fill 0,0,64,48,1024", "fill 0,0,8,8,2048"]
     delta = ["fill 24,16,8,8,3999"]
 
-    stream._send_on_worker(whole, full=True)
-    stream._send_on_worker(delta, full=False)
+    stream._send_on_worker(_pass(stream, whole))
+    stream._send_on_worker(_pass(stream, delta, reason=None))
 
     app.controller["esphome"].draw_stream_frame.assert_called_with(
         delta, full=False, covers=None, external=True, on_done=ANY
@@ -461,9 +517,8 @@ async def test_the_page_stream_fixes_its_own_presentation(monkeypatch):
     class _RecordingStream:
         def __init__(self, stream_hass: Any, stream_app: Any, **kwargs: Any) -> None:
             made.append(kwargs)
-            self.fps = kwargs["fps"]
-            self.cell = kwargs["cell"]
-            self.planner = types.SimpleNamespace(cell=kwargs["cell"])
+            self.settings = kwargs["settings"]
+            self.planner = types.SimpleNamespace(cell=self.settings.cell)
 
         async def async_start(self) -> None:
             made[0]["started"] = True
@@ -476,8 +531,8 @@ async def test_the_page_stream_fixes_its_own_presentation(monkeypatch):
     assert len(created) == 1
     await created[0]
 
-    assert made[0]["cover"] is True
-    assert made[0]["band"] == QUALITY[DEFAULT_QUALITY].band, "the quality's own dead band"
+    assert made[0]["settings"].cover is True
+    assert made[0]["settings"].band == QUALITY[DEFAULT_QUALITY].band, "the quality's own band"
 
 
 def _loop_hass() -> tuple[Any, list[Any]]:
@@ -497,14 +552,13 @@ async def test_a_page_start_is_scheduled_on_the_loop_not_run_on_the_worker(monke
     hass, created = _loop_hass()
     app.hass = hass
     made: list[dict[str, Any]] = []
-    quality = PictureQuality(cell=3, fps=3.0, max_runs=900, first_runs=4000)
+    quality = PictureQuality(cell=3, fps=3.0, max_runs=900)
 
     class _RecordingStream:
         def __init__(self, stream_hass: Any, stream_app: Any, **kwargs: Any) -> None:
             made.append(kwargs)
-            self.fps = kwargs["fps"]
-            self.cell = kwargs["cell"]
-            self.planner = types.SimpleNamespace(cell=kwargs["cell"])
+            self.settings = kwargs["settings"]
+            self.planner = types.SimpleNamespace(cell=self.settings.cell)
 
         async def async_start(self) -> None:
             made[0]["started"] = True
@@ -521,13 +575,14 @@ async def test_a_page_start_is_scheduled_on_the_loop_not_run_on_the_worker(monke
 
     assert len(created) == 1, "the worker scheduled the work instead of awaiting it"
     await created[0]
+    settings = made[0]["settings"]
     assert made[0]["entity_id"] == "camera.front_door"
-    assert made[0]["rect"] == RECT
+    assert settings.rect == RECT
     # the quality is the whole picture: density, both budgets and the rate
-    assert made[0]["cell"] == 3
-    assert made[0]["max_runs"] == 900
-    assert made[0]["first_runs"] == 4000
-    assert made[0]["fps"] == 3.0
+    assert settings.cell == 3
+    assert settings.max_runs == 900
+    assert settings.fps == 3.0
+    assert made[0]["on_first_frame"] is not None
     assert made[0]["started"] is True
 
 
@@ -539,10 +594,9 @@ def test_a_page_that_asks_for_the_picture_already_running_keeps_it():
     """
     app = _app()
     app.hass = _loop_hass()[0]
-    quality = PictureQuality(
-        cell=4, fps=4.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
-    )
-    running = _stream(app, fps=4.0, cell=4, cover=True, progressive=True, external=False)
+    quality = PictureQuality(cell=4, fps=4.0, max_runs=slot_runs(4.0))
+    page = settings_for(quality, RECT, cover=True, progressive=True, external=False)
+    running = _stream(app, settings=page)
 
     camera_stream.start_page_stream(app, entity_id="camera.front_door", rect=RECT, quality=quality)
 
@@ -564,9 +618,7 @@ def test_another_rectangle_drops_the_pass_the_old_one_still_painted():
     # The replacement is the loop's step; this test only cares what the worker did.
     hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
     app.hass = hass
-    quality = PictureQuality(
-        cell=4, fps=4.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
-    )
+    quality = PictureQuality(cell=4, fps=4.0, max_runs=slot_runs(4.0))
     _stream(app, fps=4.0, cell=4, cover=True, progressive=True, external=False)
 
     camera_stream.start_page_stream(
@@ -588,10 +640,9 @@ async def test_a_page_that_keeps_its_stream_survives_the_stop_it_scheduled():
     app = _app()
     hass, created = _loop_hass()
     app.hass = hass
-    quality = PictureQuality(
-        cell=4, fps=4.0, max_runs=DEFAULT_FRAME_RUNS, first_runs=FIRST_FRAME_RUNS
-    )
-    running = _stream(app, fps=4.0, cell=4, cover=True, progressive=True, external=False)
+    quality = PictureQuality(cell=4, fps=4.0, max_runs=slot_runs(4.0))
+    page = settings_for(quality, RECT, cover=True, progressive=True, external=False)
+    running = _stream(app, settings=page)
 
     camera_stream.stop_page_stream(app)
     camera_stream.start_page_stream(app, entity_id="camera.front_door", rect=RECT, quality=quality)
@@ -623,7 +674,7 @@ async def test_a_start_stops_the_stream_it_replaces_once(monkeypatch):
         await real_stop(stream)
 
     monkeypatch.setattr(CameraStream, "async_stop", _counting_stop)
-    wanted = CameraStream(hass, app, entity_id="camera.back_door", rect=RECT, fps=2.0)
+    wanted = CameraStream(hass, app, entity_id="camera.back_door", settings=_settings(fps=2.0))
 
     await wanted.async_start()
 
@@ -636,7 +687,6 @@ async def test_a_start_stops_the_stream_it_replaces_once(monkeypatch):
     [
         {"cell": 3},
         {"max_runs": 900},
-        {"first_runs": 4000},
         {"fps": 2.0},
         {"cover": True},
     ],
@@ -644,21 +694,14 @@ async def test_a_start_stops_the_stream_it_replaces_once(monkeypatch):
 def test_anything_that_changes_the_picture_starts_the_stream_again(change):
     """A re-render keeps the stream only when it asks for the same picture.
 
-    The signature is what says so, so every setting that decides what the panel
-    shows has to be in it - a denser picture, another budget or another rate is a
+    The settings are what says so, so every value that decides what the panel
+    shows has to be in them - a denser picture, another budget or another rate is a
     new stream, started from a full paint.
     """
     app = _app()
     running = _stream(app, fps=4.0, cell=4)
-    wanted = CameraStream(
-        _hass(),
-        app,
-        entity_id="camera.front_door",
-        rect=RECT,
-        **{"fps": 4.0, "cell": 4, **change},
-    )
 
-    assert wanted.signature != running.signature
+    assert _settings(**{"fps": 4.0, "cell": 4, **change}) != running.settings
 
 
 def test_a_stream_that_had_to_coarsen_still_draws_what_the_page_asked_for():
@@ -673,16 +716,7 @@ def test_a_stream_that_had_to_coarsen_still_draws_what_the_page_asked_for():
     running = _stream(app, fps=4.0, cell=4)
     running.planner.cell = 6
 
-    wanted = CameraStream(
-        _hass(),
-        app,
-        entity_id="camera.front_door",
-        rect=RECT,
-        fps=4.0,
-        cell=4,
-    )
-
-    assert wanted.signature == running.signature
+    assert _settings(fps=4.0, cell=4) == running.settings, "the same picture, coarser"
 
 
 @pytest.mark.asyncio
@@ -729,6 +763,13 @@ def test_leaving_a_page_with_no_stream_schedules_nothing():
 
 @pytest.mark.asyncio
 async def test_startup_waits_for_each_ack_and_reuses_one_snapshot():
+    """The passes of one frame wait for the panel, not for the frame interval.
+
+    The layers of the arrival and the patches of detail that follow them are passes of a
+    single frame: the camera is asked for it once, and each pass goes out as soon as the
+    panel acknowledges the one before it - a second at High is the *next frame's* slot,
+    not a wait every pass of the picture pays.
+    """
     app = _app()
     stream = _stream(app, fps=1, progressive=True)
     stream._snapshot = AsyncMock(return_value=_detailed_frame())
@@ -739,13 +780,18 @@ async def test_startup_waits_for_each_ack_and_reuses_one_snapshot():
     )
 
     task = asyncio.create_task(stream._run())
+    passes = 0
     try:
-        for _ in range(4):
+        for _ in range(12):
             _runs, ack = await asyncio.wait_for(draws.get(), timeout=0.5)
-            assert stream._snapshot.await_count == 1
+            passes += 1
+            assert stream._snapshot.await_count == 1, "one frame, every pass of it"
             await asyncio.sleep(0)
-            assert draws.empty()
+            assert draws.empty(), "the pass after it waits for the acknowledgement"
             ack(True)
+            if not stream.planner.converging:
+                break
+        assert passes > 1, "the picture arrives and sharpens over several passes"
         assert any("first draw complete" in call.args[0] for call in app.log.call_args_list)
     finally:
         task.cancel()
@@ -754,14 +800,13 @@ async def test_startup_waits_for_each_ack_and_reuses_one_snapshot():
 
 
 @pytest.mark.asyncio
-async def test_a_flat_picture_ends_its_startup_without_a_wait_for_a_draw_nobody_made():
-    """A layer with nothing to add is skipped, not sent empty.
+async def test_every_pass_of_a_flat_picture_is_a_single_fill():
+    """A flat frame is one fill per pass, and a settled picture sends nothing.
 
-    Every pass after the first only paints what the panel is missing, so a flat
-    colour leaves the finer layers and the picture with nothing at all. The loop
-    waits for each startup pass to be acknowledged, and an empty program is never
-    drawn - a layer planned as one would leave the stream waiting for an ack that
-    cannot come.
+    Every arrival layer paints the whole rectangle - not only what the one below it
+    missed - so a flat colour is one span each time. It has no detail to add either, so
+    the stream settles: no pass is ever sent empty, and none is sent at all once the
+    picture is up.
     """
     app = _app()
     stream = _stream(app, fps=50, progressive=True)
@@ -772,14 +817,16 @@ async def test_a_flat_picture_ends_its_startup_without_a_wait_for_a_draw_nobody_
     try:
         for _ in range(100):
             await asyncio.sleep(0.01)
-            if esp.draw_stream_frame.call_count:
+            if esp.draw_stream_frame.call_count and not stream.planner.converging:
                 break
-        assert esp.draw_stream_frame.call_count == 1, "one layer is all a flat picture needs"
-        for _ in range(100):
-            await asyncio.sleep(0.01)
-            if not stream.planner.starting_up:
-                break
-        assert not stream.planner.starting_up, "the startup never finished: it waits for an ack"
+        assert stream.planner.painted, "the picture arrived"
+        passes = esp.draw_stream_frame.call_count
+        assert passes > 1, "it arrived in more than one layer"
+        assert all(len(call.args[0]) == 1 for call in esp.draw_stream_frame.call_args_list), (
+            "a flat picture is one fill per pass"
+        )
+        await asyncio.sleep(0.1)
+        assert esp.draw_stream_frame.call_count == passes, "and nothing once it is complete"
     finally:
         stream._stopped.set()
         await task
@@ -892,23 +939,22 @@ def test_a_large_rectangle_asks_for_no_more_than_the_snapshot_ceiling():
 
 
 @pytest.mark.asyncio
-async def test_two_panels_drawing_one_camera_share_a_snapshot(monkeypatch):
+async def test_two_panels_drawing_one_camera_share_a_snapshot():
     """One camera, one fetch per share window, however many panels draw it."""
     calls: list[str] = []
 
-    async def _async_get_image(hass: Any, entity_id: str, **kwargs: Any) -> Any:
+    async def _picture(entity_id: str, *, width: int, height: int) -> bytes:
         calls.append(entity_id)
-        return types.SimpleNamespace(content_type="image/png", content=_frame())
+        return _frame()
 
-    module = types.ModuleType("homeassistant.components.camera")
-    module.async_get_image = _async_get_image
-    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", module)
-
-    first = _stream(_app())
+    first_app = _app()
+    first_app.async_camera_snapshot = AsyncMock(side_effect=_picture)
+    first = _stream(first_app)
     # A second panel, which is what makes the share possible at all: a stream never
     # reuses a frame it fetched itself.
     second_app = _app()
     second_app.name = "panel-2"
+    second_app.async_camera_snapshot = AsyncMock(side_effect=_picture)
     second = _stream(second_app)
 
     assert await first._snapshot() == await second._snapshot()
@@ -920,8 +966,8 @@ async def test_two_panels_drawing_one_camera_share_a_snapshot(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a_snapshot_is_the_encoded_bytes_home_assistant_returns(monkeypatch):
-    """``camera.async_get_image`` hands back the picture's bytes, not pixels.
+async def test_a_snapshot_is_the_encoded_bytes_the_app_answers_with():
+    """The app hands back the picture's bytes, not pixels.
 
     The stream must decode them before planning: a frame that reached the planner
     still encoded failed there, and a failure there is not a camera failure, so
@@ -929,15 +975,12 @@ async def test_a_snapshot_is_the_encoded_bytes_home_assistant_returns(monkeypatc
     """
     asked: list[dict[str, Any]] = []
 
-    async def _async_get_image(hass: Any, entity_id: str, **kwargs: Any) -> Any:
-        asked.append({"entity_id": entity_id, **kwargs})
-        return types.SimpleNamespace(content_type="image/png", content=_frame())
-
-    module = types.ModuleType("homeassistant.components.camera")
-    module.async_get_image = _async_get_image
-    monkeypatch.setitem(sys.modules, "homeassistant.components.camera", module)
+    async def _picture(entity_id: str, *, width: int, height: int) -> bytes:
+        asked.append({"entity_id": entity_id, "width": width, "height": height})
+        return _frame()
 
     app = _app()
+    app.async_camera_snapshot = AsyncMock(side_effect=_picture)
     stream = _stream(app, fps=50)
 
     task = asyncio.create_task(stream._run())
@@ -986,21 +1029,12 @@ async def test_a_frame_the_decoder_cannot_read_does_not_end_the_stream():
 
 
 @pytest.mark.parametrize("change", [{"band": 12}, {"external": True}])
-def test_the_signature_covers_the_dead_band_and_the_sandbox_flag(change):
+def test_the_settings_cover_the_dead_band_and_the_sandbox_flag(change):
     """Both decide what reaches the display, so a stream that differs is another."""
     app = _app()
     running = _stream(app, fps=4.0, cell=4, external=False)
-    wanted = CameraStream(
-        _hass(),
-        app,
-        entity_id="camera.front_door",
-        rect=RECT,
-        fps=4.0,
-        cell=4,
-        **change,
-    )
 
-    assert wanted.signature != running.signature
+    assert _settings(**{"fps": 4.0, "cell": 4, "external": False, **change}) != running.settings
 
 
 @pytest.mark.asyncio
@@ -1010,9 +1044,11 @@ async def test_a_startup_pass_that_never_completes_does_not_wedge_the_loop(monke
     The per-slice timer ends a pass on a real panel, but the loop cannot depend on
     it: a controller replaced mid-pass, or a transport that swallows a draw, would
     stop the picture mid-startup with the placeholder already gone - and nothing
-    would ever say so.
+    would ever say so. The wait is the pass's own length, so both halves of it are
+    shrunk here.
     """
     monkeypatch.setattr(camera_stream, "STARTUP_ACK_TIMEOUT", 0.05)
+    monkeypatch.setattr(camera_stream, "ACK_GRACE", 0.0)
     app = _app()
     stream = _stream(app, fps=50, progressive=True)
     stream._snapshot = AsyncMock(return_value=_frame())
@@ -1020,7 +1056,7 @@ async def test_a_startup_pass_that_never_completes_does_not_wedge_the_loop(monke
     esp.draw_stream_frame.side_effect = lambda runs, *, on_done, **kwargs: None
 
     task = asyncio.create_task(stream._run())
-    for _ in range(200):
+    for _ in range(400):
         await asyncio.sleep(0.01)
         if esp.draw_stream_frame.call_count >= 2:
             break
@@ -1029,6 +1065,58 @@ async def test_a_startup_pass_that_never_completes_does_not_wedge_the_loop(monke
 
     assert esp.draw_stream_frame.call_count >= 2, "the loop gave up on the pass and went on"
     assert any("no acknowledgement" in call.args[0] for call in app.log.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_a_longer_pass_is_awaited_for_its_own_length(monkeypatch):
+    """The wait follows the pass's fills, not a fixed 12 s.
+
+    A whole paint is bounded by ``paint_runs`` and the detail pass by ``MAX_PAINT_RUNS`` -
+    seconds of fills, well past what a frame's slot is - so a fixed wait abandoned every
+    one of them: the rectangle was repainted and the picture stayed at the density the
+    first pass reached.
+    """
+    monkeypatch.setattr(camera_stream, "STARTUP_ACK_TIMEOUT", 0.02)
+    monkeypatch.setattr(camera_stream, "ACK_GRACE", 0.3)
+    app = _app()
+    stream = _stream(app)
+    painted: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+
+    async def _confirm() -> None:
+        await asyncio.sleep(0.1)
+        painted.set_result(True)
+
+    asyncio.get_running_loop().create_task(_confirm())
+    # 65 fills is a tenth of a second of display time: past the 0.02 s wait, inside the
+    # pass's own.
+    assert await stream._painted(painted, _pass(stream, ["fill 0,0,1,1,1"] * 65)) is True
+    assert not app.log.called, "a pass the panel confirms is not a lost one"
+
+
+@pytest.mark.asyncio
+async def test_a_frame_is_never_waited_for_longer_than_its_own_second(monkeypatch):
+    """A delta's fence wait is one second plus the grace, whatever it reports.
+
+    A frame's pass is bounded by ``FRAME_SECONDS`` (`MAX_FRAME_RUNS`), so a pass the panel
+    never confirms must not hold the loop past that - the fixed startup wait was twelve
+    seconds, and every delta that went unconfirmed cost the stream that much.
+    """
+    monkeypatch.setattr(camera_stream, "ACK_GRACE", 3.0)
+    app = _app()
+    stream = _stream(app)
+
+    delta = _pass(stream, ["fill 0,0,1,1,1"] * 20, reason=None)
+    overlong = _pass(stream, ["fill 0,0,1,1,1"] * (MAX_FRAME_RUNS * 3), reason=None)
+    first = _pass(stream, ["fill 0,0,1,1,1"] * 300)
+    detail = _pass(stream, ["fill 0,0,1,1,1"] * 13_000)
+
+    assert stream._ack_timeout(delta) == pytest.approx(20 / FILLS_PER_SECOND + 3.0)
+    assert stream._ack_timeout(overlong) == pytest.approx(FRAME_SECONDS + 3.0)
+    # A whole paint is a one-time pass: the startup floor for a short one, its own fills
+    # for the extra detail pass, which may be twenty seconds of them.
+    assert stream._ack_timeout(first) == pytest.approx(camera_stream.STARTUP_ACK_TIMEOUT)
+    assert stream._ack_timeout(detail) == pytest.approx(13_000 / FILLS_PER_SECOND + 3.0)
+    assert stream._ack_timeout(detail) > stream._ack_timeout(overlong)
 
 
 @pytest.mark.asyncio
@@ -1116,6 +1204,35 @@ async def test_the_line_counts_the_frames_a_painting_panel_cost(monkeypatch):
     assert busy >= 1, line
 
 
+def test_the_line_counts_the_deltas_that_widened_their_band():
+    """How often a pass keeps its frame whole by widening is a number a band is tuned with.
+
+    A stream that widens on every frame has a band too narrow for its scene; one that never
+    widens has budget to spare. Neither is visible from the fills alone - a widened pass
+    costs fewer of them - so the line reports it beside them.
+    """
+    app = _app()
+    stream = _stream(app, cell=4, max_runs=MIN_FRAME_RUNS)
+    frame = Image.new("RGB", (128, 96))
+    pixels = frame.load()
+    for y in range(96):
+        for x in range(128):
+            pixels[x, y] = (x * 2 % 256, y * 3 % 256, (x * 7 + y * 5) % 256)
+    stream.planner.plan(frame)
+    # Every cell drifted a little - more than a pass carries at the preset band - and one
+    # block changed completely, so the widened pass still has something to paint.
+    lifted = frame.point(lambda value: min(255, value + DEAD_BAND + WIDEN_BAND_STEP))
+    ImageDraw.Draw(lifted).rectangle([0, 0, 15, 15], fill=(0, 0, 0))
+    planned = stream._plan(_encode(lifted), stream.planner.clone())
+
+    assert stream._send_on_worker(planned) == "ok"
+    stream._report(0.0)
+    stream._report(100.0)
+
+    line = _summaries(app)[-1]
+    assert " 1 widened," in line, line
+
+
 @pytest.mark.asyncio
 async def test_a_window_line_does_not_clear_what_the_diagnostics_report(monkeypatch):
     """The log reports a window, the Diagnostics card the whole stream.
@@ -1145,6 +1262,74 @@ async def test_a_window_line_does_not_clear_what_the_diagnostics_report(monkeypa
     averages = stream.averages()
     assert set(averages) == {"fills", "snapshot_ms", "plan_ms", "ack_ms"}
     assert averages["fills"] > 0, "a line does not clear what a frame cost"
+
+
+def test_the_card_can_say_what_the_detail_pass_is_doing():
+    """A picture at three pixels has to be explainable from the card alone.
+
+    ``pending`` is a pass that comes with the next calm frame, ``added`` is one that landed,
+    ``skipped`` is one the area's own size made impossible - and a preset with no detail
+    pass at all has nothing to say.
+    """
+    app = _app()
+    plain = _stream(app, cell=3, max_runs=slot_runs(3.0))
+    assert plain.detail_state is None, "Medium asks for no extra pass"
+
+    fine = _stream(
+        app, cell=MIN_CELL_PX, paint_runs=slot_runs(1.0), detail_cell=2, detail_runs=12_000
+    )
+    fine.planner.cell = 3
+    assert fine.detail_state == "pending"
+    fine.planner.cell = 2
+    assert fine.detail_state == "added"
+    fine.planner.cell = 3
+    fine.planner._detailed = True
+    assert fine.detail_state == "skipped", "spent without a finer cell it could afford"
+
+    snapshot = camera_stream.stream_snapshot(app) or {}
+    if snapshot:
+        assert snapshot["detail"] == "skipped"
+        assert snapshot["detail_cell"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_live_camera_that_never_settles_still_reaches_its_detail_cell(monkeypatch):
+    """A real camera drips a few cells every frame - that must not starve the detail pass.
+
+    Waiting for a frame with nothing in it is waiting for ever: the doorbell's snapshot
+    always moves a couple of cells beyond the dead band, so the picture stayed at the cell
+    the first pass reached. A calm frame's small update lets the whole pass take its place.
+    """
+    monkeypatch.setattr(camera_stream, "BUSY_RETRY_INTERVAL", 0.01)
+    app = _app()
+    stream = _stream(
+        app,
+        cell=MIN_CELL_PX,
+        paint_runs=slot_runs(1.0),
+        detail_cell=2,
+        detail_runs=12_000,
+        fps=50.0,
+    )
+    picture = decode_image(_detailed_frame())
+
+    def _dripping() -> bytes:
+        frame = picture.copy()
+        frame.paste((255, 0, 0), (10, 10, 12, 12))
+        return _encode(frame)
+
+    stream._snapshot = AsyncMock(side_effect=lambda *a, **k: _dripping())
+    task = asyncio.create_task(stream._run())
+    try:
+        for _ in range(400):
+            await asyncio.sleep(0.01)
+            if stream.planner.cell <= 2:
+                break
+    finally:
+        stream._stopped.set()
+        await task
+
+    assert stream.planner.cell <= 2, "the calm frames carried the picture to two pixels"
+    assert stream.detail_state == "added"
 
 
 @pytest.mark.asyncio
@@ -1190,7 +1375,8 @@ def test_the_diagnostics_rate_counts_confirmed_draws_not_accepted_frames():
 
     ``frames`` counts every accepted frame, a still one included and one that may
     still be in flight; ``rate`` is the draws the panel confirmed over the stream's
-    own age, which is what the Diagnostics card compares with the quality's rate.
+    own age while that is shorter than the rate's window, which is what the
+    Diagnostics card compares with the quality's rate.
     """
     app = _app()
     stream = _stream(app)
@@ -1205,6 +1391,39 @@ def test_the_diagnostics_rate_counts_confirmed_draws_not_accepted_frames():
     assert snapshot is not None
     assert snapshot["frames"] == 90 and snapshot["completed"] == 30
     assert snapshot["rate"] == 3.0, "30 confirmed draws in 10 s"
+    assert snapshot["rate_window"] == 10.0, "the stream is younger than the window"
+
+
+def test_the_diagnostics_rate_is_the_last_window_not_the_stream_s_whole_life(monkeypatch):
+    """A rate is draws over recent seconds: a mean since the stream began hides them.
+
+    A stream that drew thirty frames in its first half minute and nothing since has
+    achieved a rate of zero, not one that keeps sliding towards it as the minutes
+    pass - which is what a stream showing a still scene, a dark display or a camera
+    that stopped answering would otherwise report while it is drawing again.
+    """
+    app = _app()
+    stream = _stream(app)
+    clock = [camera_stream.monotonic()]
+    monkeypatch.setattr(camera_stream, "monotonic", lambda: clock[0])
+    stream._started_at = clock[0]
+    for _ in range(24):
+        stream._stats.note_completed(0.0)
+    clock[0] += 60.0
+
+    stalled = camera_stream.stream_snapshot(app)
+
+    assert stalled is not None
+    assert stalled["age"] == 60.0 and stalled["completed"] == 24
+    assert stalled["rate"] == 0.0, "no draw in the last 30 s"
+    assert stalled["rate_window"] == 30.0, "the window, not the stream's life"
+
+    for _ in range(6):
+        stream._stats.note_completed(0.0)
+    resumed = camera_stream.stream_snapshot(app)
+
+    assert resumed is not None
+    assert resumed["rate"] == pytest.approx(6 / 30.0), "six draws in the window"
 
 
 def test_the_status_payload_carries_the_stream_with_the_rest_of_the_panel_state():
@@ -1225,6 +1444,34 @@ def test_the_status_payload_carries_the_stream_with_the_rest_of_the_panel_state(
     stream_state = NSPanelHAUI.get_device_status(app)["camera_stream"]
     assert stream_state["entity"] == "camera.front_door"
     assert stream_state["requested_cell"] == stream_state["cell"]
+
+
+@pytest.mark.parametrize(
+    ("fills", "expected"),
+    [
+        # A pass that used its whole budget is the preset's slot - the slowest a frame is
+        # ever paced at.
+        (slot_runs(3.0), 1 / 3.0),
+        (0, 1 / 3.0),  # a camera poll, not a frame's work
+        (217, 1 / 3.0),  # a pass at its budget is the slot, to the round
+        (150, 150 / FILLS_PER_SECOND),
+        (100, 100 / FILLS_PER_SECOND),
+        (1, 1 / camera_stream.MAX_FPS),  # a cheap frame cannot flood the link
+    ],
+)
+def test_a_frame_is_paced_on_the_pass_it_just_sent(fills, expected):
+    """A preset's rate is a ceiling; the pass itself says how long the next slot is.
+
+    The interval a preset implies used to be the sleep after every accepted frame, whether
+    that frame's pass used it or not - so a moving scene left the panel idle for a quarter
+    to two fifths of every frame while the camera was asked again. The pass's own length is
+    what the next frame waits for, between the preset's slot (never slower) and ``MAX_FPS``
+    (never faster), and an empty pass is a camera poll that keeps the preset's cadence.
+    """
+    stream = _stream(_app(), fps=3.0)
+    planned = PlannedPass(runs=[""] * fills, planner=stream.planner)
+
+    assert stream._pace(planned) == pytest.approx(expected)
 
 
 @pytest.mark.asyncio
@@ -1310,49 +1557,72 @@ async def test_no_frame_is_fetched_while_a_camera_is_failing():
     assert stream._prefetch is None
 
 
-def test_a_scene_that_calms_gets_its_detail_back_at_the_page_s_own_cell():
-    """A busy moment coarsens the cell for good - until the scene calms down.
+def test_high_adds_its_detail_pass_to_a_frame_that_has_gone_still():
+    """The stream itself sends the refinement: no setting, no second frame of its own.
 
-    ``DeltaPlanner.plan`` grows the cell when an update does not fit its budget
-    and never comes back, so one panning second left a page set to High drawing
-    coarser cells for the rest of the stream's life. The frame after the request is
-    the detail the coarse picture left out, at the cell the page asked for.
+    The picture lands at the density its one-time budget affords, and the first frame that
+    arrives with nothing moved is given the detail High asks for - a delta at the finer
+    cell, so the fills are the cells the coarse picture got wrong. That is a pass of the
+    frame the stream already has; only a refinement too big for one band costs the camera a
+    snapshot per band, and even that is the stream's ordinary cadence.
     """
     app = _app()
-    stream = _stream(app, cell=3, max_runs=1000)
-    # The picture on the panel at the coarser cell a busy moment chose.
-    stream.planner = stream._plan(_detailed_frame(), stream.planner.clone())[2]
-    stream.cell = 2  # what the page asked for, which the stream keeps apart
-    stream._calm = REFINE_AFTER_CALM_FRAMES
+    stream = _stream(
+        app,
+        cell=MIN_CELL_PX,
+        max_runs=slot_runs(1.0),
+        fps=1.0,
+        paint_runs=slot_runs(1.0),
+        detail_cell=2,
+        detail_runs=12_000,
+        cover=True,
+        progressive=True,
+    )
+    still = _detailed_frame()
 
-    assert stream._send_on_worker([], planner=stream.planner.clone()) == "ok"
+    refined: list[list[str]] = []
+    for _ in range(24):
+        if stream.planner.settled:
+            break
+        landed = stream.planner.cell
+        planned = stream._plan(still, stream.planner.clone())
+        stream.planner = planned.planner
+        if stream.planner.cell < landed:
+            refined.append(planned.runs)
+        assert not planned.runs or stream.planner.runs, "a program carries its fills"
 
-    assert stream.planner.cell == 3, "the request paints nothing by itself"
-    _runs, full, planned = stream._plan(_detailed_frame(), stream.planner.clone())
-    assert planned.detail, "the frame that follows is the detail, not a redraw"
-    assert planned.cell == 2, "at the cell the page asked for"
-    assert not full, "and the rectangle is not painted again"
+    assert refined, "the quiet frame was given the detail it was owed"
+    assert stream.planner.cell == 2, "and the picture is now at two pixels"
+    assert stream.planner.settled, "nothing of it is owed to a later pass"
 
 
-def test_a_detail_pass_is_not_asked_for_over_and_over():
-    """The pass a refine costs is rate-limited, however calm the scene stays."""
+def test_a_moving_scene_does_not_re_decide_the_cell_the_picture_was_drawn_at():
+    """Motion costs cells from the pass, never a density of its own.
+
+    A picture whose cell changed while it moved would be drawn in two cells at once - the
+    coarse one where the pass ran out of budget, the fine one where it had room - which is
+    exactly the broken picture a viewer reports. A busy frame sends fewer cells instead,
+    and the passes after it finish the same frame at the same cell.
+    """
     app = _app()
-    stream = _stream(app, cell=3, max_runs=1000)
-    stream.planner = stream._plan(_detailed_frame(), stream.planner.clone())[2]
-    stream.cell = 2
-    stream._calm = REFINE_AFTER_CALM_FRAMES
-    stream._send_on_worker([], planner=stream.planner.clone())
-    # The request is spent by the frame that followed it, and the cell is coarsened
-    # again straight after - which is exactly when a second pass would be tempting.
-    stream.planner = stream._plan(_detailed_frame(), stream.planner.clone())[2]
-    stream.planner.cell = 3
-    stream.cell = 2
-    stream._calm = REFINE_AFTER_CALM_FRAMES
+    stream = _stream(app, cell=MIN_CELL_PX, max_runs=slot_runs(4.0))
+    picture = decode_image(_detailed_frame())
+    still = _encode(picture)
+    busy = _encode(picture.point(lambda value: min(255, value + 90)))  # type: ignore[arg-type]
 
-    stream._send_on_worker([], planner=stream.planner.clone())
+    stream.planner = stream._plan(still, stream.planner.clone()).planner
+    drawn_at = stream.planner.cell
+    for pass_number in range(6):
+        frame = busy if pass_number % 2 == 0 else still
+        stream.planner = stream._plan(frame, stream.planner.clone()).planner
+        assert stream.planner.cell == drawn_at, "the cell the picture was drawn at"
+    for _ in range(200):
+        if stream.planner.settled:
+            break
+        stream.planner = stream._plan(still, stream.planner.clone()).planner
 
-    _runs, _full, planned = stream._plan(_detailed_frame(), stream.planner.clone())
-    assert not planned.detail, "the next refine waits for its interval"
+    assert stream.planner.settled, "and the still frame is back on the panel"
+    assert stream.planner.cell == drawn_at, "at the density the picture was drawn at"
 
 
 # a card's picture: one whole paint, planned for the panel
@@ -1391,8 +1661,91 @@ def _unpainted(runs: list[str], rect: Rect) -> int:
     return mask.count(0)
 
 
+@pytest.mark.asyncio
+async def test_the_next_pass_is_planned_while_the_panel_paints():
+    """Planning runs beside the paint, so the slot is never spent waiting for it.
+
+    The decode and the plan of a 3x snapshot are the two slowest steps of a frame, and
+    both used to sit between two passes - the display idle with a picture to show. A pass
+    that leaves the picture unfinished is planned the moment the one before it goes out,
+    from the same frame: the camera is not asked again for it.
+    """
+    app = _app()
+    stream = _stream(app, fps=20, progressive=True)
+    stream._snapshot = AsyncMock(return_value=_detailed_frame())
+    draws: asyncio.Queue = asyncio.Queue()
+    esp = app.controller["esphome"]
+    esp.draw_stream_frame.side_effect = lambda runs, *, on_done, **kwargs: draws.put_nowait(
+        (runs, on_done)
+    )
+
+    task = asyncio.create_task(stream._run())
+    try:
+        _runs, ack = await asyncio.wait_for(draws.get(), timeout=0.5)
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if stream._ahead is not None:
+                break
+        assert stream._ahead is not None, "the next pass is planned while this one paints"
+        assert stream._snapshot.await_count == 1, "and it is a pass of the same frame"
+        ack(True)
+    finally:
+        stream._stopped.set()
+        await task
+
+
+@pytest.mark.asyncio
+async def test_a_pass_planned_before_a_repaint_is_not_sent():
+    """The picture it was planned against is gone, so it goes with it."""
+    app = _app()
+    stream = _stream(app, fps=20, progressive=True)
+    stream._snapshot = AsyncMock(return_value=_detailed_frame())
+    draws: asyncio.Queue = asyncio.Queue()
+    esp = app.controller["esphome"]
+    esp.draw_stream_frame.side_effect = lambda runs, *, on_done, **kwargs: draws.put_nowait(
+        (runs, on_done)
+    )
+
+    task = asyncio.create_task(stream._run())
+    try:
+        _runs, ack = await asyncio.wait_for(draws.get(), timeout=0.5)
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if stream._ahead is not None:
+                break
+        assert stream._ahead is not None
+        stream.repaint()
+        ack(True)
+        # The pass that was ready describes a picture the panel may no longer show: the
+        # stream plans again from its own state, which takes a newer frame.
+        _runs, ack = await asyncio.wait_for(draws.get(), timeout=0.5)
+        assert stream._snapshot.await_count == 2, "the replaced pass cost a new frame"
+        ack(True)
+    finally:
+        stream._stopped.set()
+        await task
+
+
+def test_one_frame_is_decoded_once_for_all_of_its_passes():
+    """A frame several passes are planned from is decoded once, not once per pass."""
+    app = _app()
+    stream = _stream(app)
+    frame = _detailed_frame()
+
+    with patch.object(camera_stream, "decode_image", wraps=decode_image) as decode:
+        for _ in range(3):
+            stream._plan(frame, stream.planner.clone())
+
+    assert decode.call_count == 1, "the passes of a frame share its pixels"
+
+
 def test_a_card_picture_is_the_whole_rectangle_in_one_paint():
-    """A card replays one page once, so its picture is a first paint, not a delta."""
+    """A card replays one page once, so its picture is a whole paint of the area.
+
+    The browser paints it rather than the panel: it has no frame rate to keep, so the
+    picture is the area at the panel's own cell - one pixel a cell coarser only while a
+    whole photograph does not fit ``STILL_PASS_RUNS``.
+    """
     rect = Rect(12, 65, 260, 240)
 
     runs = camera_stream.plan_still_frame(_detailed_frame(), rect, QUALITY["mid"])
@@ -1402,11 +1755,33 @@ def test_a_card_picture_is_the_whole_rectangle_in_one_paint():
         "every pixel of the area is painted, so nothing of what was there shows through"
     )
     assert all(_inside(rect, run) for run in runs), "and nothing is painted outside it"
-    assert len(runs) <= QUALITY["mid"].first_runs
+    # The whole paint is what the still budget pays for; the refinement the picture is owed
+    # goes on top of it, and stays inside the preset's own detail budget.
+    assert len(runs) <= STILL_PASS_RUNS + QUALITY["mid"].detail_runs
 
 
 def test_a_card_picture_follows_the_quality_the_panel_is_set_to():
-    """The card shows what the panel would draw: a finer setting is a denser picture."""
+    """The card shows the picture the panel would draw: a finer setting is denser."""
+    rect = Rect(12, 65, 60, 48)
+    frame = _detailed_frame()
+
+    counts = {
+        name: len(camera_stream.plan_still_frame(frame, rect, QUALITY[name]))
+        for name in ("high", "mid", "low")
+    }
+
+    assert counts["low"] < counts["mid"] < counts["high"], counts
+    assert counts["high"] <= STILL_PASS_RUNS
+
+
+def test_a_card_picture_at_high_is_finer_than_at_medium():
+    """A busy picture coarsens past both cells, and High's refinement is what sets it apart.
+
+    A photograph the still budget cannot hold at either quality lands on the same cell
+    twice, so the whole paint alone made High and Medium the same program - the cell a
+    quality names never entered into a still. The refinement a still is owed is what a
+    panel settles on, and what makes the setting visible.
+    """
     rect = Rect(12, 65, 260, 240)
     frame = _detailed_frame()
 
@@ -1422,3 +1797,74 @@ def test_a_card_picture_that_is_not_an_image_is_refused():
     """A camera that answers with something undecodable is a card with no picture."""
     with pytest.raises(ImageStreamError):
         camera_stream.plan_still_frame(b"not a picture", RECT, QUALITY[DEFAULT_QUALITY])
+
+
+def _still_app() -> Any:
+    """A panel app whose snapshot and planning stages both run inline."""
+
+    def _off_worker(fn: Any, *, on_done: Any) -> None:
+        """The real one's contract: the result or the error, on the worker."""
+        try:
+            result = fn()
+        except BaseException as exc:  # noqa: BLE001 - delivered, not swallowed
+            on_done(None, exc)
+        else:
+            on_done(result, None)
+
+    app = _app()
+    app.stopped = False
+    app.async_camera_snapshot = AsyncMock(return_value=_frame())
+    app.run_on_loop = MagicMock(side_effect=lambda coro, *, timeout: asyncio.run(coro))
+    app.submit_off_worker = MagicMock(side_effect=_off_worker)
+    return app
+
+
+def test_a_notification_still_is_one_snapshot_planned_into_the_area():
+    """A popup that asks for a still gets the moment the camera is at, in one paint."""
+    app = _still_app()
+    answers: list[Any] = []
+
+    camera_stream.request_camera_picture(
+        app,
+        "camera.front_door",
+        RECT,
+        QUALITY["high"],
+        lambda runs, error: answers.append((runs, error)),
+    )
+
+    runs, error = answers[0]
+    assert error is None
+    assert runs == camera_stream.plan_still_frame(_frame(), RECT, QUALITY["high"])
+    # the camera is asked for the picture three times as fine as the rectangle
+    width, height = camera_stream.snapshot_size(RECT)
+    app.async_camera_snapshot.assert_awaited_once_with(
+        "camera.front_door", width=width, height=height
+    )
+
+
+def test_a_notification_still_of_a_camera_that_does_not_answer_is_an_error():
+    """The popup hears about a camera that did not deliver, and leaves the area empty."""
+    app = _still_app()
+    app.async_camera_snapshot = AsyncMock(side_effect=_CameraUnavailable("camera unavailable"))
+    answers: list[Any] = []
+
+    camera_stream.request_camera_picture(
+        app,
+        "camera.front_door",
+        RECT,
+        QUALITY[DEFAULT_QUALITY],
+        lambda runs, error: answers.append((runs, error)),
+    )
+
+    assert isinstance(answers[0][1], _CameraUnavailable)
+
+
+def test_a_notification_still_is_not_planned_for_a_stopped_app():
+    app = _still_app()
+    app.stopped = True
+    on_done = MagicMock()
+
+    camera_stream.request_camera_picture(app, "camera.front_door", RECT, QUALITY["mid"], on_done)
+
+    app.submit_off_worker.assert_not_called()
+    on_done.assert_not_called()

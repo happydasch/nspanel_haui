@@ -18,15 +18,22 @@ the executor, the firmware streams what it returns.
 from __future__ import annotations
 
 import io
-import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from typing import Final, NamedTuple
+from typing import Final
 
 from PIL import Image, ImageDraw, UnidentifiedImageError
 
 from ..utils.color import rgb565_to_rgb, rgb_to_rgb565
-from .draw_wire import COMMAND_SPACING_MS, pack_program
+from .cells import (
+    cell_colours,
+    close_colours,
+    cover_rectangles,
+    grid_shape,
+    grid_size,
+    span_rect,
+)
+from .draw_wire import COMMAND_SPACING_MS, pack_program, pack_run_compact
 
 # Latency is at most ``runs * COMMAND_SPACING_MS`` at the pacer's pace.
 TARGET_DRAW_MS: Final = 600
@@ -116,94 +123,6 @@ class _Span:
     w: int
     h: int
     rgb: tuple[int, int, int]
-
-
-class CellRect(NamedTuple):
-    """A rectangle of one colour in grid coordinates, measured in cells.
-
-    Attributes:
-        top: First row of the rectangle.
-        left: First column of the rectangle.
-        height: Rows the rectangle spans.
-        width: Columns the rectangle spans.
-    """
-
-    top: int
-    left: int
-    height: int
-    width: int
-
-
-def close_colours(a: tuple[int, int, int], b: tuple[int, int, int], tolerance: int) -> bool:
-    """Whether two colours may become one run.
-
-    The one definition of "the same colour" for everything that merges cells into
-    ``fill`` rectangles - this module's passes and a camera stream's frames
-    (``image_stream``), which work in RGB565 and decode first.
-    """
-    return (
-        abs(a[0] - b[0]) <= tolerance
-        and abs(a[1] - b[1]) <= tolerance
-        and abs(a[2] - b[2]) <= tolerance
-    )
-
-
-def cover_rectangles(
-    rows: int,
-    cols: int,
-    *,
-    same: Callable[[int, int, int, int], bool],
-    wanted: Callable[[int, int], bool] | None = None,
-) -> list[CellRect]:
-    """Cover the cells of a grid with rectangles of one colour, top to bottom.
-
-    A rectangle grows right from an uncovered cell, then down over that whole width,
-    and every cell it grows over is compared with the rectangle's **own** starting
-    colour - never with the cell before it, which would let the error walk across
-    the picture. A flat area therefore costs one run, and a photograph comes out as
-    blocks rather than stripes: joining a row to the one above only where it split
-    into the very same columns strips a picture into one run per row wherever
-    neighbouring cells differ slightly, and the display shows that as horizontal
-    lines.
-
-    Args:
-        rows: Rows in the grid.
-        cols: Columns in the grid.
-        same: Whether the cell at ``(row, col)`` may join a rectangle whose first
-            cell is ``(origin_row, origin_col)``.
-        wanted: Whether a cell has to be painted at all; ``None`` covers the whole
-            grid. A rectangle only ever covers cells this allows, so an area the
-            display already shows costs no run.
-
-    Returns:
-        The rectangles, top to bottom and left to right.
-    """
-    covered = [bytearray(cols) for _ in range(rows)]
-    rects: list[CellRect] = []
-    for row in range(rows):
-        for col in range(cols):
-            if covered[row][col] or (wanted is not None and not wanted(row, col)):
-                continue
-            width = 1
-            while (
-                col + width < cols
-                and not covered[row][col + width]
-                and (wanted is None or wanted(row, col + width))
-                and same(row, col + width, row, col)
-            ):
-                width += 1
-            height = 1
-            while row + height < rows and all(
-                not covered[row + height][col + i]
-                and (wanted is None or wanted(row + height, col + i))
-                and same(row + height, col + i, row, col)
-                for i in range(width)
-            ):
-                height += 1
-            for filled in covered[row : row + height]:
-                filled[col : col + width] = b"\x01" * width
-            rects.append(CellRect(row, col, height, width))
-    return rects
 
 
 def decode_image(data: bytes) -> Image.Image:
@@ -304,29 +223,26 @@ def cover_image(
     return picture.crop((left, top, left + rect.w, top + rect.h))
 
 
-def fit_image(image: Image.Image, rect: Rect, *, cover: bool = False) -> tuple[Image.Image, int]:
-    """Composite ``image`` into ``rect``, letterboxed or cropped to fill, on its own colour.
+def fit_image(image: Image.Image, rect: Rect) -> tuple[Image.Image, int]:
+    """Composite ``image`` into ``rect``, letterboxed, on its own most common colour.
 
     The margins take the picture's most common colour, so the clearing fill paints
     them and they cost no run. The result is opaque: a PNG with alpha must not
     punch through the page's widgets. Public for the camera stream, whose frames
     must look exactly like a still of the same picture.
 
+    A camera page crops instead (``cover_image``): margins in a tall area would
+    spend the display's few pixels on empty bands instead of on the picture.
+
     Args:
         image: The decoded picture, any mode Pillow can convert to RGB.
         rect: Where the picture goes, in display pixels.
-        cover: Crop the picture to the rectangle instead of letterboxing it. A
-            camera page is the case for it: margins in a tall area would spend the
-            display's few pixels on empty bands instead of on the picture.
 
     Returns:
         The fitted canvas (``rect.w`` x ``rect.h``) and the colour it is cleared
         to, as RGB565.
     """
     image = image.convert("RGB")
-    if cover:
-        cropped = cover_image(image, rect)
-        return cropped, _dominant_colour(cropped)
     scale = min(rect.w / image.width, rect.h / image.height)
     width = max(1, min(rect.w, round(image.width * scale)))
     height = max(1, min(rect.h, round(image.height * scale)))
@@ -335,23 +251,6 @@ def fit_image(image: Image.Image, rect: Rect, *, cover: bool = False) -> tuple[I
     canvas = Image.new("RGB", (rect.w, rect.h), rgb565_to_rgb(colour))
     canvas.paste(picture, ((rect.w - width) // 2, (rect.h - height) // 2))
     return canvas, colour
-
-
-def _cells(canvas: Image.Image, cols: int, rows: int) -> list[list[tuple[int, int, int]]]:
-    """Average the canvas down to one colour per grid cell.
-
-    ``BOX`` averages each cell, so 1-px noise cannot cost a run of its own, and the
-    averaged colour is kept: the display shows 65 536 colours, so a gradient stays
-    a gradient instead of banding into a poster.
-    """
-    pixels = canvas.resize((cols, rows), Image.Resampling.BOX).tobytes()
-    return [
-        [
-            (pixels[at], pixels[at + 1], pixels[at + 2])
-            for at in range(row * cols * 3, (row + 1) * cols * 3, 3)
-        ]
-        for row in range(rows)
-    ]
 
 
 def _spans(
@@ -364,9 +263,9 @@ def _spans(
 ) -> list[_Span]:
     """The grid as display-pixel rectangles, drops included (``cover_rectangles``).
 
-    The covering itself is the shared helper, so a still picture and a camera
-    frame never disagree about how cells become runs; this adds what only the
-    still side has - the rectangle's place on the display, and the two drops.
+    The cells, the covering and the place each rectangle is painted at are the shared
+    ones (``haui/picture/cells.py``), so a still picture and a camera frame never
+    disagree about them; this adds what only the still side has - the two drops.
 
     Without ``painted`` the spans the canvas colour already covers are dropped: the
     clearing fill in front of the program paints them. With ``painted`` - the cell
@@ -375,8 +274,7 @@ def _spans(
     that is already right. Nothing is cleared in front of such a pass, so a cell it
     leaves alone stays as it is.
     """
-    rows = len(cells)
-    cols = len(cells[0]) if rows else 0
+    rows, cols = grid_size(cells)
     wanted: Callable[[int, int], bool] | None = None
     if painted is not None:
         shown = painted
@@ -386,13 +284,7 @@ def _spans(
             return not close_colours(cells[row][col], shown[row][col], tolerance)
 
     spans = [
-        _Span(
-            rect.x + cover.left * cell,
-            rect.y + cover.top * cell,
-            min(cover.width * cell, rect.right - (rect.x + cover.left * cell)),
-            min(cover.height * cell, rect.bottom - (rect.y + cover.top * cell)),
-            cells[cover.top][cover.left],
-        )
+        _Span(*span_rect(rect, cell, cover), cells[cover.top][cover.left])
         for cover in cover_rectangles(
             rows,
             cols,
@@ -491,11 +383,10 @@ def _compile(
 
     def attempt(cell: int) -> _Pass | None:
         if cell not in cache:
-            cols = math.ceil(rect.w / cell)
-            rows = math.ceil(rect.h / cell)
+            shape = grid_shape(rect, cell)
             cache[cell] = None
-            shown = _cells(painted, cols, rows) if painted is not None else None
-            spans = _spans(_cells(canvas, cols, rows), rect, cell, tolerance, base, shown)
+            shown = cell_colours(painted, shape) if painted is not None else None
+            spans = _spans(cell_colours(canvas, shape), rect, cell, tolerance, base, shown)
             runs = _program(spans)
             if painted is None:
                 runs = [clear_run(rect, colour), *runs]
@@ -725,6 +616,11 @@ def image_runs(
     return programs
 
 
-def program_length(runs: Iterable[str]) -> int:
-    """Characters the panel receives for ``runs``: the packed program (``draw_wire``)."""
-    return len(pack_program(runs))
+def program_length(runs: Iterable[str], *, pack: Callable[[str], str] = pack_run_compact) -> int:
+    """Characters the panel receives for ``runs``: the packed program (``draw_wire``).
+
+    The newest format is the default - one base-62 number per run. A caller that
+    plans for another firmware passes its packer, with that format's slice cap
+    (``draw_wire.draw_slice_chars``).
+    """
+    return len(pack_program(runs, pack=pack))

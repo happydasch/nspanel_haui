@@ -541,6 +541,7 @@ test('the local file picker takes a chosen file again, the same file included', 
     },
   });
   const input = dlg.shadowRoot.querySelector('#di-install-file');
+  assert.equal(input.getAttribute('accept'), '.tft');
   const choose = (size) => {
     const transfer = new window.DataTransfer();
     transfer.items.add(new window.File([new Uint8Array(size)], 'custom.tft'));

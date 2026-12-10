@@ -164,10 +164,11 @@ send_notification:
   name: Send notification
   description: >-
     Show a notification on the panel with a title, message, icon, icon colour
-    and sound, and optionally a picture or a live camera. By default it stays
-    queued until dismissed on the panel. Set a timeout to auto-dismiss it after
-    that many seconds; persistent also opens it immediately, loops its sound and
-    re-opens its popup until it is dismissed (or its timeout expires).
+    and sound, and optionally a picture or a camera (live, or one snapshot).
+    By default it stays queued until dismissed on the panel. Set a timeout to
+    auto-dismiss it after that many seconds; persistent also opens it
+    immediately, loops its sound and re-opens its popup until it is dismissed
+    (or its timeout expires).
   fields:
     device:
       name: "Device"
@@ -293,13 +294,42 @@ send_notification:
     camera:
       name: "Camera"
       description: >-
-        Camera shown live in the notification's popup while it is open, at the
-        notification popup's picture quality. Give this or an image, not both.
+        Camera shown in the notification's popup while it is open, at the
+        quality chosen below or the notification popup's picture quality. Give
+        this or an image, not both.
       required: false
       example: "camera.front_door"
       selector:
         entity:
           domain: camera
+    camera_mode:
+      name: "Camera mode"
+      description: >-
+        Live streams the camera while the popup is open (a few frames a
+        second); Still takes one snapshot when the popup opens, so the camera
+        is not held by a popup being read. Needs a camera.
+      required: false
+      default: "live"
+      selector:
+        select:
+          options:
+            - "live"
+            - "still"
+    camera_quality:
+      name: "Camera quality"
+      description: >-
+        Picture quality for this notification's camera: how fine the picture is,
+        and for a live camera how often a frame arrives. Leave empty to use the
+        notification popup's picture quality. Needs a camera.
+      required: false
+      example: "high"
+      selector:
+        select:
+          options:
+            - ""
+            - "high"
+            - "mid"
+            - "low"
 
 # ── nspanel_haui.reset_last_interaction ──────────────────────
 reset_last_interaction:
@@ -581,9 +611,13 @@ start_camera_stream:
       name: "Picture quality"
       description: >-
         High, Mid or Low - how sharp the picture is and how often it tries for a
-        new frame. High is a 2 px picture at about one frame a second, Mid 3 px at
-        two, Low 6 px at four. A panel that cannot keep up draws it coarser by
-        itself; it never gets sharper than this.
+        new frame. High draws one display pixel per block, about one frame a second; Mid 3 px at
+        three frames a second, Low 6 px at six. A picture is drawn in the frame's
+        own colours and at one block size from edge to edge: a frame too busy for
+        the time a picture may take is drawn a block or two coarser, and a panel
+        that cannot keep up spends a pass on what moved and finishes the frame in
+        the passes after it instead of drawing the picture flatter. At High a still
+        picture gets one more pass at two-pixel blocks a few seconds later.
       required: false
       default: "mid"
       selector:

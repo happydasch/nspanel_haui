@@ -12,6 +12,7 @@ REAL = {
     "climate.hall": ("off", {"hvac_modes": ["off", "heat", "cool"], "temperature": 19}),
     "media_player.tv": ("playing", {"volume_level": 0.2}),
     "input_select.mode": ("a", {"options": ["a", "b", "c"]}),
+    "vacuum.robo": ("docked", {"friendly_name": "Robo"}),
 }
 
 
@@ -107,6 +108,15 @@ def test_alarm_and_lock_states(sandbox):
     sandbox.apply("lock", "unlock", ["lock.door"], {})
     assert _state(sandbox, "alarm_control_panel.home")[0] == "armed_away"
     assert _state(sandbox, "lock.door")[0] == "unlocked"
+
+
+def test_vacuum_room_clean_starts_a_simulated_clean(sandbox):
+    simulated, changes = sandbox.apply(
+        "vacuum", "clean_area", ["vacuum.robo"], {"cleaning_area_id": ["kueche"]}
+    )
+    assert simulated
+    assert [eid for eid, _old, _new in changes] == ["vacuum.robo"]
+    assert _state(sandbox, "vacuum.robo")[0] == "cleaning"
 
 
 def test_unknown_service_is_reported_and_changes_nothing(sandbox):

@@ -288,6 +288,40 @@ class NSPanelHAUI(HAAdapter):
 
     # camera page
 
+    async def async_camera_snapshot(self, entity_id: str, *, width: int, height: int) -> bytes:
+        """One frame of a camera, in the camera's own encoding (event loop).
+
+        A camera stream asks here rather than the camera component directly, so an
+        app with no camera behind it - the editor's virtual panel - can answer with
+        a picture of its own. ``width`` and ``height`` are a request: a camera that
+        can scale its picture answers at that size, and the stream reduces whatever
+        arrives to cells either way.
+
+        Args:
+            entity_id: The camera entity.
+            width: The size the stream asks the picture for (``snapshot_size``).
+            height: The size the stream asks the picture for.
+
+        Returns:
+            The encoded picture - JPEG, PNG, or whatever the camera produces.
+
+        Raises:
+            Exception: Whatever the camera raised; to the stream that is a frame that
+                did not arrive.
+        """
+        from homeassistant.components.camera import async_get_image
+
+        from .camera_stream import SNAPSHOT_TIMEOUT
+
+        snapshot = await async_get_image(
+            self.hass,
+            entity_id,
+            timeout=SNAPSHOT_TIMEOUT,
+            width=width,
+            height=height,
+        )
+        return snapshot.content
+
     def start_camera_page_stream(
         self,
         *,
@@ -404,6 +438,25 @@ class NSPanelHAUI(HAAdapter):
         from .media_cover import request_cover
 
         request_cover(self, url, rect, on_done)
+
+    def request_camera_picture(
+        self,
+        entity_id: str,
+        rect: Rect,
+        quality: PictureQuality,
+        on_done: Callable[[list[str], BaseException | None], None],
+    ) -> None:
+        """One snapshot of a camera, planned into a program that paints ``rect`` (worker).
+
+        A notification can show its camera as a still: the popup paints one moment
+        instead of streaming frames, so nothing is fetched while it is read. Both
+        the snapshot and the planning run off the worker, and the runs come back
+        through ``on_done`` on this worker, like a still picture's
+        (``request_picture``).
+        """
+        from .camera_stream import request_camera_picture
+
+        request_camera_picture(self, entity_id, rect, quality, on_done)
 
     def remember_cover(self, url: str, rect: Rect, runs: list[str]) -> None:
         """Keep a cover program this panel painted whole, for its card (worker).

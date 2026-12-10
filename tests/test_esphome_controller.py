@@ -11,12 +11,16 @@ from typing import Any
 
 from test_connection import DummyApp
 
+from custom_components.nspanel_haui.haui.controller import esphome as esphome_controller
 from custom_components.nspanel_haui.haui.controller.esphome import HAUIESPHomeController
+from custom_components.nspanel_haui.haui.picture import image_stream
 from custom_components.nspanel_haui.haui.picture.draw_wire import (
     DRAW_SLICE_CHARS,
+    DRAW_SLICE_CHARS_PACKED,
     LEGACY_SLICE_RUNS,
     decode_program,
     pack_run,
+    pack_run_compact,
 )
 from custom_components.nspanel_haui.haui.picture.image_program import Rect
 
@@ -143,7 +147,7 @@ def test_an_image_is_sent_one_slice_at_a_time() -> None:
     controller.send_cmd("draw_runs", runs)
 
     assert len(proxy.programs) == 1, "a slice at a time, not the whole pass at once"
-    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS
+    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS_PACKED
 
     while controller._draw_slices:
         controller.on_draw_report(True)
@@ -342,6 +346,15 @@ def test_a_short_draw_is_a_single_slice() -> None:
     assert _sent(proxy) == [["fill 20,40,120,120,4226"]]
 
 
+def test_a_panel_that_reports_the_compact_format_is_sent_base_62_runs() -> None:
+    """Format 3 decodes one base-62 number, so that is what the panel gets."""
+    controller, proxy, _app = _drawing(draw_format=3)
+
+    controller.send_cmd("draw_runs", ["fill 20,40,120,120,4226"])
+
+    assert proxy.programs == [pack_run_compact("fill 20,40,120,120,4226")]
+
+
 def test_a_panel_that_reports_the_packed_format_is_sent_base_36_runs() -> None:
     """Format 2 decodes ``x,y,w,h,colour``, so that is what the panel gets."""
     controller, proxy, _app = _drawing(draw_format=2)
@@ -415,7 +428,42 @@ def test_a_panel_with_the_acknowledged_draw_gets_full_slices() -> None:
     controller.send_cmd("draw_runs", runs)
 
     assert len(proxy.programs) == 1
-    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS
+    assert len(proxy.programs[0]) <= DRAW_SLICE_CHARS_PACKED
+
+
+def test_a_panel_on_the_compact_format_gets_the_longest_slices() -> None:
+    """Format 3 fits the same heap in fewer characters, so a slice holds more runs.
+
+    The caps are the firmware's, not the hub's - a longer program than it stages is
+    refused by name and the picture would not appear - so the length follows the
+    format the panel reported.
+    """
+    runs = _runs(1200)
+
+    compact, compact_proxy, _app = _drawing(draw_format=3)
+    compact.send_cmd("draw_runs", runs)
+    packed, packed_proxy, _app = _drawing(draw_format=2)
+    packed.send_cmd("draw_runs", runs)
+
+    assert len(compact_proxy.programs[0]) <= DRAW_SLICE_CHARS
+    assert len(packed_proxy.programs[0]) <= DRAW_SLICE_CHARS_PACKED
+    assert len(compact_proxy.programs[0]) > len(packed_proxy.programs[0])
+    assert len(compact._draw_slices) < len(packed._draw_slices)
+    assert _sent(compact_proxy)[0][0] == runs[0], "the picture starts at its first run"
+
+
+def test_a_re_sent_pass_is_sliced_shorter() -> None:
+    """A slice the panel refused for heap reasons fits a smaller one."""
+    controller, proxy, app = _drawing(draw_format=3)
+    controller.send_cmd("draw_runs", _runs(3000))
+    first = len(proxy.programs[0])
+    assert first > DRAW_SLICE_CHARS // 2
+
+    controller.on_draw_report(False)
+
+    assert len(proxy.programs[0]) > 0
+    assert all(len(program) <= DRAW_SLICE_CHARS // 2 for program in proxy.programs[1:])
+    assert any("of at most" in message for message, _ in app.logged)
 
 
 def test_a_page_switch_cancels_the_draw_in_flight() -> None:
@@ -527,6 +575,67 @@ def test_a_delta_paints_prune_what_they_cover() -> None:
     assert controller.page_commands() == [background, covering]
 
 
+def test_the_replay_can_hold_a_whole_paint_the_planner_may_send() -> None:
+    """The page replay must be able to describe one whole program, or a viewer sees nothing.
+
+    A whole pass is recorded slice by slice and the replay trims its oldest fills as it
+    grows; a bound smaller than the biggest program the hub may send trims the picture
+    while it is being recorded, and ``picture_commands`` then refuses to describe the
+    area at all. That is not a slow camera - a Live viewer and a card are seeded with an
+    empty picture every time they attach, and asking for a repair produces the same
+    oversized pass again. The two numbers live apart, so they are checked together here.
+    """
+    assert esphome_controller.REPLAY_FILLS > image_stream.MAX_PAINT_RUNS, (
+        "a whole paint bounded by MAX_PAINT_RUNS must fit the replay with room for the "
+        "page's own fills"
+    )
+    assert esphome_controller.REPLAY_FILLS >= esphome_controller.REPLAY_PAGE_FILLS + (
+        image_stream.MAX_PAINT_RUNS
+    )
+
+
+def test_a_whole_paint_of_the_planners_ceiling_is_still_replayable() -> None:
+    """The biggest program the planner allows is recorded whole, not trimmed away."""
+    controller, _proxy, _app = _drawing(draw_format=2)
+    area = (0, 0, 320, 240)
+    # One fill per cell of a 2-pixel picture: what a photographic whole paint is.
+    runs = [
+        f"fill {x * 2},{y * 2},2,2,{1024 + (x + y) % 4096}"
+        for y in range(area[3] // 2)
+        for x in range(area[2] // 2)
+    ]
+    assert len(runs) <= image_stream.MAX_PAINT_RUNS, "inside one program's budget"
+
+    controller.draw_stream_frame(runs, covers=Rect(*area))
+    while controller.drawing:
+        controller.on_draw_report(True)
+
+    replay = controller.picture_commands(*area)
+    assert replay, "the replay describes the picture it just recorded"
+    assert len(replay) <= image_stream.MAX_PAINT_RUNS
+
+
+def test_a_pass_that_outgrows_the_replay_does_not_claim_its_area(monkeypatch) -> None:
+    """A program bigger than the bound must not hand a viewer a picture with holes.
+
+    The bound is sized to hold one whole program, but nothing stops a smaller one from
+    being configured (or a future program from growing). When a pass drops fills of its
+    own while it is recorded, the replay must stop claiming that area whole: a Live viewer
+    or a card replays the fills it was given, and a claim with holes is worse than no
+    picture - it never recovers.
+    """
+    monkeypatch.setattr(esphome_controller, "REPLAY_FILLS", 50)
+    controller, _proxy, _app = _drawing(draw_format=2)
+    area = (0, 0, 64, 48)
+    runs = [f"fill {n % 8 * 8},{n // 8 * 8},8,8,{1024 + n}" for n in range(120)]
+
+    controller.draw_stream_frame(runs, covers=Rect(*area))
+    while controller.drawing:
+        controller.on_draw_report(True)
+
+    assert controller.picture_commands(*area) == [], "no claim on an area it cannot describe"
+
+
 def test_the_picture_does_not_grow_for_the_length_of_a_stream() -> None:
     """A camera page never repaints its rectangle whole, so the replay must be bounded.
 
@@ -543,7 +652,10 @@ def test_the_picture_does_not_grow_for_the_length_of_a_stream() -> None:
     assert controller.picture_commands(*area) == [whole]
 
     sent = 0
-    while controller.picture_commands(*area) and sent < 20_000:
+    # Past the replay's own bound, whatever that is: the test is about what happens when
+    # it is exceeded, not about the number it is.
+    limit = esphome_controller.REPLAY_FILLS + 1000
+    while controller.picture_commands(*area) and sent < limit:
         # A delta of many cells, as a moving scene produces: one pass, not one
         # fill per pass, or the test would spend its time in the replay's scans.
         controller.draw_stream_frame(
@@ -553,7 +665,7 @@ def test_the_picture_does_not_grow_for_the_length_of_a_stream() -> None:
         controller.on_draw_report(True)
         sent += 200
 
-    assert sent < 20_000, "the replay dropped its oldest fills instead of growing for ever"
+    assert sent < limit, "the replay dropped its oldest fills instead of growing for ever"
     assert controller.picture_commands(*area) == [], "so it no longer describes the picture"
     assert whole not in controller.page_commands(), "the oldest fills were the ones dropped"
 

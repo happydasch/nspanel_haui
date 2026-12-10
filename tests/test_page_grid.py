@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import pytest
-from support.page_app import Entity, PageApp
+from support.page_app import Controller, DeviceConfig, Entity, PageApp
 
+from custom_components.nspanel_haui.haui.abstract.haui_event import HAUIEvent
 from custom_components.nspanel_haui.haui.abstract.haui_item import HAUIItem
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
 from custom_components.nspanel_haui.haui.mapping.color import Theme, active_tile_color
+from custom_components.nspanel_haui.haui.mapping.const import NotifEvent
+from custom_components.nspanel_haui.haui.mapping.icons import ICO_NAV_MESSAGE, ICO_SLEEP
 from custom_components.nspanel_haui.haui.page.grid import GridPage
 from custom_components.nspanel_haui.haui.utils.color import parse_color_value
 
@@ -186,3 +189,75 @@ def test_a_skipped_item_leaves_its_tile_empty_and_later_items_in_place() -> None
     assert "vis g2Btn,0" in app.cmds
     assert "vis g3Btn,1" in app.cmds
     assert 'g3Name.txt="Fan"' in app.cmds
+
+
+class _PendingNotifications(Controller):
+    """A notification controller whose queue a test fills and empties."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pending = False
+
+    def has_notifications(self) -> bool:
+        return self.pending
+
+
+def _home_grid_with_pages(
+    notifications: _PendingNotifications, nav_panels: list[str] | None = None
+) -> tuple[PageApp, GridPage]:
+    """A home grid page whose seven tiles claim the inner-right header slot."""
+    app = PageApp(
+        {f"light.l{i}": Entity("off", {"friendly_name": f"Lamp {i}"}) for i in range(7)},
+        controller=notifications,
+        device_settings={
+            "home_panel": "home",
+            "show_idle_button": True,
+            "show_notifications_button": True,
+        },
+    )
+    if nav_panels is not None:
+        app.device_config = DeviceConfig(nav_panels)
+    page = GridPage(app, {"page_id": 9})
+    page.set_panel(
+        HAUIPanel(
+            app,
+            {
+                "type": "grid",
+                "key": "home",
+                "items": [{"item": f"light.l{i}"} for i in range(7)],
+            },
+        )
+    )
+    return app, page
+
+
+def test_paginated_home_grid_keeps_its_idle_button() -> None:
+    """Seven tiles take the inner-right slot; the idle button keeps the left one."""
+    app, page = _home_grid_with_pages(_PendingNotifications())
+
+    assert f'bFncLSec.txt="{ICO_SLEEP}"' in app.cmds
+    assert "vis bFncLSec,1" in app.cmds
+
+
+def test_single_nav_panel_draws_the_idle_button_in_the_outer_slot() -> None:
+    """One navigation panel collapses prev/next, and sleep moves out with them."""
+    app, page = _home_grid_with_pages(_PendingNotifications(), nav_panels=["home"])
+
+    assert f'bFncLPri.txt="{ICO_SLEEP}"' in app.cmds
+    assert "vis bFncLPri,1" in app.cmds
+
+
+def test_a_waiting_notification_borrows_the_idle_slot_and_hands_it_back() -> None:
+    """The badge shows on the shared slot only while it has something to say."""
+    notifications = _PendingNotifications()
+    app, page = _home_grid_with_pages(notifications)
+
+    app.cmds.clear()
+    notifications.pending = True
+    page.process_event(HAUIEvent(NotifEvent.NOTIF_ADD, {}))
+    assert f'bFncLSec.txt="{ICO_NAV_MESSAGE}"' in app.cmds
+
+    app.cmds.clear()
+    notifications.pending = False
+    page.process_event(HAUIEvent(NotifEvent.NOTIF_REMOVE, {}))
+    assert f'bFncLSec.txt="{ICO_SLEEP}"' in app.cmds

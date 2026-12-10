@@ -190,28 +190,41 @@ function streamTile(stream, hass) {
   if (!stream) return nothing;
   const confirmed = Number(stream.completed) || 0;
   const coarser = Number(stream.cell) > Number(stream.requested_cell);
+  // The detail pass is what a coarser picture may still gain, so it is not the same
+  // warning: `pending` is a pass that comes with the next calm frame and `added` is one
+  // that landed, while `skipped` is the size of the area, not a fault of the stream.
+  const detail = stream.detail === 'pending'
+    ? t('{cell} px, with the next calm frame').replace('{cell}', String(stream.detail_cell))
+    : stream.detail === 'added'
+      ? t('{cell} px, added').replace('{cell}', String(stream.detail_cell))
+      : stream.detail === 'skipped' ? t('not reachable at this size') : '';
   const dropped = ['busy', 'idle', 'stale', 'failed']
     .reduce((sum, key) => sum + (Number(stream[key]) || 0), 0);
   // A whole paint at High takes seconds, so the rate is worth showing only once a
   // draw has been confirmed; before that the stream is still drawing the picture.
   // An accepted frame that is still painting, or one that painted nothing, is no
   // frame achieved, which is why this gate and the rate are not `frames`.
+  // The quality's number is the slowest a frame is paced at, so a stream is expected to
+  // beat it: the tile shows the rate it is achieving and names the quality beside it,
+  // because a comparison of the two reads as if beating it were a fault.
   const rate = confirmed
-    ? t('{rate} of {asked} fps').replace('{rate}', Number(stream.rate).toFixed(1))
-      .replace('{asked}', String(stream.fps))
+    ? t('{rate} fps').replace('{rate}', Number(stream.rate).toFixed(1))
     : t('Starting');
+  const quality = t('{asked} fps or more').replace('{asked}', String(stream.fps));
   const blocks = t('{cell} px').replace('{cell}', String(stream.cell));
   return html`<div class="haui-diag-tile-wide">${infoTile({
     key: 'diag-camera-stream', label: t('Camera stream'), value: rate,
     tone: coarser ? 'is-warning' : '',
     facts: [
       [t('Camera'), entityDisplayName(hass, stream.entity) || stream.entity],
+      [t('Picture quality'), quality],
       // The size a busy scene coarsens the picture to is the one fact a user can
       // act on, so it says both numbers rather than only the current one.
       [t('Block size'), coarser
         ? t('{cell} px, coarsened from {asked} px').replace('{cell}', String(stream.cell))
           .replace('{asked}', String(stream.requested_cell))
-        : blocks, coarser ? 'is-warning' : ''],
+        : blocks, coarser && !detail ? 'is-warning' : ''],
+      ...(detail ? [[t('Detail'), detail, stream.detail === 'skipped' ? '' : 'is-good']] : []),
       [t('Fills a frame'), String(Number(stream.fills) || 0)],
       [t('Snapshot'), `${Number(stream.snapshot_ms) || 0} ms`],
       [t('Plan'), `${Number(stream.plan_ms) || 0} ms`],
@@ -441,8 +454,9 @@ function cameraStreamReport(stream) {
   const domain = String(stream.entity || '').split('.')[0] || 'camera';
   const coarser = Number(stream.cell) > Number(stream.requested_cell);
   return [
-    `Camera stream: ${domain}.<entity>, ${Number(stream.rate).toFixed(1)} of ${stream.fps} fps`
-      + ` over ${stream.age}s`,
+    `Camera stream: ${domain}.<entity>, ${Number(stream.rate).toFixed(1)} fps`
+      + ` over the last ${stream.rate_window}s, up ${stream.age}s`
+      + ` (picture quality asks ${stream.fps} fps or more)`,
     `  Picture: ${stream.cell} px cells${coarser ? ` (coarsened from ${stream.requested_cell})` : ''}`
       + `, band ${stream.band}`,
     `  Per frame: ${stream.fills} fills, snapshot ${stream.snapshot_ms} ms, plan ${stream.plan_ms} ms`

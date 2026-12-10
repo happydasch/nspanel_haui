@@ -8,9 +8,13 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
-from support.page_app import PageApp
+from support.page_app import Entity, PageApp
 
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
+from custom_components.nspanel_haui.haui.abstract.mixins.entity_bar_mixin import (
+    LABEL_BOXES,
+    LABEL_FONT,
+)
 from custom_components.nspanel_haui.haui.mapping.icons import ICO_NEXT_PAGE
 from custom_components.nspanel_haui.haui.page.info import (
     _NEXT_PAGE,
@@ -23,7 +27,7 @@ from custom_components.nspanel_haui.haui.page.info import (
 )
 from custom_components.nspanel_haui.haui.utils.icon import get_icon, parse_text_icons
 from custom_components.nspanel_haui.haui.picture.image_program import Rect
-from custom_components.nspanel_haui.haui.utils.text import fit_text
+from custom_components.nspanel_haui.haui.utils.text import TextBox, fit_text
 from custom_components.nspanel_haui.haui.version import DRAW_RUNS_FIRMWARE_VERSION
 
 LAYOUTS = Path(__file__).resolve().parent.parent / "custom_components/nspanel_haui/frontend/virtual"
@@ -39,8 +43,10 @@ _TWO_TEXTS = [
 _ONE_TEXT = [{"type": "text", "text": "Doors are locked."}]
 
 
-def _show(pages, *, portrait=False, firmware=True, title="Info", log=None, **panel_cfg):
-    app = PageApp({}, portrait=portrait)
+def _show(
+    pages, *, portrait=False, firmware=True, title="Info", log=None, entities=None, **panel_cfg
+):
+    app = PageApp(entities or {}, portrait=portrait)
     if log is not None:
         app.log = log
     app.device.device_info = {"yaml_version": DRAW_RUNS_FIRMWARE_VERSION} if firmware else {}
@@ -559,3 +565,51 @@ def test_a_shortcut_press_executes_its_item():
     page.callback_function_component("bEntity1", "item")
 
     assert [item.get_item_id() for item in executed] == ["light.hall"]
+
+
+# the label under each shortcut
+
+_LABELLED = {
+    "light.hall": Entity("on", {"friendly_name": "Hall"}),
+    "sensor.temp": Entity("21", {"friendly_name": "Temp", "unit_of_measurement": "°C"}),
+}
+
+
+def test_a_shortcut_label_shows_its_items_reading():
+    """The label under a button carries the value the item shows everywhere else."""
+    app, _page = _show(_ONE_TEXT, items=["light.hall", "sensor.temp"], entities=_LABELLED)
+
+    assert 'tEntity1.txt="On"' in _commands(app)
+    assert 'tEntity2.txt="21°C"' in _commands(app)
+    assert "vis tEntity1,1" in _commands(app) and "vis tEntity2,1" in _commands(app)
+
+
+def test_a_slot_without_an_item_hides_its_label():
+    app, _page = _show(_ONE_TEXT, items=["light.hall", "skip"], entities=_LABELLED)
+
+    assert "vis tEntity2,0" in _commands(app)
+    assert "vis tEntity3,0" in _commands(app)
+
+
+def test_a_reading_too_wide_for_the_label_loses_its_unit():
+    """A 50 px label cuts nothing it can show without the unit instead."""
+    entities = {"sensor.temp": Entity("21.5", {"unit_of_measurement": "°C"})}
+    app, _page = _show(_ONE_TEXT, items=["sensor.temp"], entities=entities)
+
+    assert 'tEntity1.txt="21.5"' in _commands(app)
+
+
+def test_the_shortcut_labels_are_the_widgets_both_hmis_compile():
+    """A label is fitted to the widget the HMI holds, not to a guess."""
+    for orientation in ("landscape", "portrait"):
+        layout = json.loads((LAYOUTS / f"layout_{orientation}.json").read_text(encoding="utf-8"))
+        for page_name in ("info", "clock", "camera"):
+            page = next(p for p in layout["pages"].values() if p["name"] == page_name)
+            labels = [c for c in page["components"] if c["name"].startswith("tEntity")]
+            assert len(labels) == 6, (orientation, page_name)
+            for label in labels:
+                attrs = label["attrs"]
+                assert LABEL_BOXES[orientation] == TextBox(
+                    attrs["w"], attrs["h"], attrs["borderw"], attrs["txt_maxl"]
+                ), (orientation, label["name"])
+                assert LABEL_FONT == attrs["font"], (orientation, label["name"])

@@ -21,6 +21,7 @@ ICO_NEXT_PAGE: Final[str] = get_icon("mdi:chevron-double-down")
 ICO_MESSAGE: Final[str] = get_icon("mdi:email")
 ICO_SLEEP: Final[str] = get_icon("mdi:sleep")
 ICO_ABOUT: Final[str] = get_icon("mdi:information-outline")
+ICO_CHECK: Final[str] = get_icon("mdi:check")
 
 # ClimatePage icons
 ICO_DOWN: Final[str] = get_icon("mdi:chevron-down")

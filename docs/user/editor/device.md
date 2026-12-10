@@ -131,7 +131,8 @@ wake the display and leave the idle page; with it off, the button only switches 
 - **Show idle button** — a button that opens the idle page. On the home panel it takes the home
   button's place.
 - **Show notifications button** — a notifications button where the header has room. If the right side
-  of the header is full, it takes the idle button's place.
+  of the header is full, it shares the idle button's slot: the bell shows there while a notification is
+  waiting, and the idle button returns when the queue is empty.
 
 See [Header buttons](panels.md#header-buttons).
 

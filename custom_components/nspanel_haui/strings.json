@@ -107,7 +107,7 @@
     },
     "send_notification": {
       "name": "Send notification",
-      "description": "Show a notification on the panel with a title, message, icon, icon colour, sound and optionally a picture or a live camera.",
+      "description": "Show a notification on the panel with a title, message, icon, icon colour, sound and optionally a picture or a camera, live or as one snapshot.",
       "fields": {
         "device": {
           "name": "Device",
@@ -155,7 +155,15 @@
         },
         "camera": {
           "name": "Camera",
-          "description": "Camera shown live in the notification's popup while it is open, at the notification popup's picture quality. Give this or an image, not both."
+          "description": "Camera shown in the notification's popup while it is open, at the camera quality chosen below or the notification popup's picture quality. Give this or an image, not both."
+        },
+        "camera_mode": {
+          "name": "Camera mode",
+          "description": "Live streams the camera while the popup is open; Still takes one snapshot when the popup opens, so the camera is not held by a popup being read."
+        },
+        "camera_quality": {
+          "name": "Camera quality",
+          "description": "Picture quality for this notification's camera: how fine the picture is, and for a live camera how often a frame arrives. Empty uses the notification popup's picture quality."
         }
       }
     },
@@ -307,7 +315,7 @@
         },
         "quality": {
           "name": "Picture quality",
-          "description": "High, Mid or Low - how sharp the picture is and how often it tries for a new frame. High is a picture at the display's own resolution, about one frame a second, Mid 3 px at three, Low 6 px at six. A panel that cannot keep up draws it coarser by itself, and a calm scene asks the detail back; it never gets sharper than this."
+          "description": "High, Mid or Low - how sharp the picture is and how often it tries for a new frame. High draws one display pixel per block, about one frame a second; Mid 3 px at three frames a second, Low 6 px at six. A picture is drawn in the frame's own colours and at one block size from edge to edge: a frame too busy for the time a picture may take is drawn a block or two coarser, and a panel that cannot keep up spends a pass on what moved and finishes the frame in the passes after it instead of drawing the picture flatter. At High a still picture gets one more pass at two-pixel blocks a few seconds later."
         }
       }
     },

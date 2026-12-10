@@ -361,7 +361,7 @@ def test_the_date_line_draws_the_panels_entries_before_the_date():
     page._render_cycle_card()
 
     line = next(command for command in page.cmds if command.startswith("tDate.txt="))
-    assert line.endswith(f'  {page.app.device.format_date()}"')
+    assert line.endswith(f'  {page.app.device.format_date().upper()}"')
     assert "21°C" in line
 
 
@@ -371,7 +371,7 @@ def test_the_date_line_is_the_date_alone_without_entries():
 
     page._render_cycle_card()
 
-    assert f'tDate.txt="{page.app.device.format_date()}"' in page.cmds
+    assert f'tDate.txt="{page.app.device.format_date().upper()}"' in page.cmds
 
 
 def test_light_background_selects_light_weather_palette():

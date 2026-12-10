@@ -164,7 +164,7 @@ when the camera belongs to an automation rather than to a page.
 
 | Quality | Drawn in | Tries for | Best for |
 |---------|----------|-----------|----------|
-| `high` | 1-pixel target; detailed pictures may use 2-pixel blocks | 1 frame a second | a small picture, a still camera, the most detail the display can show |
+| `high` | 1-pixel blocks, or a block or two coarser when the frame is busy | 1 frame a second | a still camera, the most detail the display draws |
 | `mid` | 3-pixel blocks | 3 frames a second | the default: a recognisable picture that keeps up |
 | `low` | 6-pixel blocks | 6 frames a second | a large picture, or a camera that pans |
 
@@ -180,15 +180,14 @@ data:
   quality: mid
 ```
 
-Quality sets target detail and update cadence; separate fill budgets limit frame updates and
-whole-picture passes. `high` targets the display's own pixels, while a detailed picture may
-settle on two-pixel blocks if one-pixel cells would take too many fills; `mid` uses 3-pixel blocks
-and `low` uses 6. The panel paints about 650 blocks a second. A High picture pass may spend up to
-ten seconds, with its coarse-to-fine startup layers adding up to about 1.7 seconds; simpler scenes
-finish faster. A moving scene can still be drawn coarser to keep the update within its separate
-budget, then adds the missing detail back after it calms. The 3x snapshot request gives each
-display pixel source pixels to average, and the fills use the panel's RGB565 colour rather than
-every RGB888 source shade.
+Quality sets what the picture is drawn at and how often a frame arrives. `high` draws one display pixel
+per block, `mid` 3-pixel blocks and `low` 6, and the picture keeps one block size from edge to edge: a
+frame too busy for the time a picture may take is drawn whole a block or two coarser. The panel paints
+about 650 blocks a second, and every pass after the picture is bounded by the frame's own slot — a
+second at `high`, a third of one at `mid` — so a frame that does not fit is finished over the passes
+after it, and a moving picture is never more than a pass behind. The coarse-to-fine startup layers add
+up to about a second. The 3x snapshot request gives each display pixel source pixels to average, and the
+fills use the panel's RGB565 colour rather than every RGB888 source shade.
 
 ### `nspanel_haui.stop_camera_stream`
 
@@ -200,24 +199,34 @@ changes. It takes only `device`, and without one it stops the stream on every pa
 - **A still scene is free, and a moving one costs its edges.** Only blocks that changed by more than a
   small tolerance are sent, the picture is never redrawn on a timer, and a slow drift is corrected
   block by block.
-- **A grainy camera looks calm.** Sensor noise is averaged out of the picture rather than drawn as
-  stripes, so a dark camera holds still instead of shimmering.
+- **A grainy camera looks calm.** A block carries the average of the pixels under it, and the frame the
+  camera is asked for is three times the area, so sensor grain is averaged away before it reaches the
+  panel instead of being drawn as stripes.
 - **A redraw does not flash.** When the picture is painted whole — the first frame, a repair after
-  something drew over it, a finer grid — the panel gets the picture's own blocks, with no background
-  fill in front of them, so the area is never wiped to one colour for a moment.
-- **A big change is one picture.** A light switching on or a night-mode change is drawn in one pass at
-  the quality you chose, and only a scene that stays that busy is drawn coarser — a scene that calms
-  down for a few frames gets its detail back, added block by block over the picture it has.
-- **A frame is dropped, not queued.** The next snapshot is fetched while the panel paints this one,
-  and a display that is still busy is looked at again a tenth of a second later instead of a whole
-  frame later.
+  something drew over the area, or the extra pass `high` adds to a still picture — the panel gets the
+  picture's own blocks, with no background fill in front of them, so the area is never wiped to one
+  colour for a moment.
+- **`high` ends a still picture at 2-pixel blocks.** A photograph at `high` is painted in 3-pixel
+  blocks first, because 2-pixel blocks of it would take 21 seconds before anything showed; once the
+  scene is calm it gets those 2-pixel blocks in one more pass, 13 700 fills and about 21 s of drawing. A
+  scene that keeps moving never pays for it, and a smooth one is painted at 1-pixel blocks from the
+  start.
+- **A big change is one bounded pass, then the rest.** A light switching on or a night-mode change is
+  drawn in the blocks a viewer notices first, and the rest of that frame follows in the next passes —
+  the panel is never held by one long program, and the picture never changes its block size while it
+  moves.
+- **A frame is dropped, not queued.** The next frame is prepared while the panel paints this one, and a
+  display that is still busy is looked at again a tenth of a second later instead of a whole frame
+  later.
 - **The numbers are in the editor.** While it runs, the device's **Diagnostics** card shows the frames
   a second it really manages against the `quality` you chose, what a frame costs, and whether the
   picture is drawn coarser than that quality asks.
 - **It needs firmware 0.5.9 or later**, and one stream per panel: starting a second replaces the first.
-- **It ends on its own** after a page change, the display going to sleep, a TFT install or five
-  failures in a row — start it again from the new page, or from an automation triggered by
-  `nspanel_haui.page_changed`.
+- **It survives a bad camera and a dark panel.** A snapshot that does not arrive is one frame the panel
+  did not get; after five misses in a row the stream reports once and keeps trying every 30 seconds. A
+  display that switches itself off idles instead, and paints the area whole again when it comes back.
+- **It ends on its own** after a page change, a TFT install, or when its panel is removed — start it
+  again from the new page, or from an automation triggered by `nspanel_haui.page_changed`.
 
 ```yaml
 # Draw the doorbell while it rings, and stop a minute later.
@@ -265,7 +274,9 @@ automation:
 | `text_size` | no | `auto` | `auto` uses the largest font that fits the message on one page. `1`–`3` sets a font size; text that does not fit is split into pages. |
 | `timeout` | no | none | Removes the notification after this many seconds (1–3600), counted from the moment it is sent, even if nobody has seen it. Without a timeout, or with `0`, it stays until dismissed. |
 | `image` | no | `""` | A picture instead of the message: an `http(s)` URL, a file in Home Assistant's `www` folder (`/local/…`) or an uploaded picture. See [Pictures in a notification](#pictures-in-a-notification). |
-| `camera` | no | `""` | A camera shown live while the popup is open, for example `camera.front_door`. See [Pictures in a notification](#pictures-in-a-notification). |
+| `camera` | no | `""` | A camera shown in the popup while it is open, for example `camera.front_door`. See [Pictures in a notification](#pictures-in-a-notification). |
+| `camera_mode` | no | `live` | `live` streams the camera while the popup is open; `still` takes one snapshot when the popup opens, so the camera is not held by a popup being read. |
+| `camera_quality` | no | `""` | `high`, `mid` or `low` for this notification's camera: how fine the picture is, and for a live camera how often a frame arrives. Empty uses the popup's **Picture quality** option. |
 
 ```yaml
 action: nspanel_haui.send_notification
@@ -280,11 +291,11 @@ data:
 
 #### Pictures in a notification
 
-A notification can carry **one** picture: a still `image` or a live `camera`. Give one or the other, not
+A notification can carry **one** picture: a still `image` or a `camera`. Give one or the other, not
 both; an empty field means none, so a script can pass either one unconditionally.
 
-The doorbell is the usual case: the bell opens the live camera over whatever the panel is showing,
-and the notification's `timeout` closes it again.
+The doorbell is the usual case: the bell opens the camera over whatever the panel is showing, and the
+notification's `timeout` closes it again.
 
 ```yaml
 # Show who is at the door while the bell rings.
@@ -302,6 +313,8 @@ automation:
           message: Someone is at the front door
           icon: mdi:doorbell
           camera: camera.front_door
+          camera_mode: still
+          camera_quality: high
           sound: alert
           force_show: true
           timeout: 30
@@ -312,12 +325,17 @@ automation:
   pages — a long message is not paged while the picture is shown.
 - The message is drawn until the picture is on the display, then replaced by it. A notification
   without a message shows an empty body: the picture's name and the camera's are not written there.
-- A live camera streams while its popup is open and stops when the popup closes, expires or you
-  navigate away; a persistent notification re-opens every 60 seconds, so its picture starts fresh
-  each time.
-- How fine that picture is, and how often a camera frame arrives, is the notification popup's
-  **Picture quality** option in the editor ([notifications](editor/device.md)). It defaults to
-  **Medium**.
+- **`camera_mode: live`** (the default) streams while its popup is open and stops when the popup
+  closes, expires or you navigate away; a persistent notification re-opens every 60 seconds, so its
+  picture starts fresh each time. **`camera_mode: still`** takes one snapshot when the popup opens
+  and keeps it: nothing is fetched while it is read, and a persistent notification snapshots again
+  each time it re-opens.
+- **`camera_quality`** picks that picture's quality: `high`, `mid` or `low`, the same three presets
+  the Camera panel offers. Empty uses the notification popup's **Picture quality** option in the
+  editor ([notifications](editor/device.md)), which defaults to **Medium** — so one doorbell can be
+  drawn fine while the popup's own setting stays coarse for the rest. A `still` is painted once, so
+  `high` draws the finest picture that one paint can hold and then sharpens it the way a live camera
+  settles: always finer than `mid`.
 - The picture is painted by the panel's own draw program, so the firmware must be new enough to draw
   one. On an older firmware the message stays and the panel's log says why.
 - A card render of the popup draws a still: a still `image` shows its picture's name (a card has
@@ -362,7 +380,7 @@ it as a script in Home Assistant, for example with the alias **NSPanel Notify**,
 
 The script, ready to paste as a script in Home Assistant:
 [`nspanel_notify.yaml`](../assets/nspanel_notify.yaml). It takes the same fields as the action, including
-`image` and `camera`.
+`image`, `camera`, `camera_mode` and `camera_quality`.
 
 The two colours are the accent colors of the built-in dark theme. With a custom theme, call
 `nspanel_haui.send_notification` directly and pass your own `icon_color`.

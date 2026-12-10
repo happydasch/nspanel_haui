@@ -228,6 +228,40 @@ def test_a_notification_refuses_a_camera_that_is_not_one(dummy_app):
         controller.add_notification("Door", camera="sensor.front_door")
 
 
+def test_a_camera_draws_live_unless_the_notification_says_otherwise(dummy_app):
+    """The mode and the quality are the notification's, the popup's are the default."""
+    controller = HAUINotificationController(dummy_app, {})
+
+    default = controller.add_notification("Doorbell", camera="camera.front_door")
+    still = controller.add_notification(
+        "Parcel", camera="camera.front_door", camera_mode="STILL", camera_quality="High"
+    )
+
+    assert (default.camera_mode, default.camera_quality) == ("live", "")
+    assert (still.camera_mode, still.camera_quality) == ("still", "high")
+
+
+def test_a_notification_refuses_an_unknown_camera_mode(dummy_app):
+    controller = HAUINotificationController(dummy_app, {})
+
+    with pytest.raises(ValueError, match="camera mode"):
+        controller.add_notification("Door", camera="camera.front_door", camera_mode="cinema")
+
+
+def test_a_notification_refuses_an_unknown_picture_quality(dummy_app):
+    controller = HAUINotificationController(dummy_app, {})
+
+    with pytest.raises(ValueError, match="picture quality"):
+        controller.add_notification("Door", camera="camera.front_door", camera_quality="ultra")
+
+
+def test_a_camera_setting_without_a_camera_is_refused(dummy_app):
+    controller = HAUINotificationController(dummy_app, {})
+
+    with pytest.raises(ValueError, match="need a camera"):
+        controller.add_notification("Door", image="/local/a.jpg", camera_quality="high")
+
+
 def test_a_repeated_notification_replaces_its_queued_copy_with_its_picture(dummy_app):
     """The picture does not widen the replacement rule: same title and message."""
     dummy_app.controller["navigation"] = MagicMock()
@@ -292,15 +326,18 @@ def test_clearing_notifications_fires_a_removed_event_for_each(dummy_app):
                 "timeout": None,
                 "image": "",
                 "camera": "",
+                "camera_mode": "live",
+                "camera_quality": "",
             },
         )
     ]
 
 
-def test_empty_icon_color_and_none_sound_are_normalized(dummy_app):
+@pytest.mark.parametrize("sound", [None, "", "none"])
+def test_empty_icon_color_and_none_sound_are_normalized(dummy_app, sound):
     controller = HAUINotificationController(dummy_app, {})
 
-    notification = controller.add_notification("Door", "open", icon_color="", sound="none")
+    notification = controller.add_notification("Door", "open", icon_color="", sound=sound)
 
     assert notification.icon_color is None
     assert notification.sound == ""
@@ -712,6 +749,24 @@ def test_single_notification_popup_passes_its_picture(loop_ctrl):
     key, kwargs = _opened(app)
     assert key == PopupPanelKey.POPUP_NOTIFY
     assert (kwargs["image"], kwargs["camera"]) == ("", "camera.front_door")
+
+
+def test_single_notification_popup_passes_its_camera_mode_and_quality(loop_ctrl):
+    """A still snapshot and a quality preset belong to the notification that sent them."""
+    app, ctrl = loop_ctrl
+    ctrl.add_notification(
+        "Doorbell",
+        "Someone is here",
+        camera="camera.front_door",
+        camera_mode="still",
+        camera_quality="high",
+    )
+
+    ctrl.open_notifications()
+
+    key, kwargs = _opened(app)
+    assert key == PopupPanelKey.POPUP_NOTIFY
+    assert (kwargs["camera_mode"], kwargs["camera_quality"]) == ("still", "high")
 
 
 def test_esphome_payload_carries_text_size(loop_ctrl):

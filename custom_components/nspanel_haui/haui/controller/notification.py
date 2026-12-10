@@ -10,12 +10,15 @@ if TYPE_CHECKING:
 from ..abstract.haui_base import HAUIBase
 from ..abstract.haui_event import HAUIEvent
 from ..mapping.const import (
+    CAMERA_MODES,
+    DEFAULT_CAMERA_MODE,
     DEFAULT_NOTIFICATION_SOUND,
     SOUND_NAMES,
     ESPResponse,
     NotifEvent,
     PopupPanelKey,
 )
+from ..picture.image_stream import QUALITY
 from ..utils.notification_blinker import NotificationBlinker
 
 
@@ -36,19 +39,43 @@ def _normalize_sound(sound: str) -> str:
     return value
 
 
-def _normalize_picture(image: str, camera: str) -> tuple[str, str]:
+def _normalize_picture(
+    image: str, camera: str, camera_mode: str, camera_quality: str
+) -> tuple[str, str, str, str]:
     """The notification's one picture: a still address or a camera, never both.
 
+    The camera's mode and quality belong to the camera it draws, so naming them
+    without one is refused as loudly as naming two pictures.
+
+    Args:
+        image: The still picture's address.
+        camera: The camera entity.
+        camera_mode: ``live`` (a stream) or ``still`` (one snapshot).
+        camera_quality: A ``QUALITY`` preset name, or ``""`` for the popup's own.
+
+    Returns:
+        The normalized ``(image, camera, camera_mode, camera_quality)``.
+
     Raises:
-        ValueError: When both are given, or the camera is not a camera entity.
+        ValueError: When both pictures are given, the camera is not a camera
+            entity, the mode or the quality is unknown, or either is given
+            without a camera.
     """
     image = str(image or "").strip()
     camera = str(camera or "").strip()
+    mode = str(camera_mode or DEFAULT_CAMERA_MODE).strip().lower()
+    quality = str(camera_quality or "").strip().lower()
     if image and camera:
         raise ValueError("A notification has one picture: give image or camera, not both")
     if camera and not camera.startswith("camera."):
         raise ValueError(f"A notification's camera is a camera entity: {camera!r}")
-    return image, camera
+    if mode not in CAMERA_MODES:
+        raise ValueError(f"Unknown notification camera mode: {camera_mode!r}")
+    if quality and quality not in QUALITY:
+        raise ValueError(f"Unknown notification picture quality: {camera_quality!r}")
+    if not camera and (mode != DEFAULT_CAMERA_MODE or quality):
+        raise ValueError("A notification's camera mode and quality need a camera")
+    return image, camera, mode, quality
 
 
 class Notification(NamedTuple):
@@ -62,7 +89,7 @@ class Notification(NamedTuple):
     # Icon colour in any parse_color_value format; None/"" keeps the popup's
     # theme text colour.
     icon_color: int | str | list[int] | None = None
-    # Name of an ESPHome play_sound sound; "" is silent.
+    # Name of an ESPHome play_sound sound; "" and None are silent.
     sound: str = DEFAULT_NOTIFICATION_SOUND
     text_size: str | int = "auto"
     # Seconds after which the notification auto-dismisses.  None/0 = it stays
@@ -72,6 +99,11 @@ class Notification(NamedTuple):
     # entity drawn while its popup is open. At most one of the two is set.
     image: str = ""
     camera: str = ""
+    # How that camera is drawn: a live stream, or one snapshot the popup takes
+    # when it opens (``CAMERA_MODES``).
+    camera_mode: str = DEFAULT_CAMERA_MODE
+    # A ``QUALITY`` preset name for that camera, or "" for the popup's own option.
+    camera_quality: str = ""
     # Unique id, set by the controller; CPython reuses tuple ids, so id() was unsafe.
     notif_id: str = ""
 
@@ -150,20 +182,25 @@ class HAUINotificationController(HAUIBase):
         timeout: int | None = None,
         image: str = "",
         camera: str = "",
+        camera_mode: str = DEFAULT_CAMERA_MODE,
+        camera_quality: str = "",
     ) -> Notification:
         """Queue a notification.
 
         Every path (the HA service, the notify entities, the ESPHome action)
         ends up here.  A persistent notification always opens immediately.
 
-        A notification carries at most one picture: a still ``image`` or a live
-        ``camera``, which its popup shows while it is open. Which one it is does
-        not widen the replacement rule below: a repeat of the same title and
+        A notification carries at most one picture: a still ``image`` or a
+        ``camera``, which its popup shows while it is open - live, or as one
+        snapshot when ``camera_mode`` is ``still``. Which one it is does not
+        widen the replacement rule below: a repeat of the same title and
         message replaces the queued copy, picture included.
         """
         icon_color = _normalize_icon_color(icon_color)
         sound = _normalize_sound(sound)
-        image, camera = _normalize_picture(image, camera)
+        image, camera, camera_mode, camera_quality = _normalize_picture(
+            image, camera, camera_mode, camera_quality
+        )
         force_show = force_show or persistent
 
         # A repeat replaces the queued copy so it alerts again.
@@ -191,6 +228,8 @@ class HAUINotificationController(HAUIBase):
             timeout=timeout,
             image=image,
             camera=camera,
+            camera_mode=camera_mode,
+            camera_quality=camera_quality,
             notif_id=uuid.uuid4().hex,
         )
         self._notifications.append(notification)
@@ -370,6 +409,8 @@ class HAUINotificationController(HAUIBase):
             text_size=notification.text_size,
             image=notification.image,
             camera=notification.camera,
+            camera_mode=notification.camera_mode,
+            camera_quality=notification.camera_quality,
             notif_id=notif_id,
             btn_right=btn_right,
             button_callback_fnc=lambda _left, _right: self.remove_notification(notification),
@@ -530,6 +571,8 @@ class HAUINotificationController(HAUIBase):
                 "timeout": notification.timeout,
                 "image": notification.image,
                 "camera": notification.camera,
+                "camera_mode": notification.camera_mode,
+                "camera_quality": notification.camera_quality,
             },
         )
 

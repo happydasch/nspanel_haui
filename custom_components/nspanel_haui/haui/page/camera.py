@@ -11,13 +11,14 @@ that rectangle - not the camera's name, not a word about waiting for it.
 The area is the display's own ``camera`` page: its big view widget, the way the
 media page's cover art goes where its icon widget is. The page is a solid page
 with one large body area between two columns of buttons in landscape and
-above the row of them in portrait, so the coordinates are the ones that widget
-was compiled at. The header's zoom button hands the stream the whole content
-below the header instead (``FULL_RECT``) and hides the page's own buttons, which
-are the only widgets that would otherwise sit on top of the picture. Frames are
-cropped to fill the area in either case instead of letterboxed, because a
-camera's 16:9 image in a portrait panel's tall area would otherwise spend most
-of it on empty bands.
+above a 3 x 2 block of them in portrait, each button with its shortcut's reading
+under it, so the coordinates are the ones that widget was compiled at. The
+header's zoom button hands the stream the whole content below the header instead
+(``FULL_RECT``) and hides the page's own buttons and their labels, which are the
+only widgets that would otherwise sit on top of the picture. Frames are cropped
+to fill the area in either case instead of letterboxed, because a camera's 16:9
+image in a portrait panel's tall area would otherwise spend most of it on empty
+bands.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ from ..picture.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 #: generated layouts.
 PICTURE_RECT: dict[str, Rect] = {
     "landscape": Rect(65, 65, 320, 240),
-    "portrait": Rect(12, 60, 296, 290),
+    "portrait": Rect(10, 60, 300, 270),
 }
 #: Where the picture goes when the page shows it over the whole content (the
 #: header's zoom button): everything below the header, across the display's full
@@ -143,16 +144,47 @@ class CameraPage(EntityBarMixin, HAUIPage):
         # the camera page's view area, handed to the camera stream as its rectangle
         picture_area=Component(8, "tView"),
         # the page's own six buttons: two columns beside the picture in landscape,
-        # a 3 x 2 block below it in portrait
+        # a 3 x 2 block below it in portrait, each with its shortcut label under it
         entity_1=Component(9, "bEntity1"),
         entity_2=Component(10, "bEntity2"),
         entity_3=Component(11, "bEntity3"),
         entity_4=Component(12, "bEntity4"),
         entity_5=Component(13, "bEntity5"),
         entity_6=Component(14, "bEntity6"),
+        entity_label_1=Component(15, "tEntity1"),
+        entity_label_2=Component(16, "tEntity2"),
+        entity_label_3=Component(17, "tEntity3"),
+        entity_label_4=Component(18, "tEntity4"),
+        entity_label_5=Component(19, "tEntity5"),
+        entity_label_6=Component(20, "tEntity6"),
+        # the hotspot over each button and its label: the display reports it as the tap
+        entity_overlay_1=Component(21, "oEntity1"),
+        entity_overlay_2=Component(22, "oEntity2"),
+        entity_overlay_3=Component(23, "oEntity3"),
+        entity_overlay_4=Component(24, "oEntity4"),
+        entity_overlay_5=Component(25, "oEntity5"),
+        entity_overlay_6=Component(26, "oEntity6"),
     )
 
     ENTITY_BAR = ("entity_1", "entity_2", "entity_3", "entity_4", "entity_5", "entity_6")
+
+    ENTITY_LABELS = (
+        "entity_label_1",
+        "entity_label_2",
+        "entity_label_3",
+        "entity_label_4",
+        "entity_label_5",
+        "entity_label_6",
+    )
+
+    ENTITY_OVERLAYS = (
+        "entity_overlay_1",
+        "entity_overlay_2",
+        "entity_overlay_3",
+        "entity_overlay_4",
+        "entity_overlay_5",
+        "entity_overlay_6",
+    )
 
     # panel
 
@@ -163,6 +195,10 @@ class CameraPage(EntityBarMixin, HAUIPage):
         #: Whether the picture covers the whole content (the header's zoom button),
         #: which also holds off the idle page for as long as it is on.
         self._is_enlarged = False
+        #: Whether the shortcut labels are off the display (an enlarged picture), so a
+        #: state change redraws nothing: they are not function components, so nothing
+        #: else remembers their visibility.
+        self._labels_hidden = False
         #: Whether this page has put its picture on the display. A refresh
         #: repaints widgets, not the page background, so once the picture is up it
         #: stays up - drawing it again would flash the whole area for no gain.
@@ -245,19 +281,30 @@ class CameraPage(EntityBarMixin, HAUIPage):
     # layout
 
     def update_entity_bar(self) -> None:
-        """Draw the row's items, or keep the row out of the picture's way.
+        """Draw the row's items and their labels, or keep the row out of the picture's way.
 
-        An enlarged picture covers the whole content, which is where the row is:
-        the buttons are hidden rather than merely painted over, because a hidden
-        widget takes no touch and the picture is not clickable anyway. Hiding goes
-        through their function items, so a state change that redraws the row while
-        the picture is enlarged sends nothing at all.
+        An enlarged picture covers the whole content, which is where the row is: the
+        buttons and the labels under them go rather than being merely painted over,
+        because a hidden widget takes no touch and the picture is not clickable anyway.
+        The buttons hide through their function items, so a state change that redraws
+        the row while the picture is enlarged sends nothing at all; the labels go once
+        per visit (``_labels_hidden``), since they are not function components.
         """
         if self._is_enlarged:
-            for component in self.entity_bar_components():
+            for component in (*self.entity_bar_components(), *self.entity_overlay_components()):
                 self.update_function_component(component.name, visible=False)
+            self._hide_entity_labels()
             return
+        self._labels_hidden = False
         super().update_entity_bar()
+
+    def _hide_entity_labels(self) -> None:
+        """Take the shortcut labels off the picture, once per visit."""
+        if self._labels_hidden:
+            return
+        for label in self.entity_label_components():
+            self.hide_component(label)
+        self._labels_hidden = True
 
     def _apply_zoom_state(self) -> None:
         """Lay the page out for the current state: picture alone, or beside its buttons."""

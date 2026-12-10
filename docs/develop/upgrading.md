@@ -139,6 +139,12 @@ web_server:
 | `date_format_locale` is retired: `time_format` and `date_format` are the two patterns, and every clock draws the time one while every date the display shows draws the date one. `migrate_legacy_formats()` folds a stored layout into `date_format` — a weekday layout into `%a`/`%A`, a length into the language's own date — and leaves a stored `date_format` alone, on a device load and in `hub_options()` (`haui/device_config.py`). | Nothing; a panel's dates look as they did. Check **Language and formats** in the device settings if a date is not the order you expect ([Device settings](../user/editor/device.md#language-and-formats)). |
 | The display ships as TFT **1.2.2**: the Fan page, the value buttons beside the sliders and the Clock and Weather pages' slimmer layout with one top line are widgets both models must carry, so a panel on an older display has no page to show them. | Install the display update with this release — the hub does it after the panel reconnects, or use the **Display (TFT)** row in the **Updates** sidebar ([Updating](../user/update.md)). |
 
+### 0.6.3
+
+| Changed | What to do |
+|---------|------------|
+| The display ships as TFT **1.2.4**: the shortcut rows carry a reading label under each icon, the pages share a 10 px content margin, the Row panel's controls span their row, the portrait Grid's power button sits in the tile's corner and the landscape Clock's big time is 5 px lower. Those are widgets and geometry both models must carry, so a panel on an older display has no page that shows them. | Install the display update with this release — the hub does it after the panel reconnects, or use the **Display (TFT)** row in the **Updates** sidebar ([Updating](../user/update.md)). |
+
 ## Older firmware
 
 Panels below 0.4.4 need one manual flash before the hub can update them:

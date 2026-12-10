@@ -23,8 +23,9 @@ panel that has no pages yet shows ``DEFAULT_PAGES``: a short demo of what a page
 which the user replaces from the editor.
 
 The area is the display's own ``info`` page: its big text widget, with the six buttons
-of the panel's shortcut row below it, so the rectangle is the one the HMI compiled
-and ``tests/test_page_info.py`` checks it against both generated layouts.
+of the panel's shortcut row below it - each showing its item's icon and, in the label
+the HMI compiles under it, that item's own reading - so the rectangle is the one the
+HMI compiled and ``tests/test_page_info.py`` checks it against both generated layouts.
 """
 
 from __future__ import annotations
@@ -71,15 +72,15 @@ DEFAULT_PAGES: list[dict[str, str]] = [
 #: of each HMI. A Nextion reads back a widget's ``.txt`` and ``.val``, never its position or
 #: size, so the values are the ones its layout was compiled from.
 PICTURE_RECT: dict[str, Rect] = {
-    "landscape": Rect(12, 60, 426, 190),
-    "portrait": Rect(12, 60, 296, 290),
+    "landscape": Rect(10, 60, 430, 190),
+    "portrait": Rect(10, 60, 300, 280),
 }
 
 #: The page's text widget per orientation, as the HMIs compile it (w, h, borderw,
 #: txt_maxl); ``tests/test_page_info.py`` checks it against both layouts.
 _TEXT_BOXES: dict[str, TextBox] = {
-    "landscape": TextBox(426, 190, 2, 200),
-    "portrait": TextBox(296, 290, 2, 200),
+    "landscape": TextBox(430, 190, 2, 200),
+    "portrait": TextBox(300, 280, 2, 200),
 }
 #: The text sizes a page offers: the automatic one, or one of the three fonts.
 #: The ``pages`` option carries them as its ``choices``, so the editor renders the
@@ -215,9 +216,24 @@ class InfoPage(EntityBarMixin, HAUIPage):
         entity_4=Component(12, "bEntity4"),
         entity_5=Component(13, "bEntity5"),
         entity_6=Component(14, "bEntity6"),
+        # the reading under each button, in the same order
+        entity_label_1=Component(15, "tEntity1"),
+        entity_label_2=Component(16, "tEntity2"),
+        entity_label_3=Component(17, "tEntity3"),
+        entity_label_4=Component(18, "tEntity4"),
+        entity_label_5=Component(19, "tEntity5"),
+        entity_label_6=Component(20, "tEntity6"),
     )
 
     ENTITY_BAR = ("entity_1", "entity_2", "entity_3", "entity_4", "entity_5", "entity_6")
+    ENTITY_LABELS = (
+        "entity_label_1",
+        "entity_label_2",
+        "entity_label_3",
+        "entity_label_4",
+        "entity_label_5",
+        "entity_label_6",
+    )
 
     # panel
 

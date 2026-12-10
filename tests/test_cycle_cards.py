@@ -8,7 +8,10 @@ import pytest
 import time_machine
 
 from custom_components.nspanel_haui.haui.abstract import haui_page
-from custom_components.nspanel_haui.haui.abstract.mixins.cycle_cards_mixin import CARD_OPTIONS
+from custom_components.nspanel_haui.haui.abstract.mixins.cycle_cards_mixin import (
+    CARD_OPTIONS,
+    CardBox,
+)
 from custom_components.nspanel_haui.haui.mapping.color import Theme
 from custom_components.nspanel_haui.haui.page import weather as weather_module
 from custom_components.nspanel_haui.haui.page.clock import ClockPage
@@ -33,6 +36,8 @@ class _Device:
     """The device as the cycle cards see it: one time pattern and one date pattern."""
 
     is_portrait = False
+    # some locales draw a 12-hour clock's marker in lower case
+    ampm_lowercase = False
 
     def __init__(self):
         self.device_info = {}
@@ -53,7 +58,8 @@ class _Device:
 
     def format_time(self, value=None, *, without_ampm=False):
         pattern = self.time_format.replace("%p", "").strip() if without_ampm else self.time_format
-        return (value or datetime.now(UTC)).strftime(pattern)
+        text = (value or datetime.now(UTC)).strftime(pattern)
+        return text.replace("AM", "am").replace("PM", "pm") if self.ampm_lowercase else text
 
     def format_date(self, value=None):
         return (value or datetime.now(UTC)).strftime(self.date_format)
@@ -372,12 +378,19 @@ def _time_font(page):
     return int(fonts[-1].split("=")[1]) if fonts else None
 
 
-@pytest.mark.parametrize(("cls", "font"), [(ClockPage, 6), (WeatherPage, 4)])
-def test_the_date_card_is_fitted_to_its_widget(monkeypatch, cls, font):
-    """The weekday and day fit the clock's wide tTime; the weather page draws them smaller."""
+@pytest.mark.parametrize(
+    ("cls", "font", "line"),
+    [(ClockPage, 6, "MONDAY, 16 NOVEMBER"), (WeatherPage, 5, "MONDAY, 16 NOVEMB..")],
+)
+def test_the_date_card_is_fitted_to_its_widget(monkeypatch, cls, font, line):
+    """The weekday and day fit the clock's wide tTime; the weather page draws them smaller.
+
+    The line is measured in the capitals it is drawn in, so the weather page's
+    narrower widget cuts it with the capitals' own widths.
+    """
     page = _show(monkeypatch, cls, **_WEATHER, show_time_date=True)
 
-    assert _show_card(page, "date") == ("Mon 16", "Monday, 16 November")
+    assert _show_card(page, "date") == ("Mon 16", line)
     assert _time_font(page) == font
 
 
@@ -408,6 +421,21 @@ def test_twelve_hour_time_drops_am_pm_when_too_wide(monkeypatch):
     assert _show_card(page, "time")[0] == "09:41"
 
 
+def test_a_lowercase_marker_is_kept_below_the_widget_font(monkeypatch):
+    """A lower-case marker descends out of font 7's line, where the date line overlaps.
+
+    The clock fits the time in font 6 instead, which holds the marker.
+    """
+    app = _App()
+    app.device.time_format = "%I:%M %p"
+    app.device.ampm_lowercase = True
+    page = _show(monkeypatch, ClockPage, app=app, **_WEATHER)
+    monkeypatch.setitem(page.CARD_BOXES["landscape"], "tTime", CardBox(TextBox(480, 164, 2, 10), 7))
+
+    assert _show_card(page, "time")[0] == "09:41 pm"
+    assert _time_font(page) == 6
+
+
 def test_the_date_line_under_the_card_is_the_one_date_format(monkeypatch):
     """The line takes whatever pattern the device resolves, with no level of its own."""
     app = _App()
@@ -429,20 +457,24 @@ def test_outside_card_reads_the_sensor_the_panel_named(monkeypatch):
     assert _show_card(page, "outside_temperature") == ("21°C", "OUTSIDE")
 
 
-def test_wide_temperature_drops_the_unit_letter(monkeypatch):
+def test_a_widget_too_narrow_for_the_unit_drops_it(monkeypatch):
+    """A three-digit reading with its unit is drawn whole only where it fits."""
     page = _show(monkeypatch, WeatherPage, **_WEATHER)
     page._weather_item.attrs = {"temperature": 104, "temperature_unit": "°F"}
     page._temp_unit = "°F"
+    monkeypatch.setitem(page.CARD_BOXES["landscape"], "tTime", CardBox(TextBox(40, 32, 2, 10), 6))
 
     assert _show_card(page, "outside_temperature")[0] == "104°"
 
 
-@pytest.mark.parametrize(("cls", "expected"), [(ClockPage, "21.5°C"), (WeatherPage, "21°C")])
-def test_entity_card_rounds_before_dropping_the_unit(monkeypatch, cls, expected):
+@pytest.mark.parametrize(
+    ("cls", "expected", "name"), [(ClockPage, "21.5°C", "LIVING"), (WeatherPage, "21°C", "LIVING")]
+)
+def test_entity_card_rounds_before_dropping_the_unit(monkeypatch, cls, expected, name):
     """A value too wide is rounded, then loses its unit; the clock's card shows it whole."""
     page = _show(monkeypatch, cls, card_items=[{"item": "sensor.living"}], **_WEATHER)
 
-    assert _show_card(page, "item") == (expected, "Living")
+    assert _show_card(page, "item") == (expected, name)
 
 
 def test_entity_card_drops_a_unit_that_does_not_fit(monkeypatch):
@@ -452,11 +484,11 @@ def test_entity_card_drops_a_unit_that_does_not_fit(monkeypatch):
 
 
 def test_entity_card_skips_fonts_without_its_characters(monkeypatch):
-    """The big fonts hold Latin-1 only: the "ę" of a Polish state needs font 4."""
+    """The big fonts hold Latin-1 only: the "Ę" of a Polish state needs font 4."""
     items = [{"item": "sensor.co2", "value": "zamknięta", "name": "Door"}]
     page = _show(monkeypatch, ClockPage, card_items=items)
 
-    assert _show_card(page, "item") == ("zamknięta", "Door")
+    assert _show_card(page, "item") == ("zamknięta", "DOOR")
     assert _time_font(page) == 4
 
 
@@ -464,7 +496,32 @@ def test_entity_card_value_template_keeps_its_own_format(monkeypatch):
     items = [{"item": "sensor.co2", "value": "Good", "name": "Air"}]
     page = _show(monkeypatch, ClockPage, card_items=items, **_WEATHER)
 
-    assert _show_card(page, "item") == ("Good", "Air")
+    assert _show_card(page, "item") == ("Good", "AIR")
+
+
+def test_the_card_keeps_its_case_and_the_line_under_it_takes_capitals(monkeypatch):
+    """The big text is drawn as it is read; the line paired with it stays in capitals.
+
+    The date line's box sits on the big time widget's in both HMIs, so its own text
+    is fitted in the capitals it is drawn in.
+    """
+    items = [{"item": "sensor.co2", "value": "heating", "name": "Living room"}]
+    page = _show(monkeypatch, ClockPage, card_items=items, **_WEATHER)
+
+    assert _show_card(page, "item") == ("heating", "LIVING ROOM")
+
+
+@pytest.mark.parametrize(("value", "font"), [("OPEN", 7), ("open", 6)])
+def test_a_lowercase_card_stops_at_the_font_its_tail_fits(monkeypatch, value, font):
+    """A lower-case letter's tail reaches out of the largest font's line into the date line.
+
+    Both forms fit the clock's widget in font 7, so only the capitals are drawn in it.
+    """
+    items = [{"item": "sensor.co2", "value": value, "name": "Door"}]
+    page = _show(monkeypatch, ClockPage, card_items=items, **_WEATHER)
+
+    assert _show_card(page, "item") == (value, "DOOR")
+    assert _time_font(page) == font
 
 
 # timing

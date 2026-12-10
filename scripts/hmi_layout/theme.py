@@ -20,6 +20,11 @@ _CARD = {"bco": 12678}
 # The clock and weather pages' three reading lines, compiled white: the hub paints them
 # in the panel's own theme ``text`` colour before their first frame.
 _READING_TEXT = {"pco": 65535}
+# The clock page's row of shortcuts sits on the background picture, and a Nextion button
+# cannot be transparent: the buttons carry the dark picture's own tone
+# (``BACKGROUND_FILLS["dark"]``, ``haui/mapping/background.py``) instead, so they draw no
+# tile on it.
+_PICTURE_ROW = {"bco": 6339}
 _FLAT = {"bco": PAGE_BACKGROUND, "bco2": PAGE_BACKGROUND}  # pressed state stays flat
 
 
@@ -106,8 +111,18 @@ THEME_ATTRS: Attrs = {
             for part in ("Icon", "Name", "BtnUp", "BtnStop", "BtnDown", "SliderTxt", "BtnText")
         ],
     ),
-    "clock": {"tTop": _READING_TEXT},
     "weather": {"tTop": _READING_TEXT},
+    # The info and camera pages' shortcut labels sit on the page, across the lower edge of
+    # their buttons: copied from a header text, they compile with the header's own
+    # background, which the theme code would then paint as a bar over each button. The
+    # camera page's buttons came from the header too, and sit on the page beside its picture.
+    "info": {name: _BG for name in _numbered("tEntity{n}", 6)},
+    "camera": _on_page("camera", *_numbered("bEntity{n}", 6), *_numbered("tEntity{n}", 6)),
+    "clock": {
+        "tTop": _READING_TEXT,
+        **{name: _PICTURE_ROW for name in _numbered("bEntity{n}", 6)},
+        **{name: _PICTURE_ROW for name in _numbered("tEntity{n}", 6)},
+    },
 }
 
 

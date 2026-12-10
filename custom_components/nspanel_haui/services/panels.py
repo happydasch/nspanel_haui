@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from ..haui.mapping.const import DEFAULT_NOTIFICATION_SOUND
+from ..haui.mapping.const import DEFAULT_CAMERA_MODE, DEFAULT_NOTIFICATION_SOUND
 from .dispatch import _device_action, _publish_action
 
 if TYPE_CHECKING:
@@ -78,6 +78,8 @@ async def _handle_send_notification(hass: HomeAssistant, call: ServiceCall) -> N
             timeout=call.data.get("timeout"),
             image=call.data.get("image", ""),
             camera=call.data.get("camera", ""),
+            camera_mode=call.data.get("camera_mode", DEFAULT_CAMERA_MODE),
+            camera_quality=call.data.get("camera_quality", ""),
         )
 
     await _device_action(hass, call, action=_notify_action)

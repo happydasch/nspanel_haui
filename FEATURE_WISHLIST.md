@@ -35,11 +35,12 @@ draws by itself, a media panel that shows its cover and a camera page that keeps
 snapshot current, plus an info panel of pages you write or upload — carried on by
 **0.6.1** with pictures in a notification and a refreshed background set, and by **0.6.2**
 with the Fan panel, a value button beside every slider, the tilt on a cover's own slider and
-the vacuum page's rooms. What the rest of the cycle carries: the pages themselves — a graph,
-templated text, a cover's position and tilt on two sliders at once, water heater and humidifier,
-an energy view, the spare climate slots — and a navigable idle page beside the disconnected-page
-behaviour, plus the options that make a panel feel finished. Other candidates remain in the open
-pool until selected for it.
+the vacuum page's rooms, and by **0.6.3** with a camera stream that keeps up with what moves,
+a snapshot in a notification's camera and the pages on a 10 px margin. What the rest of the
+cycle carries: the pages themselves — a graph, a
+diagnostics page, water heater and humidifier, an energy view — and a navigable idle page
+beside the disconnected-page behaviour, plus the options that make a panel feel finished.
+Other candidates remain in the open pool until selected for it.
 
 ### Panels
 
@@ -50,10 +51,6 @@ experiences.
   Home Assistant history — house power, temperature, humidity, solar — with
   min/max and a colour per panel. The number on a tile says little without its
   shape.
-- **Templated text on the info panel** — Each entry of the Info panel's *Pages*
-  option is a text written in the editor; let those lines be templates so the
-  agenda, the todo list or the notice updates by itself. Nothing on the page
-  follows an entity today.
 - **Diagnostics page** — A read-only page of panel facts for someone standing at the
   wall: uptime, Wi-Fi signal, free heap, connection state and the last command
   error, with the versions the About panel already carries. The editor's
@@ -64,13 +61,6 @@ experiences.
   changes while it is open, and a reading the firmware does not report reads
   unknown instead of zero. (The shipped **Info** panel is different: it shows a
   text or a picture you write yourself.)
-- **Cover tilt beside position, and battery** — A second slider beside the position
-  one, so a blind's position *and* tilt are visible and settable at the same time.
-  The tilt itself already reaches the panel: the header's secondary right button
-  switches the one slider between the two, lit while it sets the tilt
-  ([Cover panel](docs/user/panels/entities.md#cover)). What is missing is both at
-  once, plus a battery level when the cover or a configured sensor reports one —
-  no cover page reads one today.
 - **Water heater / humidifier panel** — A detail page for `water_heater` and
   `humidifier` entities: current and target temperature or humidity, a slider,
   and the supported operation modes. Both domains get a popup like climate and
@@ -79,18 +69,6 @@ experiences.
   and export, home consumption and up to six configurable groups, each showing
   two values and a direction indicator. A compact alternative to a grid of power
   sensors.
-- **Calendar / agenda** — Upcoming calendar events with a lead time before each
-  starts, as a list or as a compact block the clock panel can show. Overlaps the
-  text panel; decide whether it is one feature or two.
-- **Presets in spare mode slots** — When a climate entity has fewer HVAC modes
-  than the six mode buttons, fill the remaining slots with up to five presets and
-  highlight the active one; keep the preset picker when there are more. The
-  active preset stays visible without opening the list.
-- **Climate context values and actions** — Show what the unit is doing —
-  `heating`, `idle (cool)` — and up to four extra values such as humidity, valve
-  position and outdoor temperature, plus two configurable action buttons for the
-  controls used most. The page already reloads the underlying attributes; the
-  extra slots need HMI space.
 
 ### Images
 

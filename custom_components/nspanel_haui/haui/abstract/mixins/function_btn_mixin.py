@@ -471,7 +471,12 @@ class FunctionButtonMixin(_FunctionButtonMixinBase):
         self._assign_notification_fallback(panel)
 
     def _assign_notification_fallback(self, panel: HAUIPanel) -> None:
-        """Give the notification indicator the idle button's slot as a fallback."""
+        """Give the notification indicator the idle button's slot as a fallback.
+
+        The idle function keeps the slot while nothing is pending: the badge
+        only borrows it, so an enabled idle button is never lost to an empty
+        badge (``_update_notif_badge`` swaps the function at runtime).
+        """
         if not panel.show_notifications_button():
             return
         for _fnc_id, _fnc_item in self._fnc_items.items():
@@ -481,8 +486,11 @@ class FunctionButtonMixin(_FunctionButtonMixinBase):
         if left_sec is None or left_sec["fnc_name"] != self.FNC_TYPE_NAV_IDLE:
             return
         notification = self.app.controller["notification"]
-        left_sec["fnc_name"] = self.FNC_TYPE_NAV_NOTIF
-        left_sec["fnc_args"]["visible"] = notification.has_notifications()
+        left_sec["notif_fallback"] = True
+        left_sec["fnc_name"] = (
+            self.FNC_TYPE_NAV_NOTIF if notification.has_notifications() else self.FNC_TYPE_NAV_IDLE
+        )
+        left_sec["fnc_args"]["visible"] = True
 
     def _swap_slots_if_single_nav(self, pri_key: str, sec_key: str) -> None:
         """Swap a nav-unused primary slot with the secondary one's widget."""

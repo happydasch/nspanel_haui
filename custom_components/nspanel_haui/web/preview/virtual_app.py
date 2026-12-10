@@ -27,7 +27,7 @@ from typing import Any
 from ...haui.controller.update import HAUIUpdateController
 from ...haui.device import HAUIDevice
 from ...haui.mapping.const import ESP_NS_EVENT, ESPEvent, ESPResponse, ServerRequest
-from ...haui.picture.draw_wire import DRAW_FORMAT_PACKED, DRAW_PIPELINE, decode_program
+from ...haui.picture.draw_wire import DRAW_FORMAT_COMPACT, DRAW_PIPELINE, decode_program
 from ...hub.adapter import ItemProxy
 from ...hub.app import NSPanelHAUI
 from .button_entities import (
@@ -37,6 +37,7 @@ from .button_entities import (
     button_state,
     buttons_message,
 )
+from .sample_data import sample_motion_snapshot
 from .sandbox import Sandbox
 
 _LOGGER = logging.getLogger(__name__)
@@ -466,9 +467,9 @@ class VirtualESPHomeProxy:
             # Empty means "unknown" to the hub, never "outdated".
             "tft_version": self._device_info.get("tft_version", ""),
             "firmware_variant": self._device_info.get("firmware_variant", ""),
-            # The sandbox firmware is this tree's, so it decodes the packed runs
-            # the hub sends and the preview replays them either way.
-            "draw_format": DRAW_FORMAT_PACKED,
+            # The sandbox firmware is this tree's, so it decodes the newest packed
+            # runs the hub sends and the preview replays them either way.
+            "draw_format": DRAW_FORMAT_COMPACT,
             # A camera stream takes the hub's lookahead path here, as it does on a
             # current panel: the simulator holds one program behind the one it
             # paints and reports each with its own number.
@@ -541,6 +542,23 @@ class VirtualNSPanelHAUI(NSPanelHAUI):
         """Read a real state for the sandbox, before simulated states are laid over it."""
         state = self.hass.states.get(entity_id)
         return (state.state, dict(state.attributes)) if state else None
+
+    async def async_camera_snapshot(self, entity_id: str, *, width: int, height: int) -> bytes:
+        """Answer the sample world's cameras with the sample world's moving picture.
+
+        A new camera panel's preview names a sample camera, and no Home Assistant
+        camera answers to that entity id: its stream would show nothing at all, and
+        the one thing a preview is for - judging a quality - needs a picture that
+        moves. The sample world draws it; every other camera is asked for real, and so
+        is a sample camera's name that an instance happens to use itself - a preview
+        must never show a drawing where the user's own camera would be.
+        """
+        picture = None
+        if self.hass.states.get(entity_id) is None:
+            picture = sample_motion_snapshot(entity_id, width=width, height=height)
+        if picture is not None:
+            return picture
+        return await super().async_camera_snapshot(entity_id, width=width, height=height)
 
     def start_button_state_tracking(self) -> None:
         """Publish the hardware buttons and follow their simulated states.

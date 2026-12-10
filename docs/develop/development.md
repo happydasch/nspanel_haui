@@ -36,6 +36,7 @@ Activate `.venv` in every shell that runs a `make` target: the system `python` a
 | `make hmi-check` | Both HMI layout specs, the generated layouts and preview coverage |
 | `make screens-check` | `docs/screens.html` and its PNGs against a fresh render (needs Chrome) |
 | `make image-preview` | Render what `show_image` would paint for an image file, tile by tile (`ARGS="logo.png --x 20"`, `scripts/image_program/README.md`) |
+| `make stream-preview` | Watch a camera stream offline: a clip played through the real planner, animated (`ARGS="clip.mp4 --quality high"`, `scripts/camera_stream/README.md`) |
 | `make version-check` | The integration version against its firmware mirrors |
 | `make generated-check` | Icon cheatsheet and locale files are current |
 | `make esphome-config`, `make esphome-compile`, `make esphome-size` | Firmware validation, build and partition fit, in the ESPHome environment |
@@ -57,7 +58,7 @@ mypy
 
 Three layers: `NSPanelHAUI` inside Home Assistant reads entity states, renders display commands and owns navigation; the ESPHome firmware is the serial bridge to the display and relays touches and button presses; the Nextion draws widgets, holds widget state and reports touch input.
 
-Inside the integration, `haui/picture/` is the picture pipeline: `draw_wire` (the wire format of a draw program and its slicing), `image_program` (a still image as a bounded program of `fill` runs) and `image_stream` (camera frames as deltas against the painted model). It is pure and synchronous — it plans off the worker and touches neither Home Assistant nor `asyncio`.
+Inside the integration, `haui/picture/` is the picture pipeline: `draw_wire` (the wire format of a draw program and its slicing), `cells` (a picture reduced to cells, the rectangles that cover them and where those rectangles are painted — shared by both drawing paths), `image_program` (a still image as a bounded program of `fill` runs) and `image_stream` (camera frames as deltas against the painted model, planned into a `PlannedPass`). It is pure and synchronous — it plans off the worker and touches neither Home Assistant nor `asyncio`.
 
 ### Design invariants
 

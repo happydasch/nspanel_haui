@@ -15,7 +15,7 @@ python -m scripts.hmi_layout.gen_layout --spec portrait --check
 python -m scripts.hmi_layout.gen_layout --spec portrait
 ```
 
-The specs are `landscape_layout.py` (the default) and `portrait_layout.py` (`--spec portrait`); `theme.py` provides shared theme-colour attributes. Keep widget coverage and sibling-HMI parity intact. Close the project in Nextion Editor before patching: the editor can overwrite an externally modified HMI when it closes an open project.
+The specs are `landscape_layout.py` (the default) and `portrait_layout.py` (`--spec portrait`); `theme.py` provides shared theme-colour attributes. Keep widget coverage and sibling-HMI parity intact — the portrait run copies every widget's `Send Component ID` and `id` from the landscape project. Close the project in Nextion Editor before patching: the editor can overwrite an externally modified HMI when it closes an open project.
 
 ### `gen_virtual_layout.py` — export virtual-panel assets
 

@@ -280,6 +280,8 @@ def test_notifications_view_returns_queued_notifications():
         timeout=30,
         image="",
         camera="camera.front_door",
+        camera_mode="still",
+        camera_quality="high",
         notif_id="a1",
     )
     app = _NotificationApp("kitchen", [notification])
@@ -303,6 +305,8 @@ def test_notifications_view_returns_queued_notifications():
             "timeout": 30,
             "image": "",
             "camera": "camera.front_door",
+            "camera_mode": "still",
+            "camera_quality": "high",
         }
     ]
 

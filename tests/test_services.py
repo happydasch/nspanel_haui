@@ -44,11 +44,12 @@ import probatio as vol  # noqa: E402
 import pytest  # noqa: E402
 
 from custom_components.nspanel_haui.const import DOMAIN  # noqa: E402
-from custom_components.nspanel_haui.haui.mapping.const import SOUND_NAMES  # noqa: E402
+from custom_components.nspanel_haui.haui.mapping.const import CAMERA_MODES, SOUND_NAMES  # noqa: E402
 from custom_components.nspanel_haui.haui.picture.image_program import (  # noqa: E402
     MAX_RUN_BUDGET,
     MIN_RUN_BUDGET,
 )
+from custom_components.nspanel_haui.haui.picture.image_stream import QUALITY  # noqa: E402
 from custom_components.nspanel_haui.services import async_register_services  # noqa: E402
 from custom_components.nspanel_haui.services.dispatch import _resolve_target_apps  # noqa: E402
 from custom_components.nspanel_haui.services.schemas import (  # noqa: E402
@@ -696,6 +697,8 @@ async def test_send_notification_passes_all_fields_to_controller(
         timeout=None,
         image="",
         camera="",
+        camera_mode="live",
+        camera_quality="",
     )
     mock_esphome_ctrl.esphome.publish.assert_not_called()
 
@@ -727,6 +730,8 @@ async def test_send_notification_text_size_passthrough(mock_hass, mock_nav, mock
         timeout=None,
         image="",
         camera="",
+        camera_mode="live",
+        camera_quality="",
     )
 
 
@@ -757,6 +762,8 @@ async def test_send_notification_timeout_passthrough(mock_hass, mock_nav, mock_e
         timeout=10,
         image="",
         camera="",
+        camera_mode="live",
+        camera_quality="",
     )
 
 
@@ -814,6 +821,13 @@ def test_send_notification_schema_no_longer_takes_a_type():
         SERVICE_SEND_NOTIFICATION_SCHEMA({"title": "t", "type": "critical"})
 
 
+def test_send_notification_schema_defaults_to_a_live_camera_at_the_popup_quality():
+    """A call that names neither keeps the popup's own picture quality."""
+    data = SERVICE_SEND_NOTIFICATION_SCHEMA({"title": "t"})
+
+    assert (data["camera_mode"], data["camera_quality"]) == ("live", "")
+
+
 def _picture_rule():
     from custom_components.nspanel_haui.services.schemas import _one_picture_source
 
@@ -839,6 +853,14 @@ def test_the_picture_rule_refuses_two_pictures():
 def test_the_picture_rule_refuses_a_camera_that_is_not_one():
     with pytest.raises(vol.Invalid, match="camera entity"):
         _picture_rule()({"image": "", "camera": "sensor.front_door"})
+
+
+def test_the_picture_rule_needs_a_camera_for_its_mode_and_quality():
+    """A camera's mode and quality are settings of the camera it draws."""
+    with pytest.raises(vol.Invalid, match="give a camera"):
+        _picture_rule()({"image": "/local/a.jpg", "camera": "", "camera_mode": "still"})
+    with pytest.raises(vol.Invalid, match="give a camera"):
+        _picture_rule()({"image": "/local/a.jpg", "camera": "", "camera_quality": "high"})
 
 
 @pytest.mark.asyncio
@@ -886,6 +908,14 @@ def test_send_notification_service_metadata_and_schema_agree():
     assert set(metadata["fields"]["sound"]["selector"]["select"]["options"]) == {
         *SOUND_NAMES,
         "none",
+    }
+    # The two camera settings the schema validates against the code's own lists.
+    assert set(metadata["fields"]["camera_mode"]["selector"]["select"]["options"]) == {
+        *CAMERA_MODES,
+    }
+    assert set(metadata["fields"]["camera_quality"]["selector"]["select"]["options"]) == {
+        "",
+        *QUALITY,
     }
 
 

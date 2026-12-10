@@ -97,7 +97,9 @@ The header buttons are set automatically:
 button** is on, and never on the home panel itself — with **Show idle button** on, the home panel
 shows the idle button in its place. The second button on the right shows the next-page button on a
 grid or row with several pages, the unlock button on a locked panel, or otherwise the notifications
-button while **Show notifications button** is on.
+button while **Show notifications button** is on. With the right side of the header full, the
+notifications button borrows the idle button's slot while a notification is waiting and gives it back
+when the queue is empty.
 
 ### Locked panels
 
@@ -117,7 +119,8 @@ popup** and select the popup; saving stores your version for this device and lis
 - **Notify**, **Select** and **Unlock** keep their own few options and nothing that would get in the
   way, such as a PIN field or an auto-close: **Title**, **Color theme**, and for the notify popup its
   **Icon color** and **Picture quality**. That quality is the density and rate a notification sent with
-  a `camera` streams at (default **Medium**).
+  a `camera` is drawn at (default **Medium**), and a notification may name its own with
+  `camera_quality` ([notifications](../actions.md#pictures-in-a-notification)).
 
 A changed popup keeps the built-in value for everything you leave unset. Its key and **Show in
 navigation** cannot be changed; it stays a popup.

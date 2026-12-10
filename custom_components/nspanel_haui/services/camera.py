@@ -31,7 +31,7 @@ async def _handle_start_camera_stream(hass: HomeAssistant, call: ServiceCall) ->
     """
     from homeassistant.exceptions import ServiceValidationError
 
-    from ..hub.camera_stream import CameraStream
+    from ..hub.camera_stream import CameraStream, settings_for
 
     targets = _resolve_required_targets(hass, call)
     rects = {dev_name: _image_rect(app, call) for dev_name, app in targets}
@@ -40,34 +40,28 @@ async def _handle_start_camera_stream(hass: HomeAssistant, call: ServiceCall) ->
         raise ServiceValidationError(
             f"{call.service}: camera '{camera}' does not exist; pick a camera entity"
         )
-    try:
-        for dev_name, app in targets:
-            quality = QUALITY[str(call.data["quality"])]
-            stream = CameraStream(
-                hass,
-                app,
-                entity_id=camera,
-                rect=rects[dev_name],
-                fps=quality.fps,
-                cell=quality.cell,
-                max_runs=quality.max_runs,
-                first_runs=quality.first_runs,
-                band=quality.band,
-                progressive=True,
+    for dev_name, app in targets:
+        rect = rects[dev_name]
+        try:
+            # Cropped like the camera page's own stream: the area a caller names is
+            # the picture, not room for the picture with bands around it.
+            settings = settings_for(
+                QUALITY[str(call.data["quality"])], rect, cover=True, progressive=True
             )
+            stream = CameraStream(hass, app, entity_id=camera, settings=settings)
             await stream.async_start()
-            _LOGGER.info(
-                "%s: camera stream from %s into %sx%s at (%s, %s), %.1f fps",
-                dev_name,
-                camera,
-                rects[dev_name].w,
-                rects[dev_name].h,
-                rects[dev_name].x,
-                rects[dev_name].y,
-                stream.fps,
-            )
-    except ImageStreamError as exc:
-        raise ServiceValidationError(f"{call.service}: {exc}") from exc
+        except ImageStreamError as exc:
+            raise ServiceValidationError(f"{call.service}: {exc}") from exc
+        _LOGGER.info(
+            "%s: camera stream from %s into %sx%s at (%s, %s), %.1f fps",
+            dev_name,
+            camera,
+            rect.w,
+            rect.h,
+            rect.x,
+            rect.y,
+            stream.fps,
+        )
 
 
 async def _handle_stop_camera_stream(hass: HomeAssistant, call: ServiceCall) -> None:

@@ -19,11 +19,13 @@ from ..picture.draw_wire import (
     display_run,
     draw_format,
     draw_pipeline,
+    draw_slice_chars,
     pack_program,
     program_slices,
     run_packer,
 )
 from ..picture.image_program import Rect
+from ..picture.image_stream import MAX_PAINT_RUNS
 
 #: Seconds a slice gets on top of its own drawing time before the hub sends the
 #: next one without a report: a fence lost to a busy event loop must not wedge
@@ -41,11 +43,14 @@ DRAW_PIPELINE_DEPTH: Final = 2
 #: a decade, but an overflow into negative numbers would match no report at all.
 MAX_DRAW_SEQ: Final = 2_000_000_000
 
-#: Fills the page replay holds before its oldest ones are dropped. This is the
-#: size of one detailed whole paint (``image_stream.MAX_FIRST_FRAME_RUNS``), not
-#: of a stream: a page a camera draws on is shown for hours and never repaints its
-#: rectangle whole (``camera_stream.start_page_stream``).
-REPLAY_FILLS: Final = 12000
+#: Fills the page replay holds before its oldest ones are dropped. It has to hold one
+#: whole program the hub may send - a camera's whole paint is bounded by
+#: ``image_stream.MAX_PAINT_RUNS`` - plus the page's own widget commands. A bound below
+#: one program trims the picture while it is being recorded: the replay then has holes,
+#: ``picture_commands`` refuses to describe the area, and a Live viewer or a card is
+#: seeded with nothing at all (``_trim_replay`` clears ``_replay_whole``).
+REPLAY_PAGE_FILLS: Final = 4000
+REPLAY_FILLS: Final = MAX_PAINT_RUNS + REPLAY_PAGE_FILLS
 
 
 class HAUIESPHomeController(HAUIBase):
@@ -80,6 +85,10 @@ class HAUIESPHomeController(HAUIBase):
         self._fills: dict[str, tuple[tuple[int, int, int, int], int]] = {}
         # The number the last recorded fill was given.
         self._fill_seq = 0
+        self._fill_seq = 0
+        #: The last ``_fill_seq`` the replay dropped for room. A pass that painted while
+        #: this moved lost fills of its own, so it cannot claim its area is whole.
+        self._trimmed_through = 0
         # The rectangle a completed whole pass has repainted since the fills were
         # last trimmed: what the replay still describes completely, if anything.
         self._replay_whole: tuple[int, int, int, int] | None = None
@@ -347,7 +356,11 @@ class HAUIESPHomeController(HAUIBase):
         overflow = len(self._fills) - REPLAY_FILLS
         if overflow <= 0:
             return
-        for target in list(islice(self._fills, overflow)):
+        dropped = list(islice(self._fills, overflow))
+        for target in dropped:
+            written = self._fills.get(target)
+            if written is not None:
+                self._trimmed_through = max(self._trimmed_through, written[1])
             self._forget_page_command(target)
         # The fills that just went may have been part of what a pass painted
         # whole: what a viewer replays may now have holes, so it asks for a paint.
@@ -437,9 +450,17 @@ class HAUIESPHomeController(HAUIBase):
             # declared its own coverage says that area itself, and drops what the
             # replay held there before it started - every span of the picture is a
             # fill of its own, so no first fill speaks for the pass.
-            if before is not None:
-                self._forget_covered(whole, written_by=before)
-            self._replay_whole = whole
+            #
+            # Unless the pass outgrew the replay: a program bigger than the bound drops
+            # its own oldest fills while it is recorded, and claiming the area whole
+            # would hand a Live viewer a picture with holes in it. Nothing claims then,
+            # so ``picture_commands`` says so and the viewer asks for a smaller pass.
+            if self._trimmed_through > self._draw_trim_before:
+                self._replay_whole = None
+            else:
+                if before is not None:
+                    self._forget_covered(whole, written_by=before)
+                self._replay_whole = whole
         if outstanding and pipelined:
             self._drop_pipeline_queue()
         done, self._draw_done = self._draw_done, None
@@ -454,10 +475,10 @@ class HAUIESPHomeController(HAUIBase):
         """The packing this panel's firmware decodes (``draw_wire.draw_format``).
 
         Read from the handshake, not from the version: firmware 1 streams the
-        display instructions, 2 the base-36 runs, and a panel that reports
-        nothing predates the field and takes the instructions. Sending the wrong
-        one paints nothing at all - the firmware refuses every run it cannot
-        decode - so this is the one thing a draw must not guess.
+        display instructions, 2 the base-36 runs, 3 one base-62 number per run, and
+        a panel that reports nothing predates the field and takes the instructions.
+        Sending the wrong one paints nothing at all - the firmware refuses every
+        run it cannot decode - so this is the one thing a draw must not guess.
         """
         return run_packer(self._draw_format())
 
@@ -518,6 +539,10 @@ class HAUIESPHomeController(HAUIBase):
         self._draw_runs = runs
         self._draw_done = on_done
         self._draw_retried = False
+        # What the replay had dropped before this pass started: a pass that outgrows the
+        # replay drops fills of its own, and then it must not claim its area is whole
+        # (``_finish_draw``) - a viewer would replay a picture with holes in it.
+        self._draw_trim_before = self._trimmed_through
         if covers is not None:
             self._draw_whole = (covers.x, covers.y, covers.w, covers.h)
             self._draw_replay_before = self._fill_seq
@@ -619,12 +644,20 @@ class HAUIESPHomeController(HAUIBase):
     def _plan_draw_slices(self) -> None:
         """Cut the remembered pass into slices for this panel and start sending.
 
-        A panel on a firmware without the acknowledged draw gets short slices: it
-        streams a slice at the pacer's fixed pace, and the display has to have
-        caught up before the next one lands, or its receive buffer overruns and
-        runs are lost (``draw_wire.LEGACY_SLICE_RUNS``).
+        Two things bound a slice, both the firmware's: the format it decodes sets
+        the characters per run and the cap that fits its heap (``draw_slice_chars``),
+        and a panel without the acknowledged draw needs slices cut short by run
+        count - it streams a slice at the pacer's fixed pace, and the display has
+        to have caught up before the next one lands, or its receive buffer overruns
+        and runs are lost (``draw_wire.LEGACY_SLICE_RUNS``).
+
+        A re-sent pass halves its cap: the panel refused the pass it was given, and
+        a slice that did not fit a fragmented heap fits a smaller one.
         """
         runs = self._draw_runs
+        max_chars = draw_slice_chars(self._draw_format())
+        if self._draw_retried:
+            max_chars //= 2
         self._cancel_timer("_draw_timer")
         self._draw_pack = self._draw_packer()
         # A re-sent pass owes no report to the programs of the one it replaces, so
@@ -633,12 +666,13 @@ class HAUIESPHomeController(HAUIBase):
         legacy = self._draw_format() < DRAW_FORMAT_PACKED
         slices = program_slices(
             runs,
+            max_chars=max_chars,
             pack=self._draw_pack,
             max_runs=LEGACY_SLICE_RUNS if legacy else None,
         )
         self.log(
-            f"draw_runs: {len(runs)} run(s), {len(slices)} slice(s), "
-            f"{self._draw_pack(runs[0])!r} to start",
+            f"draw_runs: {len(runs)} run(s), {len(slices)} slice(s) of at most "
+            f"{max_chars} characters, {self._draw_pack(runs[0])!r} to start",
             level="DEBUG",
         )
         self._draw_slices = slices

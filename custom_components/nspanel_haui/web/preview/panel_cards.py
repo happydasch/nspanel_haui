@@ -112,7 +112,9 @@ async def _async_camera_frame(
     this card's picture - and every notification's picture is the one it names.
     """
     page_class = get_page_class_for_panel(str(panel_config.get("type", "")))
-    quality = quality_profile(panel_config.get("quality"))
+    # A notification may name its own camera quality; the page resolves the same
+    # way (``NotifyPage.quality``).
+    quality = quality_profile(panel_config.get("camera_quality") or panel_config.get("quality"))
     if page_class is NotifyPage:
         entity_id = str(panel_config.get("camera", "") or "")
         if not entity_id:

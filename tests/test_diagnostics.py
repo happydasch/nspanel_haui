@@ -93,7 +93,8 @@ def test_a_panel_with_a_camera_stream_reports_what_it_draws(monkeypatch) -> None
     stream.rect = Rect(65, 68, 320, 240)
     stream.fps = 3.0
     stream.age = 42.0
-    stream.cell = 3  # what the page asked for
+    stream.rate = 0.9  # confirmed draws a second over the last 30 s
+    stream.settings.cell = 3  # what the page asked for
     stream.planner.cell = 4  # what a busy scene left the display with
     stream.planner.band = 28
     stream.averages.return_value = {
@@ -118,9 +119,10 @@ def test_a_panel_with_a_camera_stream_reports_what_it_draws(monkeypatch) -> None
     assert state["entity"] == "camera.front_door"
     assert state["rect"] == {"x": 65, "y": 68, "w": 320, "h": 240}
     assert state["cell"] == 4 and state["requested_cell"] == 3
-    # What a frame costs, and the rate it manages: 38 confirmed draws in 42 seconds.
+    # What a frame costs, and the rate it is achieving over its rate window.
     assert state["fills"] == 312 and state["ack_ms"] == 240
     assert state["rate"] == 0.9 and state["fps"] == 3.0
+    assert state["rate_window"] == 30.0, "the window the rate was taken over"
     # Every counter the stream keeps reaches the diagnostics unchanged.
     assert state["frames"] == 40 and state["unchanged"] == 9
     assert state["busy"] == 3 and state["failed"] == 1

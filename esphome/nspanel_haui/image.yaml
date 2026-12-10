@@ -7,10 +7,12 @@
 # staged, streamed, and reported, and the hub sends the next one when that report
 # arrives. The picture appears in bands; RAM stays the size of one slice.
 #
-# A run on the wire is ``x,y,w,h,colour`` with every number in base 36
-# ("3c,1s,8,8,1ekf"), a third shorter than the display's own
-# ``fill 120,64,8,8,65535``; the enqueue lambda decodes it back. Runs are joined
-# with ';'. Everything above the firmware keeps speaking display commands.
+# A run on the wire is compact, and the firmware decodes it back into the
+# display's own ``fill x,y,w,h,colour``. Format 3 packs x, y, w and h in nine bits
+# each and the colour in sixteen into one base-62 number ("jjYuRjHEH"); format 2
+# writes the five numbers in base 36, comma separated ("3c,1s,8,8,1ekf"); format 1
+# is the instruction itself, which needs no decoder. Runs are joined with ';'.
+# Everything above the firmware keeps speaking display commands.
 #
 # A draw does not run at the pacer's pace. ``command_spacing`` leaves one command
 # per component phase - 2 ms per fill, 500 a second - which is the right pace for
@@ -72,10 +74,11 @@ substitutions:
   # is one second; the queue's own ``max_queue_age`` would only clear it after
   # eight, with the pacer still off.
   draw_stall_polls: '125'
-  # Longest slice accepted (packed characters). The hub slices a pass at 8 000
-  # (``draw_wire.DRAW_SLICE_CHARS``); this is the device's backstop, above it so
-  # the two never disagree, and far below the 32 KB API message limit.
-  draw_program_max: '9000'
+  # Longest slice accepted (packed characters). The hub slices a pass at 12 000
+  # characters for format 3 (``draw_wire.DRAW_SLICE_CHARS``) and 8 000 for
+  # format 2; this is the device's backstop, above both so the two never
+  # disagree, and far below the 32 KB API message limit.
+  draw_program_max: '13000'
   # Free contiguous heap a slice needs besides its own length: the action's
   # argument and the staged copy are two of it while it moves into place, and the
   # run queue, the report and the API's own buffers come on top. The queue's own
@@ -326,31 +329,54 @@ script:
           const size_t window = ${draw_window};
           const int sent_before = id(haui_draw_sent);
           const size_t mark = id(haui_draw_queue_mark);
-          // A run is x,y,w,h,colour in base 36 ("3c,1s,8,8,1ekf") and the display
-          // wants "fill x,y,w,h,colour". Anything that does not decode is a wrong
-          // program and must not be sent: the display accepts garbage silently.
-          // The bound is exact for 16 bits, so a colour stays inside RGB565 and a
-          // coordinate inside the panel, as the hub's packer promises.
+          // A run is one base-62 number or five base-36 ones, and the display wants
+          // "fill x,y,w,h,colour". Anything that does not decode is a wrong program
+          // and must not be sent: the display accepts garbage silently.
           const auto decode = [](const std::string &packed, char *out, size_t out_size) -> bool {
             long field[5] = {0, 0, 0, 0, 0};
-            int index = 0;
-            bool digits = false;
-            for (char c : packed) {
-              if (c == ',') {
-                if (!digits || index == 4) return false;
-                index++;
-                digits = false;
-                continue;
+            if (packed.empty()) return false;
+            if (packed.find(',') == std::string::npos) {
+              // Format 3: x, y, w and h in nine bits each, then the colour in 16 -
+              // 52 bits, so one uint64_t and at most nine characters. The bound is
+              // exact: a value that would push a coordinate past its nine bits is
+              // refused before it can wrap one into the wrong corner.
+              uint64_t value = 0;
+              for (char c : packed) {
+                const int digit = (c >= '0' && c <= '9')   ? c - '0'
+                                : (c >= 'a' && c <= 'z') ? c - 'a' + 10
+                                : (c >= 'A' && c <= 'Z') ? c - 'A' + 36
+                                                         : -1;
+                if (digit < 0 || value > (0xFFFFFFFFFFFFFULL - digit) / 62) return false;
+                value = value * 62 + digit;
               }
-              int digit = (c >= '0' && c <= '9')   ? c - '0'
-                          : (c >= 'a' && c <= 'z') ? c - 'a' + 10
-                          : (c >= 'A' && c <= 'Z') ? c - 'A' + 10
-                                                   : -1;
-              if (digit < 0 || field[index] > (65535 - digit) / 36) return false;
-              field[index] = field[index] * 36 + digit;
-              digits = true;
+              field[0] = (value >> 43) & 0x1FF;
+              field[1] = (value >> 34) & 0x1FF;
+              field[2] = (value >> 25) & 0x1FF;
+              field[3] = (value >> 16) & 0x1FF;
+              field[4] = value & 0xFFFF;
+            } else {
+              // Format 2: the five numbers in base 36. The bound is exact for 16
+              // bits, so a colour stays inside RGB565 and a coordinate inside the
+              // panel, as the hub's packer promises.
+              int index = 0;
+              bool digits = false;
+              for (char c : packed) {
+                if (c == ',') {
+                  if (!digits || index == 4) return false;
+                  index++;
+                  digits = false;
+                  continue;
+                }
+                int digit = (c >= '0' && c <= '9')   ? c - '0'
+                            : (c >= 'a' && c <= 'z') ? c - 'a' + 10
+                            : (c >= 'A' && c <= 'Z') ? c - 'A' + 10
+                                                     : -1;
+                if (digit < 0 || field[index] > (65535 - digit) / 36) return false;
+                field[index] = field[index] * 36 + digit;
+                digits = true;
+              }
+              if (!digits || index != 4) return false;
             }
-            if (!digits || index != 4) return false;
             const int written = snprintf(out, out_size, "fill %ld,%ld,%ld,%ld,%ld", field[0],
                                          field[1], field[2], field[3], field[4]);
             return written > 0 && static_cast<size_t>(written) < out_size;

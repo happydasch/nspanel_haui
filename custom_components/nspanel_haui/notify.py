@@ -13,7 +13,6 @@ from homeassistant.components.notify import NotifyEntity, NotifyEntityFeature
 from homeassistant.helpers.device_registry import DeviceInfo
 
 from . import DOMAIN
-from .haui.mapping.const import NOTIFY_ENTITY_SOUND
 from .hub.esphome_helpers import lookup_device_registry_name
 
 if TYPE_CHECKING:
@@ -108,12 +107,9 @@ class NSPanelNotifyEntity(NotifyEntity):
             return
 
         # The controller forces a persistent notification to show and loop its
-        # sound, so this path only has to pass the flag - and the sound, which Home
-        # Assistant's notify call cannot name: a notify channel that stayed silent
-        # would be a regression for every script already using it.
+        # sound, so this path only has to pass the flag.
         notif_ctrl.add_notification(
             title=title or "Home Assistant",
             message=message,
             persistent=self._persistent,
-            sound=NOTIFY_ENTITY_SOUND,
         )

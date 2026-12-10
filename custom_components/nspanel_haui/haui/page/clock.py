@@ -118,6 +118,13 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         t_entity_4=Component(15, "tEntity4"),
         t_entity_5=Component(16, "tEntity5"),
         t_entity_6=Component(17, "tEntity6"),
+        # the hotspot over each button and its label: the display reports it as the tap
+        ovl_entity_1=Component(18, "oEntity1"),
+        ovl_entity_2=Component(19, "oEntity2"),
+        ovl_entity_3=Component(20, "oEntity3"),
+        ovl_entity_4=Component(21, "oEntity4"),
+        ovl_entity_5=Component(22, "oEntity5"),
+        ovl_entity_6=Component(23, "oEntity6"),
     )
 
     # The weather icon the cycle cards refresh once their text is drawn.
@@ -220,6 +227,10 @@ class ClockPage(CycleCardsMixin, HAUIPage):
             self.set_function_component(component, component.name, "item", visible=False)
             label = getattr(self.COMPONENTS, f"t_entity_{i + 1}")
             self.set_component_back_color(label, background_fill(self._background_variant))
+            # The hotspot over the button and its label is the tap the display reports:
+            # it has no look of its own, so it carries the item and nothing else.
+            overlay = getattr(self.COMPONENTS, f"ovl_entity_{i + 1}")
+            self.set_function_component(overlay, overlay.name, "item", visible=False, no_color=True)
 
     def render_panel(self, panel: HAUIPanel) -> None:
         # weather header first: the temperature cards read its item
@@ -324,6 +335,18 @@ class ClockPage(CycleCardsMixin, HAUIPage):
             # colour: the page is a picture, so nothing else paints these.
             label = getattr(self.COMPONENTS, f"t_entity_{i + 1}")
             draw_entity_label(self, label, item if visible else None, color)
+            # The hotspot goes with its slot and holds the same item, so a tap on the
+            # label under the button runs it too.
+            overlay = getattr(self.COMPONENTS, f"ovl_entity_{i + 1}")
+            self.set_function_component(
+                overlay,
+                overlay.name,
+                "item",
+                item=item if visible else None,
+                visible=visible,
+                no_color=True,
+            )
+            self.update_function_component(overlay.name)
 
     def _refresh_notif(self) -> None:
         """Show the notification bell on t_icon, or fall back to the weather icon."""

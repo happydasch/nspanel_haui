@@ -316,6 +316,28 @@ def test_item_button_opens_the_items_popup_like_grid(monkeypatch):
     assert [item.get_item_id() for item in executed] == ["light.kitchen"]
 
 
+def test_a_hotspot_over_a_shortcut_runs_the_same_item(monkeypatch):
+    """The hotspot covers the button and its label: its tap runs the slot's item."""
+    page = _show(monkeypatch, items=[{"item": "light.kitchen"}, {"item": "switch.fan"}])
+    executed = []
+    page.execute_item = executed.append
+
+    page.callback_function_component("oEntity2", "item")
+
+    assert [item.get_item_id() for item in executed] == ["switch.fan"]
+
+
+def test_a_hotspot_follows_its_slot_and_draws_nothing_of_its_own(monkeypatch):
+    """A hotspot goes with the shortcut it covers; it has no text, icon or colour."""
+    page = _show(monkeypatch, items=[{"item": "light.kitchen"}, {"item": "skip"}])
+
+    assert "vis oEntity1,1" in page.cmds
+    assert "vis oEntity2,0" in page.cmds
+    assert "vis oEntity3,0" in page.cmds
+    written = [command for command in page.cmds if command.startswith("oEntity")]
+    assert written == [command for command in written if command.startswith("vis ")], written
+
+
 def test_item_buttons_follow_their_entities_state(monkeypatch):
     page = _show(monkeypatch, items=[{"item": "light.kitchen"}])
 

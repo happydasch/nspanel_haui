@@ -268,8 +268,8 @@ automation:
 | `message` | no | `""` | The text. `\n` starts a new line. |
 | `icon` | no | `""` | An icon, for example `mdi:bell`. Without one, no icon is shown and the text uses the full width. |
 | `icon_color` | no | `""` | `#rrggbb`, an RGB565 number, `[r, g, b]` or an integer string. Empty uses the theme's text colour. |
-| `sound` | no | `none` | `startup`, `tone`, `tone_up`, `tone_down`, `seq_up`, `seq_down`, `notification`, `alert`, `alert_fast`, `elise`, or `none` for silence. A notification that names no sound is silent. |
-| `persistent` | no | `false` | Opens immediately, repeats its sound and opens again about every 60 seconds until dismissed; without a `sound` it stays silent and only re-opens |
+| `sound` | no | `notification` | `startup`, `tone`, `tone_up`, `tone_down`, `seq_up`, `seq_down`, `notification`, `alert`, `alert_fast`, `elise`, or `none` for silence |
+| `persistent` | no | `false` | Opens immediately, repeats its sound and opens again about every 60 seconds until dismissed |
 | `force_show` | no | `false` | Opens the notification immediately; if another one is open, it waits until that one is dismissed |
 | `text_size` | no | `auto` | `auto` uses the largest font that fits the message on one page. `1`–`3` sets a font size; text that does not fit is split into pages. |
 | `timeout` | no | none | Removes the notification after this many seconds (1–3600), counted from the moment it is sent, even if nobody has seen it. Without a timeout, or with `0`, it stays until dismissed. |
@@ -360,12 +360,9 @@ To paint a camera into a rectangle of the current page without a popup, use
 - While a notification is open the idle page waits, but the display still dims and turns off on its
   timers; the next touch wakes it with the notification still showing. Opened over the idle page,
   closing them returns to the idle page.
-- **Sounds are off by default**, twice over: a notification from `nspanel_haui.send_notification` plays
-  nothing unless it names a `sound`, and even that plays only with the device's **Sound on
-  notification** setting on ([sounds](editor/device.md#sounds)). A persistent notification repeats its
-  sound every **Persistent sound interval** seconds and also opens over the idle page; a `timeout` ends
-  it too. The two notify entities are the exception: a `notify.send_message` call cannot name a sound,
-  so they play `notification` — see [Notify Platform](#notify-platform-standard-notifysend_message).
+- **Sounds are off by default**; they play when the device's **Sound on notification** setting is on
+  ([sounds](editor/device.md#sounds)). A persistent notification repeats its sound every **Persistent
+  sound interval** seconds and also opens over the idle page; a `timeout` ends it too.
 
 #### Preset notification script
 
@@ -412,8 +409,8 @@ action.
 
 | Entity | Behaviour |
 |--------|-----------|
-| `notify.<device_name>` | A normal notification. It waits until the notification indicator is tapped, and plays the `notification` sound (a notify call carries no sound of its own). |
-| `notify.<device_name>_persistent_notification` | A persistent notification. It opens immediately and repeats its `notification` sound until dismissed. |
+| `notify.<device_name>` | A normal notification. It waits until the notification indicator is tapped. |
+| `notify.<device_name>_persistent_notification` | A persistent notification. It opens immediately and repeats its sound until dismissed. |
 
 ```yaml
 action: notify.send_message
@@ -424,9 +421,8 @@ target:
   entity_id: notify.nspanel_kitchen
 ```
 
-These entities take only a title and a message; without a title, "Home Assistant" is used. They play
-the `notification` sound, because the notify action has no sound field. For an icon, a colour, another
-sound, `force_show`, a timeout or a picture, use `nspanel_haui.send_notification`.
+These entities take only a title and a message; without a title, "Home Assistant" is used. For an
+icon, a colour, a sound, `force_show`, a timeout or a picture, use `nspanel_haui.send_notification`.
 
 ## Display Updates
 

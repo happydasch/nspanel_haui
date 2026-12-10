@@ -1183,7 +1183,12 @@ class HAUINavigationController(HAUIBase):
         elapsed = int(payload.get("elapsed_ms", 0) or 0)
         seq = payload.get("seq")
         rate = f", {runs * 1000 // elapsed} runs/s" if elapsed > 0 and runs else ""
-        self.log(f"Draw program finished: {runs} runs, ok={ok}, {elapsed} ms{rate}")
+        # A pass is several slices, so this line arrives in blocks of nine while
+        # a picture paints: it is a measurement, not a lifecycle message.
+        self.log(
+            f"Draw program finished: {runs} runs, ok={ok}, {elapsed} ms{rate}",
+            level="DEBUG",
+        )
         # An image is drawn in slices, and this is the fence that ends one: the
         # ESPHome controller sends the next slice, or drops the rest. A panel that
         # takes one program ahead numbers them, and the number is how the report

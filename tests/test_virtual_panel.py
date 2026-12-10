@@ -833,7 +833,7 @@ def test_the_browser_learns_which_widgets_show_which_entity(env):
     _wait(lambda: {"type": "entities", "map": {"g1Overlay": "light.lamp"}} in messages)
 
     sess.send_event(ESPEvent.GESTURE, "swipe_left")
-    clock_map = {"#page": "weather.home", "bEntity1": "light.lamp"}
+    clock_map = {"#page": "weather.home", "bEntity1": "light.lamp", "oEntity1": "light.lamp"}
     _wait(lambda: {"type": "entities", "map": clock_map} in messages)
     sess.send_event(ESPEvent.GESTURE, "swipe_left")
     weather_map = {"#page": "weather.home"}

@@ -9,7 +9,7 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
-## [Unreleased]
+## [0.6.3] — 2026-12-10
 
 ### Added
 
@@ -27,6 +27,17 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Changed
 
+- Display: a **Clock or Camera shortcut taps anywhere on it** — a hotspot over each button and the
+  label under it carries the tap the button alone used to answer, so a shortcut no longer has to be
+  aimed at its icon; the portrait rows sit 10 px higher and the portrait **Camera** picture ends
+  above them ([Clock](docs/user/panels/backgrounds.md#clock), [Camera](docs/user/panels/entities.md#camera))
+- Display: the portrait **Grid**'s power button sits in each tile's **top-right corner** instead of
+  beside its icon, so the two no longer overlap on the narrower tile
+  ([Grid](docs/user/panels/grouping.md#grid))
+- Display: the **Row** panel's controls fill their row — in landscape the toggle sits at the row's
+  right edge, where the slider, its value and the cover buttons end, and in portrait the slider is
+  10 px wider with its value and its toggle beside it instead of under it
+  ([Row](docs/user/panels/grouping.md#row))
 - Select popup: the entry in force is **filled with the accent colour** in a single-choice list too, so
   a reopened fan speed, source or preset list shows its current value the way a room list marks its
   picks ([Popups](docs/user/panels/popups.md#select))
@@ -101,10 +112,6 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   had to give up; a moving scene never pays for it, and the Diagnostics card says whether that pass is
   still to come, has landed, or the area's own size puts it out of reach
   ([Camera](docs/user/panels/entities.md#camera))
-- Notifications: a notification is **silent unless it names a `sound`** — the action's `sound` field
-  defaulted to `notification`, so every message beeped whether or not the caller chose a sound. The two
-  notify entities keep playing `notification`, because Home Assistant's notify action carries no sound
-  to name ([Notifications](docs/user/actions.md#nspanel_hauisend_notification))
 - Display: the pages are laid out to a **10 px content margin** — the Info, Notify and Media text and
   picture areas are wider, the grid tiles are 5 px apart, and the shortcut rows of the Info, Clock and
   Camera pages sit higher, each button with a label under its icon that shows that item's **current
@@ -125,9 +132,16 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   so a full-page photo is a quarter fewer bytes and about half the slices; the picture itself, its
   colours and its rate on the panel are unchanged
   ([Firmware](docs/develop/esphome.md#actions))
+- Hub: the per-slice `Draw program finished` line is a **DEBUG** message — a full-page picture writes
+  about nine of them, so the routine INFO log no longer carries them; set the panel's log level to
+  **DEBUG** to measure a panel's real draw rate
+  ([Nextion](docs/develop/nextion.md#measuring-a-panels-real-draw-rate))
 
 ### Fixed
 
+- Editor: a **local TFT or firmware file can be chosen again** for another install; the file dialog
+  offers only `.tft` files for the display and `.bin` files for the firmware
+  ([Updates](docs/user/update.md))
 - Panel: **Clock Two** reads in German the way German counts — *ES IST FÜNF VOR HALB ZWEI* at :25 and
   *ES IST FÜNF NACH HALB ZWEI* at :35 instead of lighting *vor* and *nach* at once, *VIERTEL VOR* on
   the three-quarter mark instead of *DREIVIERTEL VOR*, and *EIN UHR* on the full hour. A render writes
@@ -1277,6 +1291,7 @@ See [Updating](docs/user/update.md) for the steps.
 - The notification indicator takes the idle button's slot when no right header
   slot is free.
 
+[0.6.3]: https://github.com/happydasch/nspanel_haui/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/happydasch/nspanel_haui/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/happydasch/nspanel_haui/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/happydasch/nspanel_haui/compare/v0.5.8...v0.6.0

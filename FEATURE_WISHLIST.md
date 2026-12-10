@@ -35,7 +35,9 @@ draws by itself, a media panel that shows its cover and a camera page that keeps
 snapshot current, plus an info panel of pages you write or upload — carried on by
 **0.6.1** with pictures in a notification and a refreshed background set, and by **0.6.2**
 with the Fan panel, a value button beside every slider, the tilt on a cover's own slider and
-the vacuum page's rooms. What the rest of the cycle carries: the pages themselves — a graph, a
+the vacuum page's rooms, and by **0.6.3** with a camera stream that keeps up with what moves,
+a snapshot in a notification's camera and the pages on a 10 px margin. What the rest of the
+cycle carries: the pages themselves — a graph, a
 diagnostics page, water heater and humidifier, an energy view — and a navigable idle page
 beside the disconnected-page behaviour, plus the options that make a panel feel finished.
 Other candidates remain in the open pool until selected for it.

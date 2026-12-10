@@ -80,6 +80,27 @@ def test_a_button_row_press_executes_its_item():
     assert [item.get_item_id() for item in executed] == ["light.hall"]
 
 
+def test_a_hotspot_over_a_shortcut_runs_the_same_item():
+    """The whole shortcut taps: the display reports the hotspot over button and label."""
+    app, page = _with_items("light.hall", "switch.fan")
+    executed = []
+    page.execute_item = executed.append
+
+    page.callback_function_component("oEntity2", "item")
+
+    assert [item.get_item_id() for item in executed] == ["switch.fan"]
+
+
+def test_a_hotspot_follows_its_slot_and_draws_nothing_of_its_own():
+    """A hotspot goes with the button it covers and has no text, icon or colour."""
+    app, _page = _with_items("light.hall")
+
+    assert _visible(app, "oEntity1")
+    assert not _visible(app, "oEntity2")
+    written = [cmd for cmd in app.cmds if cmd.startswith("oEntity")]
+    assert written == [cmd for cmd in written if cmd.startswith("vis ")], written
+
+
 def test_the_button_row_sits_flat_on_the_page():
     """A shortcut is not a switch: no card behind the icon, only a press lifts."""
     app, _page = _with_items("light.hall")
@@ -101,6 +122,16 @@ def test_every_slot_has_the_label_widget_the_hmis_compile():
     assert len(CameraPage.ENTITY_LABELS) == len(CameraPage.ENTITY_BAR)
     for name in CameraPage.ENTITY_LABELS:
         assert getattr(CameraPage.COMPONENTS, name, None) is not None, name
+
+
+def test_a_page_with_hotspots_names_one_per_slot():
+    """A hotspot covers one shortcut, so the page carries one per button."""
+    for page_class in (CameraPage, InfoPage):
+        assert len(page_class.ENTITY_OVERLAYS) in (0, len(page_class.ENTITY_BAR)), (
+            page_class.__name__
+        )
+        for name in page_class.ENTITY_OVERLAYS:
+            assert getattr(page_class.COMPONENTS, name, None) is not None, name
 
 
 def test_a_shortcut_label_shows_its_items_reading():
@@ -261,12 +292,14 @@ def test_an_enlarged_picture_hides_the_page_buttons_and_gives_them_back():
     _zoom_press(page)
 
     assert not _visible(app, "bEntity1"), "the row is out of the picture's way"
+    assert not _visible(app, "oEntity1"), "and its hotspot, which takes the taps"
     assert page.picture_rect == FULL_RECT["landscape"]
 
     app.cmds.clear()
     _zoom_press(page)
 
     assert _visible(app, "bEntity1"), "and comes back with the page"
+    assert _visible(app, "oEntity1"), "with its hotspot"
     assert page.picture_rect == PICTURE_RECT["landscape"], "the page is its old self"
     assert page.suspends_auto_page() is False
     assert page.suspends_auto_dimming() is False, "and it dims like any other page again"

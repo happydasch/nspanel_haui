@@ -13,6 +13,12 @@ it is measured in — fitted to the small label widget.
 
 A page lists the buttons it offers in ``ENTITY_BAR``, in slot order; the ``items``
 option of its descriptor offers one entry per slot.
+
+A page whose HMI covers each shortcut with a hotspot lists it in ``ENTITY_OVERLAYS``,
+in the same slot order. The hotspot spans the button and the label under it and takes
+the whole shortcut's tap — the display reports the hotspot, and its own event code
+forwards the press look to the button beneath, so a tap anywhere on a shortcut runs
+its item once.
 """
 
 from __future__ import annotations
@@ -93,6 +99,8 @@ class EntityBarMixin:
     ENTITY_BAR: ClassVar[tuple[str, ...]] = ()
     #: Registry attribute names of the labels under those buttons, in the same order.
     ENTITY_LABELS: ClassVar[tuple[str, ...]] = ()
+    #: Registry attribute names of the tap hotspots over those shortcuts, same order.
+    ENTITY_OVERLAYS: ClassVar[tuple[str, ...]] = ()
 
     if TYPE_CHECKING:
         app: NSPanelHAUI
@@ -135,6 +143,10 @@ class EntityBarMixin:
         """The labels under the bar's widgets, in the same slot order."""
         return [getattr(self.COMPONENTS, name) for name in self.ENTITY_LABELS]
 
+    def entity_overlay_components(self) -> list[Component]:
+        """The hotspots over the bar's shortcuts, in the same slot order."""
+        return [getattr(self.COMPONENTS, name) for name in self.ENTITY_OVERLAYS]
+
     def setup_entity_bar(self, panel: HAUIPanel) -> None:
         """Register the bar's buttons and follow their items; call from ``start_panel()``.
 
@@ -149,6 +161,12 @@ class EntityBarMixin:
             self.set_component_back_color(component, self.get_color("background"))
             self.set_component_back_color_pressed(component, self.get_color("component_pressed"))
             self.set_function_component(component, component.name, FNC_ITEM, visible=False)
+        for component in self.entity_overlay_components():
+            # A hotspot has no text, icon or colour of its own: it only carries the
+            # slot's item, so a tap anywhere on the shortcut runs it.
+            self.set_function_component(
+                component, component.name, FNC_ITEM, visible=False, no_color=True
+            )
         self._entity_bar_items = self._build_items_from_panel(panel, "items")[
             : len(self.ENTITY_BAR)
         ]
@@ -163,6 +181,7 @@ class EntityBarMixin:
         """
         total = len(self._entity_bar_items)
         labels = self.entity_label_components()
+        overlays = self.entity_overlay_components()
         for slot, component in enumerate(self.entity_bar_components()):
             item = self._entity_bar_items[slot] if slot < total else None
             if item is not None and item.is_skip():
@@ -181,6 +200,19 @@ class EntityBarMixin:
             self.update_function_component(component.name)
             if slot < len(labels):
                 draw_entity_label(self, labels[slot], item, color)
+            if slot < len(overlays):
+                # The hotspot covers the button and its label: it goes with the slot the
+                # button shows, and holds the same item, so its tap runs that item.
+                overlay = overlays[slot]
+                self.set_function_component(
+                    overlay,
+                    overlay.name,
+                    FNC_ITEM,
+                    item=item,
+                    visible=item is not None,
+                    no_color=True,
+                )
+                self.update_function_component(overlay.name)
 
     def callback_entity_bar(self, fnc_id: str, fnc_name: str) -> bool:
         """Execute the item of a bar button; False when ``fnc_name`` is not the bar's."""

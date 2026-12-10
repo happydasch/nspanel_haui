@@ -61,7 +61,7 @@ to 6 buttons.
 | **Background** | Dark Color | See [background](#background). |
 | **Show weather** | On | Show the weather icon. |
 | **Weather icon color** | Color | **Color** colours the icon by condition, **Monochrome** uses the text colour. |
-| **Items** | — | Up to 6 entities shown as buttons at the bottom, each with its current value in the label under the icon. |
+| **Items** | — | Up to 6 entities shown as buttons at the bottom, each with its current value in the label under the icon. Tapping anywhere on a shortcut — icon or label — switches the entity or opens its panel. |
 | **Top line** | — | Up to 2 entries on the line above the date, each an icon and a value. |
 | **Date line** | — | Up to 2 entries before the date, each an icon and a value. |
 | **Show notifications** | On | Show the notification bell. |

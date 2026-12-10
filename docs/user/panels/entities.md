@@ -263,7 +263,7 @@ better.
 | **Camera** | | The camera entity whose picture the panel shows. Required. |
 | **Picture quality** | Medium | How fine the picture is drawn and how often a frame arrives. |
 | **Start enlarged** | Off | Open with the picture over the whole content below the header and its shortcut buttons hidden. The magnifier in the header switches it either way. |
-| **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait), each with its current value in the label under the button. Tap one to switch it, or to open its panel. |
+| **Shortcuts** | | Up to six entities shown as buttons beside the picture (landscape) or under it (portrait), each with its current value in the label under the button. Tap anywhere on a shortcut — icon or label — to switch it, or to open its panel. |
 
 The quality sets what the picture is drawn at and how often a frame arrives:
 

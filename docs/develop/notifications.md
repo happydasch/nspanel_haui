@@ -28,7 +28,7 @@ Everything below the entry points runs inside one `HAUINotificationController` p
 | `persistent` | `bool` | `False` | Sound loops and the popup re-opens until dismissed; forces `force_show` |
 | `force_show` | `bool` | `False` | Open immediately when nothing notification-related is on screen |
 | `icon_color` | `int \| str \| list[int] \| None` | `None` | Icon colour in a `parse_color_value` format; `None`/`""` keeps the theme's `component_text` colour |
-| `sound` | `str` | `""` | Name of an ESPHome `play_sound` sound; `""` is silent (`"none"`, the action's default, is normalised to `""`) |
+| `sound` | `str` | `"notification"` | Name of an ESPHome `play_sound` sound; `""` is silent (`"none"` is normalised to `""`) |
 | `text_size` | `str \| int` | `"auto"` | `"auto"` or a font size 1–3 |
 | `timeout` | `int \| None` | `None` | Seconds from queueing until auto-dismiss; `None`/`0` never expires |
 | `image` | `str` | `""` | A still picture the popup draws in its body: an `http(s)` URL, a `/local/…` file or an uploaded `/api/nspanel_haui/image/…` address |
@@ -50,7 +50,7 @@ The action is a `vol.All(schema, _one_picture_source)`: `image` and `camera` def
 | Path | Options | Notes |
 |------|---------|-------|
 | `nspanel_haui.send_notification` action | `title`, `message`, `icon`, `persistent`, `force_show`, `icon_color`, `sound`, `text_size`, `timeout`, `image`, `camera`, `camera_mode`, `camera_quality` | Recommended; targets one device or every panel (omit `device`). The controller applies `force_show = force_show or persistent` |
-| `notify.<device>` / `notify.<device>_persistent_notification` | `title`, `message` only | The entities pass `NOTIFY_ENTITY_SOUND` (`notification`), because HA's notify call has no sound field, and the persistent one sets only `persistent`; the controller's persistent rule supplies `force_show` and the loop. HA's `NotifyEntity` has no attachment path, so a picture is the action's |
+| `notify.<device>` / `notify.<device>_persistent_notification` | `title`, `message` only | The persistent entity sets only `persistent`; the controller's persistent rule supplies `force_show`, the loop and the icon/sound defaults. HA's `NotifyEntity` has no attachment path, so a picture is the action's |
 | ESPHome `send_notification` action | `title`, `message`, `icon`, `persistent`, `text_size`, `icon_color`, `sound` (all required by the action) | The HA action and notify entities expose the same fields as optional. Sends an `esphome.send_notification` JSON event; no force-show, no timeout and no picture (ESPHome script parameters take no defaults, so the firmware path stays text-only) |
 
 ## Queue lifecycle
@@ -108,7 +108,7 @@ Expiry follows the normal removal path: timers cancelled, list refreshed, `NOTIF
 
 `HAUIDevice.process_event()` reacts to the controller's internal events:
 
-- `NOTIF_ADD` plays `notification.sound` when it is non-empty, but only with the device setting `sound_on_notification` on (default `False`); a silent notification plays nothing. The action's `sound` field defaults to `none`, so a notification that names none is silent whatever that setting says.
+- `NOTIF_ADD` plays `notification.sound` when it is non-empty, but only with the device setting `sound_on_notification` on (default `False`); a silent notification plays nothing.
 - With `sound_on_notification` on, a persistent notification starts the repeating loop at `persistent_sound_interval` seconds (default 5). Each round plays the sound of the **first queued audible persistent notification** in queue order: a silent persistent entry neither mutes the loop nor blocks a later audible one, and the loop stops when no audible persistent notification remains.
 - `NOTIF_REMOVE` and `NOTIF_CLEAR` stop the loop when no persistent notification remains.
 

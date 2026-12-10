@@ -134,7 +134,7 @@ Draw program finished: 1136 runs, ok=True, 1729 ms, 657 runs/s
 
 A line's own `runs/s` is the display's rate while it is fed — the ceiling a stream plans against. Adding all `runs` up over the wall time between the first and last line gives the pass-level rate, which is lower by the hub's cost per slice (publishing ~11.7 KB over the ESPHome API, the panel staging and decoding it, the fence read trip). That cost decides whether a stream may fence at all: at 5 fps it eats most of the budget, on top of the fills.
 
-To measure, leave the panel's `log_level` at INFO (a higher threshold drops the line) and call the action on the page the panel shows with `progressive: false`, so the pass is one queue:
+To measure, set the panel's `log_level` to DEBUG (the default INFO threshold drops the line) and call the action on the page the panel shows with `progressive: false`, so the pass is one queue:
 
 ```yaml
 action: nspanel_haui.show_image
@@ -634,9 +634,9 @@ Every one of the 22 pages starts its `Preinitialize` with `sendme`, exactly once
 | about | picture 3 | 19 | 0 | 3 | 15 | hides its two reference pictures `p0`/`p1` and clears every field it shows |
 | alarm | solid | 92 | 63 | 17 | 9 | |
 | blank | solid | 3 | 1 | 0 | 0 | the page background only — `BlankPage` sends no render of its own |
-| camera | solid | 61 | 37 | 8 | 12 | |
+| camera | solid | 85 | 43 | 20 | 18 | |
 | climate | solid | 114 | 70 | 22 | 15 | |
-| clock | picture 1 | 28 | 0 | 7 | 11 | background picture on the page and 5 widgets |
+| clock | picture 1 | 69 | 24 | 19 | 16 | background picture on the page and 5 widgets |
 | clocktwo | picture 1 | 13 | 0 | 1 | 1 | background picture loop over widgets 2..116, plus `tNotif.picc` |
 | cover | solid | 43 | 28 | 5 | 6 | |
 | fan | solid | 43 | 28 | 5 | 6 | |
@@ -678,6 +678,7 @@ Four patterns are worth knowing by name:
 |---|---|---|---|---|---|
 | grid | `pGrid` | press | `vis pGrid,0` | hides the editor-only design grid | — (`Preinitialize` does it too; this is the belt-and-braces copy) |
 | grid | `g1Overlay`…`g6Overlay` | press, release | `click g<N>Btn,1/0`, the same value into `g<N>Icon/Name/Power.bco` | the tile lights up under the finger | the hotspot's id is the tile's tap (`haui/page/grid.py`) |
+| clock, camera | `oEntity1`…`oEntity6` | press, release | `click bEntity<N>,1/0`, the same value into `tEntity<N>.bco` | the shortcut lights up under the finger | the hotspot's id is the shortcut's tap, over the button and its label (`haui/abstract/mixins/entity_bar_mixin.py`, `haui/page/clock.py`) |
 | settings | `hBrght`, `hBrghtDim` | press, release | `click tBrghtPct,0` / `click tBrghtDimPct,0` | asks the matching label to recompute itself | the hub repeats the same `click` after it writes a value (`haui/page/settings.py`) |
 | settings | `tBrghtPct`, `tBrghtDimPct` | release | `covx <slider>.val,<label>.txt,0,0` then `+="%"` | the percentage follows the thumb without a hub round trip | the hub writes the slider value and the label's colour, never its text |
 

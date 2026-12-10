@@ -95,6 +95,9 @@ def _camera() -> dict[str, Rect]:
         layout[f"bEntity{n + 4}"] = (RIGHT + 1 - 50, y, 50, 50)
         layout[f"tEntity{n + 1}"] = (MARGIN, y + 50, 50, 24)
         layout[f"tEntity{n + 4}"] = (RIGHT + 1 - 50, y + 50, 50, 24)
+        # each column's tap hotspot: its button and the top of its label
+        layout[f"oEntity{n + 1}"] = (MARGIN, y, 50, 61)
+        layout[f"oEntity{n + 4}"] = (RIGHT + 1 - 50, y, 50, 61)
     return layout
 
 
@@ -102,7 +105,7 @@ def _row() -> dict[str, Rect]:
     """Rows keep their 51 px pitch; a 40 px slider bar ends where its value text starts."""
     layout: dict[str, Rect] = {}
     for i in range(5):
-        y = 56 + 51 * i
+        y = 60 + 51 * i
         r = f"r{i + 1}"
         layout.update(
             {
@@ -168,6 +171,15 @@ def _six_buttons(prefix: str, y: int) -> dict[str, Rect]:
 def _entity_labels(y: int) -> dict[str, Rect]:
     """The six shortcut labels, one across the lower edge of each button."""
     return {f"tEntity{i + 1}": (x, y + 38, 50, 24) for i, x in enumerate(_SIX_ACROSS)}
+
+
+def _entity_overlays(y: int) -> dict[str, Rect]:
+    """The six tap hotspots: each covers its button and the top of its label.
+
+    The hotspot is what the display reports to the hub, so the whole shortcut taps
+    like its button; its own Touch Press/Release code forwards the press look.
+    """
+    return {f"oEntity{i + 1}": (x, y, 50, 61) for i, x in enumerate(_SIX_ACROSS)}
 
 
 LAYOUT: dict[str, dict[str, Rect]] = {
@@ -274,7 +286,11 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "bAdd1": (MARGIN, 260, 210, 50),
         "bAdd2": (230, 260, 210, 50),
     },
-    "clock": {**_six_buttons("bEntity", 250), **_entity_labels(250)},
+    "clock": {
+        **_six_buttons("bEntity", 250),
+        **_entity_labels(250),
+        **_entity_overlays(250),
+    },
     "weather": _weather(),
     "qr": {"qrCode": (MARGIN, 85, 180, 180)},
     "notify": {

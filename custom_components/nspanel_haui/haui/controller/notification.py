@@ -12,6 +12,7 @@ from ..abstract.haui_event import HAUIEvent
 from ..mapping.const import (
     CAMERA_MODES,
     DEFAULT_CAMERA_MODE,
+    DEFAULT_NOTIFICATION_SOUND,
     SOUND_NAMES,
     ESPResponse,
     NotifEvent,
@@ -88,9 +89,8 @@ class Notification(NamedTuple):
     # Icon colour in any parse_color_value format; None/"" keeps the popup's
     # theme text colour.
     icon_color: int | str | list[int] | None = None
-    # Name of an ESPHome play_sound sound; "" is silent, and so is a notification that
-    # names none.
-    sound: str = ""
+    # Name of an ESPHome play_sound sound; "" and None are silent.
+    sound: str = DEFAULT_NOTIFICATION_SOUND
     text_size: str | int = "auto"
     # Seconds after which the notification auto-dismisses.  None/0 = it stays
     # queued until dismissed (the default; notifications never auto-close).
@@ -177,7 +177,7 @@ class HAUINotificationController(HAUIBase):
         persistent: bool = False,
         force_show: bool = False,
         icon_color: int | str | list[int] | None = None,
-        sound: str = "",
+        sound: str = DEFAULT_NOTIFICATION_SOUND,
         text_size: str | int = "auto",
         timeout: int | None = None,
         image: str = "",
@@ -606,7 +606,7 @@ class HAUINotificationController(HAUIBase):
             icon = notification.get("icon", "")
             persistent = notification.get("persistent", False)
             icon_color = notification.get("icon_color")
-            sound = notification.get("sound", "")
+            sound = notification.get("sound", DEFAULT_NOTIFICATION_SOUND)
             force_show = notification.get("force_show", False)
             text_size = notification.get("text_size", "auto")
             timeout = notification.get("timeout")

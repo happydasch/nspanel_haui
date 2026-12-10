@@ -26,28 +26,28 @@ body:
       description: Paste the editor's **Copy report** output.
       render: text
       placeholder: |
-        Integration: 0.6.2
-        Firmware: 0.6.2
-        Display: 1.2.1 (required 1.2.1)
+        Integration: 0.6.3
+        Firmware: 0.6.3
+        Display: 1.2.4 (required 1.2.4)
         Model: EU landscape
 
   - type: input
     attributes:
       label: Integration version
       description: Shown in Settings → Devices & services → NSPanel HAUI, or in the device report.
-      placeholder: "0.6.2"
+      placeholder: "0.6.3"
 
   - type: input
     attributes:
       label: Firmware version
       description: The **HAUI Firmware** update entity, or the device report.
-      placeholder: "0.6.2"
+      placeholder: "0.6.3"
 
   - type: input
     attributes:
       label: Display (TFT) version
       description: The **HAUI Display** entity, or the device report.
-      placeholder: "1.2.1"
+      placeholder: "1.2.4"
 
   - type: dropdown
     attributes:

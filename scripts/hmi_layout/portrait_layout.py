@@ -139,6 +139,15 @@ def _entity_labels(y_rows: tuple[int, int]) -> dict[str, Rect]:
     return {f"tEntity{i + 1}": (35 + 100 * (i % 3), y_rows[i // 3], 50, 24) for i in range(6)}
 
 
+def _entity_overlays(y_rows: tuple[int, int]) -> dict[str, Rect]:
+    """The six tap hotspots: each covers its button and the label under it.
+
+    The hotspot is what the display reports to the hub, so the whole shortcut taps
+    like its button; its own Touch Press/Release code forwards the press look.
+    """
+    return {f"oEntity{i + 1}": (35 + 100 * (i % 3), y_rows[i // 3], 50, 68) for i in range(6)}
+
+
 def _clock() -> dict[str, Rect]:
     layout = _header(title=False, buttons=False)
     layout.update(
@@ -149,8 +158,9 @@ def _clock() -> dict[str, Rect]:
             "tDate": (0, 268, WIDTH, 32),
         }
     )
-    _entity_rows(layout, (345, 412))
-    layout.update(_entity_labels((388, 450)))
+    _entity_rows(layout, (335, 400))
+    layout.update(_entity_labels((378, 443)))
+    layout.update(_entity_overlays((335, 400)))
     return layout
 
 
@@ -223,7 +233,8 @@ def _grid() -> dict[str, Rect]:
                 f"{g}Icon": (x + 40, y + 17, 66, 66),
                 f"{g}Name": (x + 6, y + 89, 135, 32),
                 f"{g}Overlay": (x, y, tile_w, tile_h),
-                f"{g}Power": (x + 39, y + 16, 68, 68),
+                # the power button in the tile's top-right corner, over the icon's own
+                f"{g}Power": (x + tile_w - 68, y, 68, 68),
             }
         )
     return layout
@@ -246,9 +257,10 @@ def _camera() -> dict[str, Rect]:
     # (``PICTURE_RECT`` in ``haui/page/camera.py``), with its shortcuts in a 3 x 2
     # block below it, each button's label across its lower edge.
     layout = _header()
-    layout["tView"] = (10, 60, 300, 280)
-    _entity_rows(layout, (345, 412))
-    layout.update(_entity_labels((388, 450)))
+    layout["tView"] = (10, 60, 300, 270)
+    _entity_rows(layout, (335, 400))
+    layout.update(_entity_labels((378, 443)))
+    layout.update(_entity_overlays((335, 400)))
     return layout
 
 
@@ -340,9 +352,9 @@ def _row() -> dict[str, Rect]:
                 f"r{row}BtnStop": (132, y + 28, 56, 50),
                 f"r{row}BtnDown": (232, y + 28, 56, 50),
                 f"r{row}BtnText": (64, y + 28, 192, 50),
-                f"r{row}Slider": (50, y + 32, 200, 42),
-                f"r{row}SliderTxt": (256, y + 32, 52, 42),
-                f"r{row}Toggle": (126, y + 28, 68, 50),
+                f"r{row}Slider": (35, y + 32, 210, 42),
+                f"r{row}SliderTxt": (260, y + 32, 50, 50),
+                f"r{row}Toggle": (260, y + 28, 50, 50),
             }
         )
     return layout

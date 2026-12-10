@@ -213,11 +213,10 @@ send_notification:
     sound:
       name: "Sound"
       description: >-
-        Sound played for the notification. A notification that names none is
-        silent, which is the default; sounds play only when the device's
-        sound-on-notification setting is on.
+        Sound played for the notification. "none" keeps it silent. Sounds play
+        only when the device's sound-on-notification setting is on.
       required: false
-      default: "none"
+      default: "notification"
       selector:
         select:
           options:

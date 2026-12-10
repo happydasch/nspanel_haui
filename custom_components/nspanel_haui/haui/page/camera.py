@@ -40,7 +40,7 @@ from ..picture.image_stream import DEFAULT_QUALITY, QUALITY, PictureQuality
 #: generated layouts.
 PICTURE_RECT: dict[str, Rect] = {
     "landscape": Rect(65, 65, 320, 240),
-    "portrait": Rect(10, 60, 300, 280),
+    "portrait": Rect(10, 60, 300, 270),
 }
 #: Where the picture goes when the page shows it over the whole content (the
 #: header's zoom button): everything below the header, across the display's full
@@ -157,6 +157,13 @@ class CameraPage(EntityBarMixin, HAUIPage):
         entity_label_4=Component(18, "tEntity4"),
         entity_label_5=Component(19, "tEntity5"),
         entity_label_6=Component(20, "tEntity6"),
+        # the hotspot over each button and its label: the display reports it as the tap
+        entity_overlay_1=Component(21, "oEntity1"),
+        entity_overlay_2=Component(22, "oEntity2"),
+        entity_overlay_3=Component(23, "oEntity3"),
+        entity_overlay_4=Component(24, "oEntity4"),
+        entity_overlay_5=Component(25, "oEntity5"),
+        entity_overlay_6=Component(26, "oEntity6"),
     )
 
     ENTITY_BAR = ("entity_1", "entity_2", "entity_3", "entity_4", "entity_5", "entity_6")
@@ -168,6 +175,15 @@ class CameraPage(EntityBarMixin, HAUIPage):
         "entity_label_4",
         "entity_label_5",
         "entity_label_6",
+    )
+
+    ENTITY_OVERLAYS = (
+        "entity_overlay_1",
+        "entity_overlay_2",
+        "entity_overlay_3",
+        "entity_overlay_4",
+        "entity_overlay_5",
+        "entity_overlay_6",
     )
 
     # panel
@@ -275,7 +291,7 @@ class CameraPage(EntityBarMixin, HAUIPage):
         per visit (``_labels_hidden``), since they are not function components.
         """
         if self._is_enlarged:
-            for component in self.entity_bar_components():
+            for component in (*self.entity_bar_components(), *self.entity_overlay_components()):
                 self.update_function_component(component.name, visible=False)
             self._hide_entity_labels()
             return

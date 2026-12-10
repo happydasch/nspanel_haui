@@ -24,7 +24,7 @@ _VALUE_BOXES = {
 }
 _SLIDER_TEXT_BOXES = {
     "landscape": TextBox(50, 50, 2, 10),
-    "portrait": TextBox(52, 42, 2, 10),
+    "portrait": TextBox(50, 50, 2, 10),
 }
 
 

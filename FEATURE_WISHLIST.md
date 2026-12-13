@@ -282,7 +282,7 @@ Unscheduled candidates remain here until they are selected for a release.
 
 ### Content and localization
 
-- **More display languages** — Add locales beyond the current six, starting with
+- **More display languages** — Add locales beyond the current seven, starting with
   the most requested community languages. Runtime locale selection, date/time
   formatting and translated state names already exist; each new locale needs a
   translation file, font coverage and a review of the word clock.

@@ -7,8 +7,9 @@ quietly drawing another language's dates.
 """
 
 # The date pattern a locale suggests: a numeric date, month first in English
-# and day first everywhere else.  A panel's own pattern and the hub default win
-# over it; it is what "Default (locale-based)" means.
+# and day first elsewhere.  Hungarian writes the year first, with the month name.
+# A panel's own pattern and the hub default win over it; it is what "Default
+# (locale-based)" means.
 DATE_DEFAULTS: dict[str, str] = {
     "en_US": "%m/%d/%Y",
     "de_DE": "%d.%m.%Y",
@@ -16,6 +17,7 @@ DATE_DEFAULTS: dict[str, str] = {
     "pl_PL": "%d.%m.%Y",
     "fr_FR": "%d.%m.%Y",
     "sk_SK": "%d.%m.%Y",
+    "hu_HU": "%Y. %B %-d.",
 }
 
 # The clock shown when nothing is set: 24-hour, in every language.
@@ -63,6 +65,10 @@ DAY_NAMES = {
     "fr_FR": (
         ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"],
         ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."],
+    ),
+    "hu_HU": (
+        ["hétfő", "kedd", "szerda", "csütörtök", "péntek", "szombat", "vasárnap"],
+        ["H", "K", "Sze", "Cs", "P", "Szo", "V"],
     ),
 }
 
@@ -211,6 +217,36 @@ MONTH_NAMES = {
             "oct.",
             "nov.",
             "déc.",
+        ],
+    ),
+    "hu_HU": (
+        [
+            "január",
+            "február",
+            "március",
+            "április",
+            "május",
+            "június",
+            "július",
+            "augusztus",
+            "szeptember",
+            "október",
+            "november",
+            "december",
+        ],
+        [
+            "jan.",
+            "febr.",
+            "márc.",
+            "ápr.",
+            "máj.",
+            "jún.",
+            "júl.",
+            "aug.",
+            "szept.",
+            "okt.",
+            "nov.",
+            "dec.",
         ],
     ),
 }

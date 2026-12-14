@@ -309,6 +309,16 @@ def test_reading_line_boxes_match_the_hmi_layouts(cls):
         assert cls.TOP_LINE.fonts[orientation] == attrs["font"], "tTop"
 
 
+def test_the_clocks_second_top_line_matches_the_hmi_layouts():
+    """The small line under tTop is fitted to its own widget, font 1."""
+    for orientation, box in ClockPage.TOP_SMALL_LINE.boxes.items():
+        layout = json.loads((LAYOUTS / f"layout_{orientation}.json").read_text(encoding="utf-8"))
+        page = layout["pages"][str(ClockPage.DESCRIPTOR.page_id)]
+        attrs = next(c["attrs"] for c in page["components"] if c["name"] == "tTopSmall")
+        assert box == (attrs["w"], attrs["h"], attrs["borderw"], attrs["txt_maxl"]), "tTopSmall"
+        assert ClockPage.TOP_SMALL_LINE.fonts[orientation] == attrs["font"], "tTopSmall"
+
+
 # cards on both pages
 
 

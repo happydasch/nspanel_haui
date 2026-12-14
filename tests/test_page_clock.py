@@ -185,6 +185,20 @@ def test_the_top_line_draws_each_reading_as_icon_and_value(monkeypatch):
     assert "vis tTop,1" in page.cmds
 
 
+def test_the_small_line_draws_its_own_entries(monkeypatch):
+    """tTopSmall is a line of its own, drawn in the small font under the Top line."""
+    icon = parse_icon("mdi:water-percent")
+    page = _show(
+        monkeypatch,
+        info_items=[{"item": "sensor.living", "icon": "\ue2af", "value": "21°C"}],
+        small_items=[{"item": "sensor.humidity", "icon": icon, "value": "48%"}],
+    )
+
+    assert f'tTopSmall.txt="{icon}48%"' in page.cmds
+    assert "vis tTopSmall,1" in page.cmds
+    assert 'tTop.txt="\ue2af21°C"' in page.cmds
+
+
 def test_a_skipped_top_line_entry_leaves_the_line_empty(monkeypatch):
     """A skip place reserves its place and draws nothing; an empty line hides."""
     page = _show(monkeypatch, info_items=[{"item": "skip"}, {"item": None}])
@@ -192,6 +206,20 @@ def test_a_skipped_top_line_entry_leaves_the_line_empty(monkeypatch):
     assert "vis tTop,0" in page.cmds
     assert not any(
         command.startswith('tTop.txt="') and command != 'tTop.txt=""' for command in page.cmds
+    )
+
+
+def test_the_small_line_hides_when_the_panel_gives_it_no_entry(monkeypatch):
+    """Without entries of its own the small line draws nothing, whatever tTop shows."""
+    page = _show(
+        monkeypatch,
+        info_items=[{"item": "sensor.living", "icon": "\ue2af", "value": "21°C"}],
+    )
+
+    assert "vis tTopSmall,0" in page.cmds
+    assert not any(
+        command.startswith('tTopSmall.txt="') and command != 'tTopSmall.txt=""'
+        for command in page.cmds
     )
 
 

@@ -153,7 +153,10 @@ def _clock() -> dict[str, Rect]:
     layout.update(
         {
             "tIcon": (224, 0, 96, 96),
-            "tTop": (10, 28, 210, 48),
+            # The clock's two reading lines, stacked at the page's left edge: the entries
+            # of "Top line" in font 2 and those of "Small line" in font 1.
+            "tTop": (10, 10, 210, 48),
+            "tTopSmall": (10, 52, 210, 32),
             "tTime": (0, 154, WIDTH, 118),
             "tDate": (0, 268, WIDTH, 32),
         }

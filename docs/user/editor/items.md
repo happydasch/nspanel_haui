@@ -18,7 +18,8 @@ tile colours. An invalid field is marked and **Save** stays disabled.
 
 A panel whose items sit in fixed places — the grid's tiles, a row panel's rows, the clock's bottom
 buttons, the shortcut row, the QR page's text places, the clock and weather pages' **Top line** and
-**Date line** — lists every place at once. The places a panel does not use yet are **Skip** entries, so
+**Date line**, the clock's **Small line** — lists every place at once. The places a panel does not use
+yet are **Skip** entries, so
 a place is filled in rather than added, and a place emptied with the bin stays empty instead of closing
 up. A grid or row panel keeps its **Add Item** button: an item added past the last place starts the
 next page.

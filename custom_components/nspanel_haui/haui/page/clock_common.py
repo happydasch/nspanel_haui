@@ -49,7 +49,7 @@ def background_option() -> PageOption:
 
 
 def entry_option(key: str, heading: str, description: str) -> PageOption:
-    """One of the two reading lines a clock-style page offers: ``key`` holds its entries.
+    """One of the reading lines a clock-style page offers: ``key`` holds its entries.
 
     ``heading`` is the editor section the line gets to itself, so its two entries are not
     listed among the panel's other item lists.

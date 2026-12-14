@@ -120,6 +120,9 @@ THEME_ATTRS: Attrs = {
     "camera": _on_page("camera", *_numbered("bEntity{n}", 6), *_numbered("tEntity{n}", 6)),
     "clock": {
         "tTop": _READING_TEXT,
+        # The clock's second reading line is compiled white like ``tTop``, and the hub
+        # recolours it before its first frame too.
+        "tTopSmall": _READING_TEXT,
         **{name: _PICTURE_ROW for name in _numbered("bEntity{n}", 6)},
         **{name: _PICTURE_ROW for name in _numbered("tEntity{n}", 6)},
     },

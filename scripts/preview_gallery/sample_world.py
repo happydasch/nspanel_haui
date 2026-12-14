@@ -136,6 +136,8 @@ PANELS: list[dict[str, Any]] = [
         "title": "Clock",
         "item": {"item": "weather.home"},
         "info_items": [{"item": "sensor.hallway_humidity", "icon": "mdi:water-percent"}],
+        # the second line under it, in the small font
+        "small_items": [{"item": "sensor.kitchen_temperature", "icon": "mdi:home-thermometer"}],
         "date_items": [{"item": "sensor.outside", "icon": "mdi:thermometer"}],
         "items": [
             {"item": "sensor.outside", "name": "Outside", "icon": "mdi:thermometer"},

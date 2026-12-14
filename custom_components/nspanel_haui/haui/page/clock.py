@@ -82,6 +82,11 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                 _("Up to 2 entries on the line above the date, each an icon and a value."),
             ),
             entry_option(
+                "small_items",
+                _("Small line"),
+                _("Up to 2 entries on the small line under it, each an icon and a value."),
+            ),
+            entry_option(
                 "date_items",
                 _("Date line"),
                 _("Up to 2 entries before the date, each an icon and a value."),
@@ -125,16 +130,27 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         ovl_entity_4=Component(21, "oEntity4"),
         ovl_entity_5=Component(22, "oEntity5"),
         ovl_entity_6=Component(23, "oEntity6"),
+        # the second reading line, in font 1 under tTop
+        t_top_small=Component(24, "tTopSmall"),
     )
 
     # The weather icon the cycle cards refresh once their text is drawn.
     ICON_COMPONENT = "t_icon"
-    # tTop holds the panel's own entries (font 2), as both HMIs define it.
+    # The clock's two reading lines sit at the page's left edge, one under the other:
+    # tTop holds the panel's entries in font 2 and tTopSmall its own in font 1, as both
+    # HMIs define them.
     TOP_LINE = LineBox(
         {"landscape": 2, "portrait": 2},
         {
             "landscape": TextBox(340, 48, 2, 40),
             "portrait": TextBox(210, 48, 2, 40),
+        },
+    )
+    TOP_SMALL_LINE = LineBox(
+        {"landscape": 1, "portrait": 1},
+        {
+            "landscape": TextBox(340, 32, 2, 40),
+            "portrait": TextBox(210, 32, 2, 40),
         },
     )
 
@@ -143,7 +159,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     # tTime and tDate per orientation (w, h, borderw, txt_maxl; font), as in the HMIs
     CARD_BOXES = {
         "landscape": {
-            "tTime": CardBox(TextBox(430, 164, 2, 10), 7),
+            "tTime": CardBox(TextBox(430, 140, 2, 10), 7),
             "tDate": CardBox(TextBox(430, 32, 2, 40), 1),
         },
         "portrait": {
@@ -162,6 +178,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         self._weather_item: HAUIItem | None = None
         self._items: list[HAUIItem] = []
         self._info_items: list[HAUIItem] = []
+        self._small_items: list[HAUIItem] = []
         self._date_items: list[HAUIItem] = []
         self._init_cards()
 
@@ -173,7 +190,12 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         subscribe_ticks(self)
         # Every reading on the page shares one colour: the theme's body text, painted
         # before any of their text so their first frame is already in it.
-        for component in (self.COMPONENTS.t_time, self.COMPONENTS.t_date, self.COMPONENTS.t_top):
+        for component in (
+            self.COMPONENTS.t_time,
+            self.COMPONENTS.t_date,
+            self.COMPONENTS.t_top,
+            self.COMPONENTS.t_top_small,
+        ):
             self.set_component_text_color(component, self.get_color("text"))
         # weather item listeners
         weather_item = self._get_weather_item(panel)
@@ -200,17 +222,20 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         self.on_release(
             {self.COMPONENTS.t_time: self._advance_card},
         )
-        # The two reading lines: the entries above the date, and the ones after it. Both
-        # are painted in the theme's body text colour above, which the function component
-        # must not overwrite with its own default colour.
-        self.set_function_component(
-            self.COMPONENTS.t_top,
-            self.COMPONENTS.t_top.name,
-            visible=False,
-            no_color=True,
-        )
+        # The reading lines: tTop's entries, tTopSmall's own under them, and the entries
+        # after the date. All are painted in the theme's body text colour above, which the
+        # function component must not overwrite with its own default colour.
+        for component in (self.COMPONENTS.t_top, self.COMPONENTS.t_top_small):
+            self.set_function_component(
+                component,
+                component.name,
+                visible=False,
+                no_color=True,
+            )
         self._info_items = self._build_items_from_panel(panel, "info_items")
         self.listen_items(self._info_items, self.render_top_line)
+        self._small_items = self._build_items_from_panel(panel, "small_items")
+        self.listen_items(self._small_items, self.render_small_line)
         self._date_items = self._build_items_from_panel(panel, "date_items")
         self.listen_items(self._date_items, self._render_cycle_card)
         # notification (shares t_icon with the weather icon)
@@ -248,9 +273,10 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     # misc
 
     def update_main_weather(self) -> None:
-        # The top line belongs to the panel, not to the weather entity: its entries draw
-        # with or without one.
+        # The reading lines belong to the panel, not to the weather entity: their entries
+        # draw with or without one.
         self.render_top_line()
+        self.render_small_line()
         if self._weather_item is None:
             self.update_function_component(self.COMPONENTS.t_icon.name, visible=False)
             return
@@ -274,14 +300,22 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         text = entry_line(self, self.TOP_LINE, self._info_items)
         self.update_function_component(self.COMPONENTS.t_top.name, text=text, visible=bool(text))
 
+    def render_small_line(self) -> None:
+        """Draw the panel's entries of the small line under it."""
+        text = entry_line(self, self.TOP_SMALL_LINE, self._small_items)
+        self.update_function_component(
+            self.COMPONENTS.t_top_small.name, text=text, visible=bool(text)
+        )
+
     def _sub_line(self, text: str, card_box: CardBox) -> str:
         """The date line: the panel's date entries, then the card's own text."""
         return date_line(self, text, card_box, self._date_items)
 
     def entity_map_components(self) -> list[tuple[Component, HAUIItem]]:
-        """The entries of both reading lines and the widgets that show them."""
+        """The entries of every reading line and the widgets that show them."""
         return [
             *((self.COMPONENTS.t_top, item) for item in self._info_items),
+            *((self.COMPONENTS.t_top_small, item) for item in self._small_items),
             *((self.COMPONENTS.t_date, item) for item in self._date_items),
         ]
 

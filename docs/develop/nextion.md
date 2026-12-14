@@ -636,7 +636,7 @@ Every one of the 22 pages starts its `Preinitialize` with `sendme`, exactly once
 | blank | solid | 3 | 1 | 0 | 0 | the page background only — `BlankPage` sends no render of its own |
 | camera | solid | 85 | 43 | 20 | 18 | |
 | climate | solid | 114 | 70 | 22 | 15 | |
-| clock | picture 1 | 69 | 24 | 19 | 16 | background picture on the page and 5 widgets |
+| clock | picture 1 | 71 | 24 | 19 | 17 | background picture on the page and 6 widgets |
 | clocktwo | picture 1 | 13 | 0 | 1 | 1 | background picture loop over widgets 2..116, plus `tNotif.picc` |
 | cover | solid | 43 | 28 | 5 | 6 | |
 | fan | solid | 43 | 28 | 5 | 6 | |

@@ -63,13 +63,16 @@ to 6 buttons.
 | **Weather icon color** | Color | **Color** colours the icon by condition, **Monochrome** uses the text colour. |
 | **Items** | — | Up to 6 entities shown as buttons at the bottom, each with its current value in the label under the icon. Tapping anywhere on a shortcut — icon or label — switches the entity or opens its panel. |
 | **Top line** | — | Up to 2 entries on the line above the date, each an icon and a value. |
+| **Small line** | — | Up to 2 entries on the smaller line under the Top line, each an icon and a value. |
 | **Date line** | — | Up to 2 entries before the date, each an icon and a value. |
 | **Show notifications** | On | Show the notification bell. |
 | **Outside temperature sensor** | The weather entity | The sensor the outside temperature reads. |
 | **Inside temperature sensor** | The panel's own sensor | The sensor the inside temperature reads. |
 
-The two lines work as they do on the [Weather](#weather) panel: each entry is an icon and a value, and
-a line with nothing to show is hidden.
+The three lines work as they do on the [Weather](#weather) panel: each entry is an icon and a value, and
+a line with nothing to show is hidden. The **Top line** and the **Small line** are the same width, at the
+page's left edge; the small one draws in the smaller font and keeps its own entries, so the clock can
+show four readings above the time.
 
 ## Cycle cards
 

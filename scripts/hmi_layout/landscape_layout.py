@@ -287,6 +287,15 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         "bAdd2": (230, 260, 210, 50),
     },
     "clock": {
+        # The clock's two reading lines, stacked at the page's left edge: the entries of
+        # "Top line" in font 2 and those of "Small line" in font 1. The time block fills
+        # the page between them and the date, and the weather icon sits in the top-right
+        # corner.
+        "tTop": (MARGIN, 10, 340, 48),
+        "tTopSmall": (MARGIN, 52, 340, 32),
+        "tTime": (MARGIN, 75, CONTENT_W, 140),
+        "tDate": (MARGIN, 215, CONTENT_W, 32),
+        "tIcon": (370, 0, 72, 72),
         **_six_buttons("bEntity", 250),
         **_entity_labels(250),
         **_entity_overlays(250),
@@ -342,8 +351,10 @@ ATTRS: dict[str, dict[str, dict[str, int]]] = with_theme(
         # font 1, so a two-entry line is cut by the width it is shown in, not by its storage.
         "weather": {"tTop": {"txt_maxl": 40}},
         # Send Component ID 2 (on press): tapping the time advances the clock's
-        # cards. The portrait HMI copies it from this project (SIBLING_HMI).
-        "clock": {"tTime": {"sendkey": 2}},
+        # cards. The portrait HMI copies it from this project (SIBLING_HMI). The time
+        # block is bottom-aligned in its box and drawn centred in font 7, as the page
+        # draws its cards.
+        "clock": {"tTime": {"sendkey": 2, "font": 7, "xcen": 1, "ycen": 2}},
     }
 )
 

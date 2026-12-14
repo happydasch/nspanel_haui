@@ -102,6 +102,7 @@ export const LOCALE_OPTIONS = [
   { value: "pl_PL", label: "Polski" },
   { value: "fr_FR", label: "Français" },
   { value: "sk_SK", label: "Slovenčina" },
+  { value: "hu_HU", label: "Magyar" },
 ];
 
 /**
@@ -188,9 +189,12 @@ export function dateFormatOptions() {
     { value: "%d.%m.", label: t("Day and month (14.03.)") },
     { value: "%d.%m.%Y", label: t("European numeric (14.03.2026)") },
     { value: "%m/%d/%Y", label: t("US numeric (03/14/2026)") },
+    { value: "%Y. %m. %d.", label: "Magyar (2026. 03. 14.)" },
     { value: "%b %d, %Y", label: t("US long (Mar 14, 2026)") },
     { value: "%d %B %Y", label: t("Month name (14 March 2026)") },
+    { value: "%Y. %B %-d.", label: "Magyar (2026. március 14.)" },
     { value: "%A, %d. %B %Y", label: t("Long with weekday (Saturday, 14. March 2026)") },
+    { value: "%Y. %B %-d., %A", label: "Magyar (2026. március 14., szombat)" },
   ];
 }
 

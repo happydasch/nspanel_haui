@@ -20,6 +20,7 @@ LOCALE_OPTIONS: list[tuple[str, str]] = [
     ("pl_PL", "Polski"),
     ("fr_FR", "Français"),
     ("sk_SK", "Slovenčina"),
+    ("hu_HU", "Magyar"),
 ]
 
 # Log levels per device: the threshold for this device's app logs; DEBUG adds
@@ -132,7 +133,17 @@ FORMAT_OPTION_KEYS: tuple[str, ...] = ("time_format", "date_format")
 # "Custom..." entries.  ``frontend/constants.js`` mirrors them, and
 # ``tests/fixtures/format_presets.json`` keeps the two honest.
 FORMAT_PRESETS: dict[str, tuple[str, ...]] = {
-    "date": ("%d.%m.", "%d.%m.%Y", "%m/%d/%Y", "%b %d, %Y", "%d %B %Y", "%A, %d. %B %Y"),
+    "date": (
+        "%d.%m.",
+        "%d.%m.%Y",
+        "%m/%d/%Y",
+        "%Y. %m. %d.",
+        "%b %d, %Y",
+        "%d %B %Y",
+        "%Y. %B %-d.",
+        "%A, %d. %B %Y",
+        "%Y. %B %-d., %A",
+    ),
     "time": ("%H:%M", "%I:%M %p", "%I:%M"),
 }
 

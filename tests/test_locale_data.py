@@ -15,24 +15,27 @@ from custom_components.nspanel_haui.haui.utils.locale_data import (
 
 THURSDAY = date(2026, 11, 12)
 LOCALES = [locale for locale, _label in LOCALE_OPTIONS]
+# The languages whose own date spells the month out.
+MONTH_NAME_LOCALES = {"hu_HU"}
 
 
 @pytest.mark.parametrize("locale", LOCALES)
 def test_every_locale_suggests_a_date(locale):
-    """A panel left at Default still draws a date, written as numbers."""
+    """A panel left at Default still draws a date, in numbers or with the month's name."""
     pattern = date_default(locale)
     rendered = format_date(THURSDAY, pattern, locale)
 
     assert pattern.strip()
-    assert not any(char.isalpha() for char in rendered), rendered
+    assert any(char.isalpha() for char in rendered) == (locale in MONTH_NAME_LOCALES), rendered
     assert "2026" in rendered
 
 
 def test_the_default_dates_are_each_languages_own_order():
-    """One date per language: English leads with the month, the other five with the day."""
+    """One date per language: English leads with the month, Hungarian with the year, the rest with the day."""
     assert format_date(THURSDAY, date_default("de_DE"), "de_DE") == "12.11.2026"
     assert format_date(THURSDAY, date_default("en_US"), "en_US") == "11/12/2026"
     assert format_date(THURSDAY, date_default("sk_SK"), "sk_SK") == "12.11.2026"
+    assert format_date(THURSDAY, date_default("hu_HU"), "hu_HU") == "2026. november 12."
 
 
 def test_a_language_this_build_does_not_know_raises():

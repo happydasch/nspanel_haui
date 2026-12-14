@@ -1,0 +1,333 @@
+{
+  "config": {
+    "flow_title": "NSPanel HAUI ({count} talált eszköz)",
+    "step": {
+      "user": {
+        "title": "NSPanel HAUI Hub hozzáadása"
+      },
+      "confirm": {
+        "title": "NSPanel HAUI-eszközök találhatók",
+        "description": "{count} HAUI firmware-t futtató ESPHome-eszköz található: {names}. Hozzáadod őket egy új NSPanel HAUI hubhoz?"
+      }
+    },
+    "abort": {
+      "already_configured": "Ilyen nevű hub már be van állítva",
+      "already_in_progress": "Egy hub beállítása már folyamatban van",
+      "single_instance_allowed": "Csak egy NSPanel HAUI hub támogatott",
+      "no_devices_found": "Nem található NSPanel HAUI-eszköz. Előbb telepítsd a HAUI firmware-t egy ESPHome-eszközre."
+    }
+  },
+  "issues": {
+    "device_start_failed": {
+      "title": "Az eszköz nem indult el: {device}",
+      "fix_flow": {
+        "step": {
+          "reload": {
+            "title": "Hub újratöltése",
+            "description": "Az NSPanel HAUI nem tudta elindítani ezt az eszközt: {device}.\n\nA hiba: `{error}`.\n\nA javítással újra megpróbálhatod elindítani, a részleteket a naplókban találod. Az NSPanel HAUI hub konfigurációjának újratöltése ismét elindítja ezt az eszközt: {device}."
+          }
+        },
+        "flow_title": "Eszköz újraindítása: {device}"
+      }
+    },
+    "hub_idle": {
+      "title": "Az NSPanel HAUI hubnak nincs engedélyezett eszköze",
+      "description": "A hubnak nincs engedélyezett eszköze: {hub}.\n\nEngedélyezz legalább egy eszközt az NSPanel HAUI szerkesztőjében, vagy adj hozzá egy új, HAUI firmware-t futtató ESPHome-eszközt. Az új HAUI-eszközök automatikusan is hozzáadhatók a hubhoz."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hub beállításai",
+        "description": "Az NSPanel HAUI ezen a néven jelenik meg a Home Assistantban. Az alábbi formátumokat alapértelmezésként minden panel örökli. A panelenkénti beállítások az NSPanel HAUI szerkesztőjében maradnak.",
+        "data": {
+          "name": "Hub neve",
+          "time_format": "Alapértelmezett időformátum",
+          "date_format": "Alapértelmezett dátumformátum"
+        },
+        "data_description": {
+          "time_format": "Minden óra és időbélyeg formátuma. Üresen a nyelv saját időformátuma érvényes, egyébként adj meg egy strftime-mintát, például %H:%M vagy %I:%M %p.",
+          "date_format": "A kijelzőn megjelenő összes dátum formátuma, az óra alatti sort is beleértve. Üresen a nyelv saját dátumformátuma érvényes, egyébként adj meg egy strftime-mintát, például %d.%m.%Y."
+        }
+      }
+    },
+    "error": {
+      "empty_name": "Adj nevet a hubnak.",
+      "invalid_format": "Olyan strftime-mintát adj meg, amelyben van legalább egy %-jelölő (például %H:%M)."
+    }
+  },
+  "services": {
+    "open_panel": {
+      "name": "Panel megnyitása",
+      "description": "Megnyit egy adott panelt. Ha az ébresztés engedélyezve van, előbb felébreszti a kijelzőt.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        },
+        "panel": {
+          "name": "Panel",
+          "description": "A megnyitandó panel kulcsa vagy UUID-je (pl. 'alarm', 'grid_0')."
+        },
+        "wakeup": {
+          "name": "Előbb ébresztés",
+          "description": "A kijelző felébresztése a panel megnyitása előtt."
+        }
+      }
+    },
+    "close_panel": {
+      "name": "Panel bezárása",
+      "description": "Bezárja az aktuális panelt, és visszatér az előzőre vagy a kezdőpanelre.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        }
+      }
+    },
+    "wakeup": {
+      "name": "Ébresztés",
+      "description": "Felébreszti a kijelzőt, és megnyitja az ébresztési panelt vagy a kezdőpanelt.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        }
+      }
+    },
+    "idle": {
+      "name": "Készenlét",
+      "description": "Azonnal készenlétbe lép: megnyitja a beállított készenléti oldalt (idle_panel), mintha letelt volna az oldal időkorlátja.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        }
+      }
+    },
+    "send_notification": {
+      "name": "Értesítés küldése",
+      "description": "Értesítést jelenít meg a panelen címmel, üzenettel, ikonnal, ikonszínnel, hanggal, és ha kell, képpel vagy kamerával (élőben vagy egyetlen pillanatképként).",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        },
+        "title": {
+          "name": "Cím",
+          "description": "Az értesítés panelen megjelenő címe."
+        },
+        "message": {
+          "name": "Üzenet",
+          "description": "Az értesítés szövege."
+        },
+        "icon": {
+          "name": "Ikon",
+          "description": "Az értesítéssel megjelenő Material Design ikon (pl. 'mdi:bell')."
+        },
+        "icon_color": {
+          "name": "Ikonszín",
+          "description": "Az ikon színe #rrggbb, RGB565 szám, [r, g, b] vagy egész számot tartalmazó szöveg alakban. Üresen a téma szövegszíne érvényes."
+        },
+        "sound": {
+          "name": "Hang",
+          "description": "Az értesítéshez lejátszott hang. A 'none' értékkel néma."
+        },
+        "timeout": {
+          "name": "Időkorlát",
+          "description": "Ennyi másodperc után tűnik el magától. 0 esetén elvetésig marad."
+        },
+        "persistent": {
+          "name": "Állandó",
+          "description": "Azonnal megnyílik, és a hangja addig ismétlődik, amíg a panelen el nem vetik."
+        },
+        "force_show": {
+          "name": "Azonnali megjelenítés",
+          "description": "Az értesítés azonnal megnyílik, akkor is, ha egy másik panel látható."
+        },
+        "text_size": {
+          "name": "Betűméret",
+          "description": "A felugró szöveg betűmérete: \"auto\" (a legnagyobb, amellyel a teljes üzenet egy oldalra kifér) vagy 1 és 3 közötti méret."
+        },
+        "image": {
+          "name": "Kép",
+          "description": "Az értesítés felugró ablakában a szöveg helyén megjelenő kép: http(s) URL, a Home Assistant által kiszolgált fájl (/local/...) vagy feltöltött kép. Ezt vagy kamerát adj meg, a kettőt együtt ne."
+        },
+        "camera": {
+          "name": "Kamera",
+          "description": "Az értesítés felugró ablakában a nyitva tartás alatt látható kamera, az alább választott kameraminőséggel vagy az értesítési panel képminőségével. Ezt vagy képet adj meg, a kettőt együtt ne."
+        },
+        "camera_mode": {
+          "name": "Kamera módja",
+          "description": "Az Élő a felugró ablak nyitva tartása alatt folyamatosan mutatja a kamera képét. Az Állókép a megnyíláskor egyetlen pillanatképet készít, így a kamera nem marad lefoglalva, amíg az értesítést olvasod."
+        },
+        "camera_quality": {
+          "name": "Kamera minősége",
+          "description": "Az értesítés kameraképének minősége: milyen részletes a kép, élő kameránál pedig milyen gyakran érkezik képkocka. Üresen az értesítési panel képminősége érvényes."
+        }
+      }
+    },
+    "reset_last_interaction": {
+      "name": "Utolsó interakció nullázása",
+      "description": "Nullázza a panel tétlenségi időzítőjét, mintha épp most érintették volna meg.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        },
+        "offset": {
+          "name": "Eltolás",
+          "description": "A nullázási időponthoz hozzáadott eltolás másodpercben."
+        }
+      }
+    },
+    "update_tft": {
+      "name": "TFT frissítése",
+      "description": "Telepíti a panel firmware-éhez szükséges TFT-kiadást, egy másik (akár régebbi) kiadást, vagy az URL-en megadott TFT-fájlt.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "Az NSPanel-eszköz, amelynek a kijelzőjét frissíteni kell."
+        },
+        "version": {
+          "name": "Verzió",
+          "description": "Nem kötelező. A firmware-hez szükséges helyett telepítendő GitHub-kiadás, pl. egy régebbi. URL-lel együtt nem adható meg."
+        },
+        "url": {
+          "name": "URL",
+          "description": "Nem kötelező. A firmware-hez szükséges GitHub-kiadás helyett telepítendő .tft fájl http(s) URL-je. Verzióval együtt nem adható meg."
+        }
+      }
+    },
+    "update_firmware": {
+      "name": "Firmware frissítése",
+      "description": "Telepíti a Home Assistant által a panelhez kínált firmware-frissítést, egy másik (akár régebbi) GitHub-kiadást, vagy az URL-en megadott firmware OTA-képfájlt.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "Az NSPanel-eszköz, amelyre a firmware-t telepíteni kell."
+        },
+        "version": {
+          "name": "Verzió",
+          "description": "Nem kötelező. A felajánlott frissítés helyett telepítendő GitHub-kiadás, pl. egy régebbi. URL-lel együtt nem adható meg."
+        },
+        "url": {
+          "name": "URL",
+          "description": "Nem kötelező. Egy firmware OTA-képfájl http(s) URL-je (firmware.ota.bin, nem a gyári képfájl). Verzióval együtt nem adható meg."
+        }
+      }
+    },
+    "show_image": {
+      "name": "Kép megjelenítése",
+      "description": "Képet rajzol egy téglalapba a panel aktuális oldalán. A kép néhány száz téglalapból áll össze a kijelző saját 65 536 színével, nagyjából fél másodperc alatt, és a következő oldalváltáskor eltűnik. Logókhoz, ikonokhoz és grafikákhoz való, egy teljes képernyős fényképből mozaik lesz.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "Az NSPanel-eszköz, amelyre rajzolni kell. Ha nincs megadva, minden eszközre vonatkozik."
+        },
+        "url": {
+          "name": "URL",
+          "description": "A kép http(s) URL-je (PNG, JPEG, GIF, BMP, WebP). Útvonallal együtt nem adható meg."
+        },
+        "path": {
+          "name": "Útvonal",
+          "description": "A kép fájlja a Home Assistant konfigurációjának \"www\" mappájában, például \"logo.png\" a \"www/logo.png\" fájlhoz. URL-lel együtt nem adható meg."
+        },
+        "x": {
+          "name": "X",
+          "description": "A téglalap bal széle, kijelzőpixelben."
+        },
+        "y": {
+          "name": "Y",
+          "description": "A téglalap felső széle, kijelzőpixelben."
+        },
+        "w": {
+          "name": "Szélesség",
+          "description": "A téglalap szélessége, kijelzőpixelben."
+        },
+        "h": {
+          "name": "Magasság",
+          "description": "A téglalap magassága, kijelzőpixelben."
+        },
+        "progressive": {
+          "name": "Fokozatos",
+          "description": "Előbb egy durva változatot rajzol, így a kép szinte azonnal megjelenik, majd élesedik. Ez is a Minőségben megadott keretből fogy, ezért a kész kép részletessége csökkenhet."
+        },
+        "quality": {
+          "name": "Minőség",
+          "description": "Ennyi téglalapból állhat a teljes rajz, a durva menetet is beleértve. Több téglalap élesebb, de lassabb (0,12 mp-től kb. 24 mp-ig a hub által tervezett ütemben, a panel a gyakorlatban ennél többször gyorsabban rajzol), kis téglalapnál akár kijelzőpixelenként egy. Mivel a durva menet is ebből a keretből fogy, a kész kép részletessége csökkenhet."
+        }
+      }
+    },
+    "clear_image": {
+      "name": "Kép törlése",
+      "description": "Egy téglalapot visszafest a panel aktuális oldalának háttérszínére. Csak egyszínűre tud festeni: ha az oldal háttere kép, a téglalap foltként megmarad, ilyenkor inkább válts oldalt.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "Az NSPanel-eszköz, amelyen a téglalapot törölni kell. Ha nincs megadva, minden eszközre vonatkozik."
+        },
+        "x": {
+          "name": "X",
+          "description": "A téglalap bal széle, kijelzőpixelben."
+        },
+        "y": {
+          "name": "Y",
+          "description": "A téglalap felső széle, kijelzőpixelben."
+        },
+        "w": {
+          "name": "Szélesség",
+          "description": "A téglalap szélessége, kijelzőpixelben."
+        },
+        "h": {
+          "name": "Magasság",
+          "description": "A téglalap magassága, kijelzőpixelben."
+        }
+      }
+    },
+    "start_camera_stream": {
+      "name": "Kamerakép indítása",
+      "description": "Folyamatosan mutatja egy kamera képét a panelen: egy téglalapba pillanatképet rajzol, amelyet másodpercenként néhányszor frissít, és csak a megváltozott részt küldi el. Az érzékelő zaját elsimítja, ezért egy sötét vagy zajos kép nyugodtnak látszik, nem csíkosnak. Lágy, lassú képre számíts, ne videóra. A kamerakép leáll oldalváltáskor, a kijelző elalvásakor, TFT telepítésekor, ha a kamera nem válaszol, és a Kamerakép leállítása művelettel.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        },
+        "camera": {
+          "name": "Kamera",
+          "description": "A kirajzolandó kamera entitása."
+        },
+        "x": {
+          "name": "X",
+          "description": "A téglalap bal széle, kijelzőpixelben."
+        },
+        "y": {
+          "name": "Y",
+          "description": "A téglalap felső széle, kijelzőpixelben."
+        },
+        "w": {
+          "name": "Szélesség",
+          "description": "A téglalap szélessége, kijelzőpixelben."
+        },
+        "h": {
+          "name": "Magasság",
+          "description": "A téglalap magassága, kijelzőpixelben."
+        },
+        "quality": {
+          "name": "Képminőség",
+          "description": "Magas, Közepes vagy Alacsony: milyen éles a kép, és milyen gyakran próbál új képkockát kérni. A Magas blokkonként egy kijelzőpixelt rajzol, kb. másodpercenként egy képkockával. A Közepes 3 px-es, másodpercenként három, az Alacsony 6 px-es, másodpercenként hat képkockával. A kép a képkocka saját színeivel, széltől szélig azonos blokkmérettel készül. Ha egy képkocka túl részletes a rendelkezésre álló időhöz, egy-két blokkal durvább lesz. Ha a panel nem bírja a tempót, egy menetben a mozgó részt rajzolja ki, és a következőkben fejezi be a képkockát, ahelyett hogy laposabb képet adna. Magas minőségnél az állókép néhány másodperccel később kap még egy menetet két pixeles blokkokkal."
+        }
+      }
+    },
+    "stop_camera_stream": {
+      "name": "Kamerakép leállítása",
+      "description": "Leállítja a kameraképet egy panelen. Az utolsó képkocka a képernyőn marad, amíg valami rá nem rajzol, vagy az oldal nem vált.",
+      "fields": {
+        "device": {
+          "name": "Eszköz",
+          "description": "A cél NSPanel-eszköz. Ha nincs megadva, minden eszközre vonatkozik."
+        }
+      }
+    }
+  }
+}

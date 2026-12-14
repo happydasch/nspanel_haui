@@ -36,6 +36,9 @@ test('the device settings choose their option labels in the language loaded afte
   );
   assert.deepEqual(
     dateFormatOptions().map((option) => option.value).filter(Boolean),
-    ['%d.%m.', '%d.%m.%Y', '%m/%d/%Y', '%b %d, %Y', '%d %B %Y', '%A, %d. %B %Y'],
+    [
+      '%d.%m.', '%d.%m.%Y', '%m/%d/%Y', '%Y. %m. %d.', '%b %d, %Y', '%d %B %Y',
+      '%Y. %B %-d.', '%A, %d. %B %Y', '%Y. %B %-d., %A',
+    ],
   );
 });

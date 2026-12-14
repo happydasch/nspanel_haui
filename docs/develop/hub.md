@@ -163,7 +163,7 @@ def get_date_format(self) -> str:
 
 `get_time_format()` mirrors it and ends at `DEFAULT_TIME_FORMAT` instead. Read them through the accessors — `get_*_format()` for a pattern, `format_date()`, `format_time()`, `format_datetime()`, `format_state(state)` for text — and never call `strftime` in a page: one renderer keeps every widget, the editor's preview and a card render identical.
 
-The built-ins live in `haui/utils/locale_data.py`: `DEFAULT_TIME_FORMAT = "%H:%M"` and `DATE_DEFAULTS`, a numeric date per language (`%m/%d/%Y` for `en_US`, `%d.%m.%Y` for the other five). A panel's own format and the hub default win over that table; it is what **Default (locale-based)** in the editor means.
+The built-ins live in `haui/utils/locale_data.py`: `DEFAULT_TIME_FORMAT = "%H:%M"` and `DATE_DEFAULTS`, a date per language (`%m/%d/%Y` for `en_US`, `%Y. %B %-d.` for `hu_HU`, `%d.%m.%Y` for the other five). A panel's own format and the hub default win over that table; it is what **Default (locale-based)** in the editor means.
 
 `haui/utils/datetime.py` is the renderer. A pattern is plain strftime except four directives — `%A %a %B %b` — which come from `DAY_NAMES` and `MONTH_NAMES` in `locale_data`; that is how a language reaches the display without a process locale, since Python `strftime` would answer in the C locale. Every other directive is copied through untouched, `%%` and padding flags included, so `%-d`, `%%` and `%p` behave exactly as strftime documents. The Polish and Slovak month tables hold the genitive forms a date needs (`12 listopada 2026`), not the nominative a calendar shows.
 

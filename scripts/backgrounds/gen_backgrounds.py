@@ -67,6 +67,8 @@ OVERRIDES: dict[str, dict] = {
     "warm_glow": {"dim": 0.0},
     "dusk": {"dim": 0.0},
     # The seasonal scenes need less dimming for their illustrations to read clearly.
+    # Their art is drawn at the tile size, so a key here applies once it has a source
+    # picture again: with none, the committed tile is the picture and is not re-rendered.
     "spring": {"dim": 0.4},
     "summer": {"dim": 0.4},
     "autumn": {"dim": 0.4},

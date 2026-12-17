@@ -50,7 +50,7 @@ Selecting a panel opens its editor in a sidebar.
 | **Key** | Unique name of the panel on this device, used by items, gestures and actions. |
 | **Show in navigation** | On (default): reached by swiping and header buttons. Off: opened stacked on another panel. |
 | **Panel pin** | A numeric PIN the panel asks for before it opens. |
-| **Close automatically after (seconds)** | Closes the panel and goes back after this many seconds. `0` (default) keeps it open. |
+| **Close automatically after (seconds)** | Closes the panel and goes back after this many seconds without a touch; the countdown starts again with every tap. `0` (default) keeps it open. |
 | **Long press to go back** | Clock, ClockTwo and Weather only: hold anywhere for about a second to go back. Default: off. |
 | **Color theme** | Colours for this panel only; empty follows the device theme. |
 

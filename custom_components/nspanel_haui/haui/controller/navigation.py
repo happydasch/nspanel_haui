@@ -492,9 +492,18 @@ class HAUINavigationController(HAUIBase):
 
         # The previous panel's close timer must never fire for this panel,
         # whether or not the new panel has a timeout of its own.
+        self._arm_close_timeout()
+
+    def _arm_close_timeout(self) -> None:
+        """Close the current panel again after its own timeout, or never.
+
+        The countdown runs from the last interaction, not from the panel opening:
+        a popup that is being used does not vanish under the finger, and the
+        timer a panel brings is the same quiet-time rule the idle page follows.
+        """
         self._cancel_timer("_close_timeout")
         # check for close timeout in panel config (contains also kwargs)
-        timeout = panel.get("close_timeout", 0)
+        timeout = self.panel.get("close_timeout", 0) if self.panel is not None else 0
         if timeout > 0:
             self._close_timeout = self.app.run_in(self._close_timeout_callback, timeout)
 
@@ -595,8 +604,13 @@ class HAUINavigationController(HAUIBase):
         self.log("Inactivity clock restarted on connect", level="DEBUG")
 
     def reset_activity(self) -> None:
-        """Record a user interaction for the inactivity checks."""
+        """Record a user interaction for the inactivity checks.
+
+        A touch is also the panel's own quiet-time reset: a panel with
+        ``close_timeout`` closes that many seconds after the last one.
+        """
         self._activity_ts = time.monotonic()
+        self._arm_close_timeout()
         self.log("Interaction recorded, inactivity clock reset", level="DEBUG")
 
     def _check_inactivity(self, _kwargs: dict[str, Any]) -> None:

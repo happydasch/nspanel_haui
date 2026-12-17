@@ -286,6 +286,29 @@ def test_a_popup_close_timeout_closes_back_to_the_panel_it_covered(nav):
     assert nav._close_timeout is None
 
 
+def test_a_touch_restarts_the_close_countdown(nav):
+    """The panel closes after its timeout of quiet, not of being shown."""
+    nav.open_panel("p1", close_timeout=5)
+    stale = nav._close_timeout
+
+    nav.reset_activity()
+
+    assert stale not in nav.app.timers
+    assert nav._close_timeout != stale
+    callback, delay = nav.app.timers[nav._close_timeout]
+    assert delay == 5
+    assert callback == nav._close_timeout_callback  # bound methods compare by function
+    assert keys(nav) == "p1"
+
+
+def test_a_panel_without_a_close_timeout_arms_nothing_on_a_touch(nav):
+    nav.open_panel("a")
+
+    nav.reset_activity()
+
+    assert nav._close_timeout is None
+
+
 # -- home fallback ------------------------------------------------------------
 
 

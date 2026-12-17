@@ -1,13 +1,13 @@
 """Render the spinner sprite sheets the system page animates.
 
 The system page shows a Material indeterminate circular progress indicator
-(``hSpinner``, 140 x 140) over the ``system`` background. The display cannot blend, so
-every frame is drawn onto the crop of the system background tile at the spinner's
-position: (155, 80) in landscape and (90, 160) in portrait.
+(``hSpinner``, 140 x 140) over the ``modern`` background. The display cannot blend, so
+every frame is drawn onto the crop of that background tile at the spinner's position:
+(155, 80) in landscape and (90, 160) in portrait.
 
-The 60 frames go into two 1400 x 420 sheets of 3 x 10 frames (pictures 14 and 15 in the
+The 60 frames go into two 1400 x 420 sheets of 3 x 10 frames (pictures 18 and 19 in the
 HMI), written to ``nextion/images/spinner_<orientation>_1.png`` and ``_2.png``. Re-run
-after changing the ``system`` tile or the spinner position. Based on the Material
+after changing the ``modern`` tile or the spinner position. Based on the Material
 Components progress indicator.
 
 Usage::
@@ -321,7 +321,7 @@ def draw_frame(background: Image.Image, frame: int) -> Image.Image:
 
 def render(orientation: str) -> None:
     x, y = POSITIONS[orientation]
-    tile = Image.open(BKG_DIR / orientation / "system.png").convert("RGB")
+    tile = Image.open(BKG_DIR / orientation / "modern.png").convert("RGB")
     background = tile.crop((x, y, x + FRAME_SIZE, y + FRAME_SIZE))
     per_sheet = FRAMES_PER_ROW * ROWS_PER_SHEET
     for sheet_no in range(NUM_FRAMES // per_sheet):

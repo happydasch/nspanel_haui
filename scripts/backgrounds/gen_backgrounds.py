@@ -3,10 +3,11 @@
 Reads every picture in ``nextion/src_images/bkg/`` and writes one dimmed,
 cover-cropped PNG per orientation to ``nextion/images/bkg/<orientation>/`` (480x320
 landscape, 320x480 portrait). The output name is the source stem, which must match the
-key in ``haui/mapping/background.py`` (``system`` is the ``modern`` picture). The same
+key in ``haui/mapping/background.py``. The same
 picture is written as a smaller thumbnail to ``docs/assets/backgrounds/<orientation>/``,
 which the user guide's background gallery shows; a picture with no source here (the
-plain ``dark`` fill) is that gallery's thumbnail only.
+plain ``dark`` fill and the eight seasonal scenes, drawn at the tile size) is that
+gallery's thumbnail only.
 
 A picture in ``nextion/src_images/bkg/<orientation>/`` is composed for that orientation
 alone, so art drawn as both a landscape and a portrait scene keeps both compositions;
@@ -61,7 +62,7 @@ OVERRIDES: dict[str, dict] = {
     # A plain off-white tile; preserve its contrast instead of dimming it.
     "light": {"dim": 0.0},
     # already dark and tuned for white text, keep it as drawn
-    "system": {"dim": 0.0},
+    "modern": {"dim": 0.0},
     # These dark gradients already have the contrast for white text.
     "cool_glow": {"dim": 0.0},
     "warm_glow": {"dim": 0.0},

@@ -78,11 +78,10 @@ VISIBLE_WIDTH = {"landscape": 450, "portrait": 320}
 # Picture id -> source PNG ({o} = orientation): the pGrid design grid, the
 # backgrounds in BACKGROUNDS order, the spinner sheets, colour wheel and logos.
 # The ids shift when backgrounds are inserted.
-_BACKGROUND_FILES = {name: "system" if name == "modern" else name for name in BACKGROUNDS}
 _FIRST_EXTRA_PICTURE = max(BACKGROUNDS.values()) + 1
 PICTURES: dict[int, str] = {
     0: "grid_{o}.png",
-    **{pic: f"bkg/{{o}}/{_BACKGROUND_FILES[name]}.png" for name, pic in BACKGROUNDS.items()},
+    **{pic: f"bkg/{{o}}/{name}.png" for name, pic in BACKGROUNDS.items()},
     _FIRST_EXTRA_PICTURE: "spinner_{o}_1.png",
     _FIRST_EXTRA_PICTURE + 1: "spinner_{o}_2.png",
     _FIRST_EXTRA_PICTURE + 2: "colors.png",

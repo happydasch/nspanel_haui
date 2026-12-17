@@ -33,7 +33,7 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   itself again when the scene changes
   ([Background pages](docs/user/editor/themes.md#background-pages); the pictures by
   [@RED-anonymouse](https://github.com/RED-anonymouse))
-- Display: TFT **1.2.10** is the display build of this release — the **Small line**, the plate behind
+- Display: TFT **1.2.11** is the display build of this release — the **Small line**, the plate behind
   the Clock's shortcut row, the portrait stack and the eight seasonal scenes, as widgets and pictures
   of both models, so a panel on an older display has no place to draw them
   ([Background Panels](docs/user/panels/backgrounds.md#clock))
@@ -77,6 +77,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Panels: **Close automatically after (seconds)** counts from the last touch instead of from the
   panel opening, so a popup that is being used no longer disappears under the finger
   ([Panels](docs/user/editor/panels.md#the-panel-editor))
+- Display: the landscape panel's **Cat**, **Dog 1** and **Dog 2** backgrounds draw the same pictures
+  the editor's preview and the portrait panel do, instead of older imports of the same artwork
+  ([Background pages](docs/user/editor/themes.md#background-pages))
 - Preview: a **Simulated** preview and a panel card place a text taller than its widget where the
   display does — a block is as tall as its font, so the **Clock** panel's time starts at its widget's
   top edge and sits just above the date line, and a climate popup's setpoint no longer draws a few

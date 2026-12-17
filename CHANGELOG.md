@@ -21,7 +21,8 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   [@majorcs](https://github.com/majorcs))
 - Display: the **Clock** panel's entries sit on **two lines** — the **Top line** keeps font 2 and a
   **Small line** under it draws up to 2 entries of its own in font 1, so the clock reads four values
-  above the time ([Clock](docs/user/panels/backgrounds.md#clock))
+  above the time ([Clock](docs/user/panels/backgrounds.md#clock),
+  [#133](https://github.com/happydasch/nspanel_haui/issues/133))
 - Display: the **Clock** panel's shortcut row can carry an **Icon background** — a plate behind the
   icons so they stand out from the picture. It appears as soon as one shortcut is shown and goes with
   the last one ([Clock](docs/user/panels/backgrounds.md#clock))
@@ -32,7 +33,7 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   itself again when the scene changes
   ([Background pages](docs/user/editor/themes.md#background-pages); the pictures by
   [@RED-anonymouse](https://github.com/RED-anonymouse))
-- Display: TFT **1.2.9** is the display build of this release — the **Small line**, the plate behind
+- Display: TFT **1.2.10** is the display build of this release — the **Small line**, the plate behind
   the Clock's shortcut row, the portrait stack and the eight seasonal scenes, as widgets and pictures
   of both models, so a panel on an older display has no place to draw them
   ([Background Panels](docs/user/panels/backgrounds.md#clock))

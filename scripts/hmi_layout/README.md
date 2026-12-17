@@ -19,7 +19,7 @@ The specs are `landscape_layout.py` (the default) and `portrait_layout.py` (`--s
 
 ### `gen_virtual_layout.py` — export virtual-panel assets
 
-Reads both HMIs and writes the editor's virtual display layouts, preview pictures, icon map, and hub font metrics. Its `--check` mode verifies that the generated files are current and checks theme code and other preview asset constraints.
+Reads both HMIs and writes the editor's virtual display layouts, preview pictures, icon map, and hub font metrics. Its `--check` mode verifies that the generated files are current — every preview picture is re-rendered from its source PNG and compared byte for byte, so a changed background cannot leave the simulator on the old artwork — and checks theme code and other preview asset constraints.
 
 ```bash
 python -m scripts.hmi_layout.gen_virtual_layout
@@ -34,7 +34,7 @@ Run this after HMI changes and after compiling/reviewing the HMIs in Nextion Edi
 1. Edit and compile the HMI in Nextion Editor. Close the project before running scripts that patch an HMI.
 2. Run `gen_layout.py --check` for the landscape HMI (the default), and `gen_layout.py --spec portrait --check` for the portrait HMI. Run either without `--check` to write its spec into the HMI.
 3. Re-open and inspect both HMI projects in Nextion Editor; compile both TFTs when either HMI changed.
-4. Run `gen_virtual_layout.py` to regenerate editor assets, then run it with `--check` as a validation gate.
+4. Run `gen_virtual_layout.py` to regenerate editor assets, then run it with `--check` as a validation gate. `gen_backgrounds.py --check` guards the tiles those pictures are rendered from.
 5. Run the repository test suite before committing: it repeats both layout checks and verifies that both HMIs and both TFTs carry the `tft_version` in `esphome/nspanel_haui/version.yaml`.
 
 The scripts have distinct roles: the HMI patcher writes source projects and the virtual-layout exporter reads them to produce derived assets. Do not use the exporter as a substitute for HMI compilation or visual inspection.

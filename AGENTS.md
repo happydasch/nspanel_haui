@@ -72,7 +72,7 @@ scripts/git_hooks/install.sh                    # once per clone; sets core.hook
 ```
 
 - Run Python tools as modules from the repository root (`python -m scripts.hmi_layout.gen_layout --check`).
-- The pre-commit hook regenerates the virtual layouts and stages them, then checks both layout specs: a committed HMI without its regenerated layout breaks every preview.
+- The pre-commit hook regenerates the virtual layouts and stages them, then checks both layout specs and the background tiles: a committed HMI without its regenerated layout breaks every preview, and a source picture without its rendered tile leaves the simulator and the display on different artwork.
 
 ## Where things live
 

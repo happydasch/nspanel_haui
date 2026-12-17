@@ -5,7 +5,7 @@ repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
 
 layout_inputs=(
-  ':(glob)nextion/*.HMI' ':(glob)nextion/*.tft' nextion/images
+  ':(glob)nextion/*.HMI' ':(glob)nextion/*.tft' nextion/images nextion/src_images
   scripts/hmi_layout scripts/nextion2text
   custom_components/nspanel_haui/haui/mapping custom_components/nspanel_haui/haui/page
 )
@@ -25,6 +25,9 @@ else
   echo 'pre-commit: Python 3 is required (activate .venv or install python3).' >&2
   exit 1
 fi
+# A staged source picture needs its rendered tile: the preview pictures below are
+# rendered from those tiles, and the display compiles them.
+"$python" -m scripts.backgrounds.gen_backgrounds --check
 "$python" -m scripts.hmi_layout.gen_virtual_layout
 git add -A -- \
   custom_components/nspanel_haui/frontend/virtual/layout_landscape.json \

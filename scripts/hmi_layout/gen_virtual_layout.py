@@ -16,7 +16,8 @@ foregrounds the theme code cannot paint (the hub sends those with a panel's firs
 render), and the code it demands is the backgrounds only.
 
 Run it after every HMI change; ``--check`` (run by the test suite) fails when a
-layout file is out of date or a page's theme code is missing or stale.
+layout file is out of date, a preview picture is not the render of its source PNG,
+or a page's theme code is missing or stale.
 
 An HMI page that no panel type renders is skipped, with a line on stdout: the
 layout is what the hub draws, so a page it never draws has no entry. A page class
@@ -34,6 +35,7 @@ from __future__ import annotations
 # ruff: noqa: I001
 
 import argparse
+import io
 import json
 import re
 import struct
@@ -394,6 +396,7 @@ def print_theme_code(layout: dict[str, Any], pages: list[str]) -> int:
 
 
 def _picture_sizes(raw: bytes) -> list[tuple[int, int]]:
+    """The sizes of the picture records an HMI carries, sorted."""
     sizes = []
     for obj in Nextion2Text.HMIHeader(raw).content:
         if obj.isImage():
@@ -476,8 +479,32 @@ def _picture_sources(orientation: str) -> dict[int, Path]:
     return {pic: NEXTION / "images" / src.format(o=orientation) for pic, src in PICTURES.items()}
 
 
+def _label(path: Path) -> str:
+    """An asset path as the repository shows it; raw for a test's temp directory."""
+    return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+
+
+def _render_picture(source: Path) -> bytes:
+    """The preview WebP of a source PNG.
+
+    Deterministic for a given Pillow/libwebp, which the pinned Home Assistant
+    requirements fix, so a committed picture can be compared byte for byte with
+    the render of its source.
+    """
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.open(source).convert("RGB").save(buffer, "WEBP", quality=85, method=6)
+    return buffer.getvalue()
+
+
 def check_pictures(orientation: str) -> list[str]:
-    """Problems with the picture mapping: sizes must match the HMI's pictures."""
+    """Problems with the preview pictures: sizes and the render of each source.
+
+    A source PNG is what both HMIs import as a picture resource, so a picture
+    that changed without its WebP re-rendered would leave the preview on the old
+    artwork while the display draws the new one.
+    """
     from PIL import Image
 
     path = HMI_FILES[orientation][0]
@@ -485,13 +512,17 @@ def check_pictures(orientation: str) -> list[str]:
     problems = [f"missing source {p}" for p in sources.values() if not p.exists()]
     if problems:
         return problems
+    # Only the set of sizes: an ``.i`` record is named after its file and a name can
+    # repeat, so a record is no picture id to compare one by one.
     mapped = sorted(Image.open(p).size for p in sources.values())
     if mapped != _picture_sizes(path.read_bytes()):
         problems.append(f"{path.name}: picture sizes differ from the mapped source PNGs")
-    for pic in sources:
+    for pic, src in sources.items():
         out = OUT_DIR / "pictures" / orientation / f"{pic}.webp"
         if not out.exists():
-            problems.append(f"missing {out.relative_to(ROOT)}")
+            problems.append(f"missing {_label(out)}")
+        elif out.read_bytes() != _render_picture(src):
+            problems.append(f"{_label(out)} is not the current render of {_label(src)}")
     return problems
 
 
@@ -515,12 +546,10 @@ def check_spinner(layout: dict[str, Any]) -> list[str]:
 
 
 def write_pictures(orientation: str) -> None:
-    from PIL import Image
-
     out_dir = OUT_DIR / "pictures" / orientation
     out_dir.mkdir(parents=True, exist_ok=True)
     for pic, src in _picture_sources(orientation).items():
-        Image.open(src).convert("RGB").save(out_dir / f"{pic}.webp", "WEBP", quality=85, method=6)
+        (out_dir / f"{pic}.webp").write_bytes(_render_picture(src))
 
 
 def _render(layout: dict[str, Any]) -> str:
@@ -602,7 +631,6 @@ def main(argv: list[str] | None = None) -> int:
         THEME_FOREGROUNDS_FILE.write_text(foregrounds_text, encoding="utf-8")
         print(f"wrote {THEME_FOREGROUNDS_FILE.relative_to(ROOT)}")
 
-    problems += check_theme_code(layouts)
     problems += check_theme_code(layouts)
     for layout in layouts:
         problems += check_spinner(layout)

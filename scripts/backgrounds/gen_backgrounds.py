@@ -5,14 +5,22 @@ cover-cropped PNG per orientation to ``nextion/images/bkg/<orientation>/`` (480x
 landscape, 320x480 portrait). The output name is the source stem, which must match the
 key in ``haui/mapping/background.py`` (``system`` is the ``modern`` picture).
 
+Those PNGs are what both HMIs import as picture resources and what
+``gen_virtual_layout`` renders the editor's preview pictures from, so a tile that is
+not the render of its source is a display and a preview running different artwork.
+``--check`` (run by the test suite) fails on such a tile, and on a missing one.
+
 Usage::
 
     python -m scripts.backgrounds.gen_backgrounds [--only NAME ...]
+    python -m scripts.backgrounds.gen_backgrounds --check
 """
 
 from __future__ import annotations
 
 import argparse
+import io
+import sys
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -65,30 +73,75 @@ def dim(img: Image.Image, alpha: float) -> Image.Image:
     return Image.blend(img, Image.new("RGB", img.size, DIM_COLOR), alpha)
 
 
-def render(source: Path) -> None:
+def _label(path: Path) -> str:
+    """An asset path as the repository shows it; raw for a test's temp directory."""
+    return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+
+
+def render(source: Path) -> dict[str, bytes]:
+    """The tile bytes of every orientation, rendered from ``source``.
+
+    Deterministic for a given Pillow, so ``check`` can compare a committed tile
+    byte for byte with the render of its source picture.
+    """
     opts = OVERRIDES.get(source.stem, {})
     focus = opts.get("focus", (0.5, 0.5))
     alpha = opts.get("dim", DIM_ALPHA)
     img = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
+    tiles: dict[str, bytes] = {}
     for orientation, size in SIZES.items():
+        buffer = io.BytesIO()
+        dim(cover_crop(img, size, focus), alpha).save(buffer, format="PNG", optimize=True)
+        tiles[orientation] = buffer.getvalue()
+    return tiles
+
+
+def write(source: Path) -> None:
+    """Write every orientation's tile next to the source's stem."""
+    for orientation, data in render(source).items():
         out = OUT_DIR / orientation / f"{source.stem}.png"
         out.parent.mkdir(parents=True, exist_ok=True)
-        dim(cover_crop(img, size, focus), alpha).save(out, optimize=True)
-        print(f"{out.relative_to(ROOT)}  {size[0]}x{size[1]}")
+        out.write_bytes(data)
+        width, height = SIZES[orientation]
+        print(f"{_label(out)}  {width}x{height}")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+def check(source: Path) -> list[str]:
+    """Problems with a source's committed tiles: each must be its current render."""
+    problems = []
+    for orientation, data in render(source).items():
+        out = OUT_DIR / orientation / f"{source.stem}.png"
+        if not out.exists():
+            problems.append(f"missing {_label(out)}")
+        elif out.read_bytes() != data:
+            problems.append(f"{_label(out)} is not the current render of {_label(source)}")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("--only", nargs="*", metavar="NAME", help="render only these tiles")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--check", action="store_true", help="fail when a committed tile is not its source's render"
+    )
+    args = parser.parse_args(argv)
     sources = sorted(p for p in SRC_DIR.iterdir() if p.suffix.lower() in SOURCE_SUFFIXES)
     if args.only:
         sources = [p for p in sources if p.stem in args.only]
     if not sources:
         raise SystemExit(f"no source pictures found in {SRC_DIR}")
+    problems: list[str] = []
     for source in sources:
-        render(source)
+        if args.check:
+            problems += check(source)
+        else:
+            write(source)
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    if problems:
+        print("Run: python -m scripts.backgrounds.gen_backgrounds", file=sys.stderr)
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -33,7 +33,8 @@ Activate `.venv` in every shell that runs a `make` target: the system `python` a
 | `make typecheck` | `mypy` over `custom_components/nspanel_haui` |
 | `make typecheck-frontend` | `tsc` over the modules marked `// @ts-check` |
 | `make docs` | `zensical build --strict`; a broken page link fails it |
-| `make hmi-check` | Both HMI layout specs, the generated layouts and preview coverage |
+| `make hmi-check` | Both HMI layout specs, the generated layouts, the background tiles and preview coverage |
+| `make backgrounds` | Render the background tiles from `nextion/src_images/bkg/` and the preview pictures built from them |
 | `make screens-check` | `docs/screens.html` and its PNGs against a fresh render (needs Chrome) |
 | `make image-preview` | Render what `show_image` would paint for an image file, tile by tile (`ARGS="logo.png --x 20"`, `scripts/image_program/README.md`) |
 | `make stream-preview` | Watch a camera stream offline: a clip played through the real planner, animated (`ARGS="clip.mp4 --quality high"`, `scripts/camera_stream/README.md`) |
@@ -121,7 +122,7 @@ With the `ports` mapping the container sits on Docker's bridge network, which mD
 
 ## Git hooks
 
-`scripts/git_hooks/install.sh` sets `core.hooksPath` to the repository's `pre-commit` hook, which runs only when staged changes touch the display layouts or their inputs. It checks both HMI specs and regenerates the preview layouts, icon map, pictures and font metrics, refusing to regenerate from unstaged layout inputs (stage the inputs with the generated files), and never writes either HMI. `make hmi-check` is the read-only check; `git config --unset core.hooksPath` removes the hook.
+`scripts/git_hooks/install.sh` sets `core.hooksPath` to the repository's `pre-commit` hook, which runs only when staged changes touch the display layouts or their inputs. It fails on a background tile that is not the render of its source picture, checks both HMI specs and regenerates the preview layouts, icon map, pictures and font metrics, refusing to regenerate from unstaged layout inputs (stage the inputs with the generated files), and never writes either HMI. `make hmi-check` is the read-only check; `git config --unset core.hooksPath` removes the hook.
 
 ## Tests
 

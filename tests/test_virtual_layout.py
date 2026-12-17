@@ -48,3 +48,35 @@ def test_layouts_are_up_to_date():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+# Rendered into a temp directory, so the probe writes nothing committed. A
+# subprocess: the generator installs homeassistant stubs for itself, which would
+# replace the ones other test modules rely on.
+_STALE_PICTURE_PROBE = """
+import sys
+from pathlib import Path
+
+from scripts.hmi_layout import gen_virtual_layout as generator
+
+out, orientation = Path(sys.argv[1]), sys.argv[2]
+generator.OUT_DIR = out
+generator.write_pictures(orientation)
+assert generator.check_pictures(orientation) == [], "a fresh render must pass"
+(out / "pictures" / orientation / "1.webp").write_bytes(b"an older artwork")
+problems = generator.check_pictures(orientation)
+assert any("not the current render" in problem for problem in problems), problems
+"""
+
+
+@pytest.mark.parametrize("orientation", ["landscape", "portrait"])
+def test_check_pictures_rejects_a_stale_preview(orientation, tmp_path):
+    """The preview draws these WebPs, so one nobody re-rendered is old artwork."""
+    result = subprocess.run(
+        [sys.executable, "-c", _STALE_PICTURE_PROBE, str(tmp_path), orientation],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

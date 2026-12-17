@@ -11,7 +11,7 @@ CONFIG ?= esphome/nspanel_haui_universal.yaml
 # Optional arguments for targets that take them, e.g. ARGS=--draft
 ARGS ?=
 
-.PHONY: help check test test-integration test-frontend format format-check lint typecheck typecheck-frontend docs hmi-check screens-check image-preview stream-preview version-check generated-check esphome-config esphome-compile esphome-size \
+.PHONY: help check test test-integration test-frontend format format-check lint typecheck typecheck-frontend docs hmi-check screens-check backgrounds image-preview stream-preview version-check generated-check esphome-config esphome-compile esphome-size \
 	ha-venv-setup ha-venv-start ha-venv-logs \
 	ha-docker-up ha-docker-stop ha-docker-restart ha-docker-logs ha-docker-down
 
@@ -56,7 +56,11 @@ generated-check: ## Check that the icon cheatsheet and translations are current
 # The HMI specs are the source, so this only runs the tests that guard them;
 # keep it that way instead of listing the generators again.
 hmi-check: ## Verify HMI layouts, generated layout assets, and preview coverage
-	pytest -q tests/test_gen_layout.py tests/test_virtual_layout.py tests/test_preview_coverage.py
+	pytest -q tests/test_gen_layout.py tests/test_virtual_layout.py tests/test_gen_backgrounds.py tests/test_preview_coverage.py
+
+backgrounds: ## Render the background tiles and the preview pictures built from them
+	python -m scripts.backgrounds.gen_backgrounds
+	python -m scripts.hmi_layout.gen_virtual_layout
 
 screens-check: ## Compare docs/screens.html and its PNGs with a fresh render (Chrome + Node 22+)
 	python -m scripts.preview_gallery.gen_preview_gallery --check

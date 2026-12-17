@@ -145,6 +145,12 @@ web_server:
 |---------|------------|
 | The display ships as TFT **1.2.4**: the shortcut rows carry a reading label under each icon, the pages share a 10 px content margin, the Row panel's controls span their row, the portrait Grid's power button sits in the tile's corner and the landscape Clock's big time is 5 px lower. Those are widgets and geometry both models must carry, so a panel on an older display has no page that shows them. | Install the display update with this release — the hub does it after the panel reconnects, or use the **Display (TFT)** row in the **Updates** sidebar ([Updating](../user/update.md)). |
 
+### 0.6.4
+
+| Changed | What to do |
+|---------|------------|
+| The display ships as TFT **1.2.6**: the Clock panel carries a **Small line** — a second entry line in the smaller font under its top line — and a plate behind its shortcut row, and the portrait page stacks its reading lines higher. That is a widget both models must carry, so a panel on an older display has no place to draw it. | Install the display update with this release — the hub does it after the panel reconnects, or use the **Display (TFT)** row in the **Updates** sidebar ([Updating](../user/update.md)). |
+
 ## Older firmware
 
 Panels below 0.4.4 need one manual flash before the hub can update them:

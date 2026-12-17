@@ -9,7 +9,7 @@ change.
 Releases are tagged `vX.Y.Z` and follow [Semantic Versioning](https://semver.org/);
 commit messages follow [Conventional Commits](https://www.conventionalcommits.org/).
 
-## [Unreleased]
+## [0.6.4] — 2026-12-17
 
 ### Added
 
@@ -22,9 +22,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Display: the **Clock** panel's entries sit on **two lines** — the **Top line** keeps font 2 and a
   **Small line** under it draws up to 2 entries of its own in font 1, so the clock reads four values
   above the time ([Clock](docs/user/panels/backgrounds.md#clock))
-- Display: TFT **1.2.5** carries the Clock panel's **Small line** — the second entry line under its top
-  line — and the plate behind its shortcut row, as widgets of both models, so a panel on an older
-  display has no place to draw them
+- Display: TFT **1.2.6** carries the Clock panel's **Small line** — the second entry line under its
+  top line — and the plate behind its shortcut row, as widgets of both models, so a panel on an
+  older display has no place to draw them
   ([Background Panels](docs/user/panels/backgrounds.md#clock))
 - Display: the **Clock** panel's shortcut row can carry an **Icon background** — a plate behind the
   icons so they stand out from the picture. It appears as soon as one shortcut is shown and goes with
@@ -42,6 +42,12 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   [#145](https://github.com/happydasch/nspanel_haui/issues/145))
 - Popups: an entity popup is titled after the item that opened it, its **Name** when one is set and the
   entity's name otherwise ([Items](docs/user/editor/items.md#fields))
+- Editor: every panel option's description is translated — a text the formatter had wrapped over
+  several lines was never added to the locale files, so a cover, fan, light, notify, QR, vacuum or
+  weather option explained itself in English
+  ([Language and formats](docs/user/editor/device.md#language-and-formats))
+- Grid: an alarm item shows **Disarming**, **Pending** and **Triggered** in the panel language
+  ([Grid](docs/user/panels/grouping.md#grid))
 
 ## [0.6.3] — 2026-12-10
 
@@ -1325,6 +1331,7 @@ See [Updating](docs/user/update.md) for the steps.
 - The notification indicator takes the idle button's slot when no right header
   slot is free.
 
+[0.6.4]: https://github.com/happydasch/nspanel_haui/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/happydasch/nspanel_haui/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/happydasch/nspanel_haui/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/happydasch/nspanel_haui/compare/v0.6.0...v0.6.1

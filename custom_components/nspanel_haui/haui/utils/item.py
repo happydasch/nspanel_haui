@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from ..mapping.color import COLORS
+from ..mapping.descriptor import _
 from ..mapping.icon_mapping import (
     INTERNAL_TYPE_MAPPING,
     MEDIA_CONTENT_TYPE_MAPPING,
@@ -344,12 +345,14 @@ def _value_lock(entity: Any, item_state: str | None, haui_item: HAUIItem) -> str
     )
 
 
+# The states a panel shows for an alarm; each word is a catalogue key, so the marker
+# keeps it there even though the value reaches translate() through this map.
 _ALARM_VALUE_MAP = {
-    "arming": "Arming",
-    "disarmed": "Disarmed",
-    "disarming": "Disarming",
-    "pending": "Pending",
-    "triggered": "Triggered",
+    "arming": _("Arming"),
+    "disarmed": _("Disarmed"),
+    "disarming": _("Disarming"),
+    "pending": _("Pending"),
+    "triggered": _("Triggered"),
 }
 
 

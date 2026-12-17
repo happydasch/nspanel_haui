@@ -1,15 +1,16 @@
 """Extract translatable strings from Python and frontend JS sources.
 
-Scans Python ``.translate("...")`` calls in the haui core and ``_("...")`` calls in
-descriptors, plus ``t("...")`` calls in the editor JS. Writes
-``scripts/translations/translate.json`` (the merge pipeline's template) and the
-``custom_components/nspanel_haui/haui/locale/*.json`` files, adding the missing keys to
-every language and an empty placeholder in the non-en ones.
+Reads the argument of every Python ``.translate("...")`` call in the haui core and
+``_("...")`` call in descriptors from the syntax tree, and matches ``t("...")`` calls in
+the editor JS with a regular expression. Writes ``scripts/translations/translate.json``
+(the merge pipeline's template) and the ``custom_components/nspanel_haui/haui/locale/*.json``
+files, adding the missing keys to every language and an empty placeholder in the non-en ones.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -22,18 +23,42 @@ FRONTEND_DIR = os.path.join(PYTHON_DIR, "frontend")
 TRANSLATIONS_DIR = os.path.join(PYTHON_DIR, "haui", "locale")
 OUTPUT_TRANSLATE = os.path.join(SCRIPT_DIR, "translate.json")
 
-# Match self.translate("...") in Python; ruff may wrap a long string onto its own line,
-# with its line-length waiver comment after it.
-PY_PATTERN = re.compile(r"\.translate\(\s*(['\"])(.*?)\1\s*(?:#[^\n]*\s*)?\)")
+# Match bare t("...") calls in JS. Allow the whitespace a wrapped call leaves between
+# `t(` and its literal, as the Python side does.
+JS_PATTERN = re.compile(r"(?<![.\w])t\(\s*(['\"])(.*?)\1\s*\)")
 
-# Match _("...") or _('...') — descriptor string marker
-PY_DESCRIPTOR_PATTERN = re.compile(r"(?<![.\w])_\((['\"])(.*?)\1\)")
 
-# Match bare t("...") calls in JS
-JS_PATTERN = re.compile(r"(?<![.\w])t\((['\"])(.*?)\1\)")
+def translated_literal(node: ast.Call) -> str | None:
+    """The string a ``_()`` or ``.translate()`` call passes, or None for any other call.
+
+    Args:
+        node: A call node of the scanned module.
+
+    Returns:
+        str | None: The literal argument, None when the call translates nothing fixed.
+    """
+    func = node.func
+    is_marker = isinstance(func, ast.Name) and func.id == "_"
+    is_translate = isinstance(func, ast.Attribute) and func.attr == "translate"
+    if not (is_marker or is_translate) or len(node.args) != 1:
+        return None
+    argument = node.args[0]
+    if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
+        return argument.value
+    return None
 
 
 def extract_python_strings() -> set[str]:
+    """Collect every string the haui core and the descriptors translate.
+
+    The argument is read from the syntax tree, so a descriptor whose text the formatter
+    wrapped over several lines, or split into implicitly concatenated literals, yields
+    the string the editor looks up. A pattern over the source text sees only the first
+    line of such a call and drops the key from every locale file without a trace.
+
+    Returns:
+        set[str]: The translatable strings every language file must carry.
+    """
     strings: set[str] = set()
     for root, _dirs, files in os.walk(PYTHON_DIR):
         for file in files:
@@ -45,10 +70,9 @@ def extract_python_strings() -> set[str]:
                     contents = f.read()
             except OSError:
                 continue
-            for match in PY_PATTERN.finditer(contents):
-                strings.add(match.group(2))
-            for match in PY_DESCRIPTOR_PATTERN.finditer(contents):
-                strings.add(match.group(2))
+            for node in ast.walk(ast.parse(contents, filename=path)):
+                if isinstance(node, ast.Call) and (literal := translated_literal(node)):
+                    strings.add(literal)
     return strings
 
 

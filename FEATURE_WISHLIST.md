@@ -36,7 +36,8 @@ snapshot current, plus an info panel of pages you write or upload — carried on
 **0.6.1** with pictures in a notification and a refreshed background set, and by **0.6.2**
 with the Fan panel, a value button beside every slider, the tilt on a cover's own slider and
 the vacuum page's rooms, and by **0.6.3** with a camera stream that keeps up with what moves,
-a snapshot in a notification's camera and the pages on a 10 px margin. What the rest of the
+a snapshot in a notification's camera and the pages on a 10 px margin, and by **0.6.4** with
+Magyar, the Clock's second reading line and the tile that asks before it acts. What the rest of the
 cycle carries: the pages themselves — a graph, a
 diagnostics page, water heater and humidifier, an energy view — and a navigable idle page
 beside the disconnected-page behaviour, plus the options that make a panel feel finished.
@@ -134,9 +135,6 @@ a change to them is HMI and TFT work; the docs show the result
 
 ### Panel options and interaction polish
 
-- **Confirm before acting** — A per-item confirmation (or hold-to-run) for actions
-  that should not fire on a stray tap: garage door, alarm disarm, "all lights
-  off". Reuses the popup layer.
 - **Hide when zero / deadband** — Hide a value — or the whole tile — while it is
   `0`, with a buffer so it does not flicker at the boundary. Fits the per-state
   `value` / `icon` / `color` overrides that already exist.

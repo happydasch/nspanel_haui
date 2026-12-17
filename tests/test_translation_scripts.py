@@ -115,6 +115,32 @@ def test_extract_finds_a_translate_call_wrapped_by_the_formatter(tmp_path):
     assert en["A sentence too long for one line"] == "A sentence too long for one line"
 
 
+def test_extract_finds_a_marker_call_the_formatter_wrapped(tmp_path):
+    """A wrapped descriptor text is the joined literal, not its first line.
+
+    The editor looks the description up by the string the call returns, so a pattern
+    that stops at the first line would ship half a key and leave the text English.
+    """
+    repo = _repo(tmp_path)
+    (repo / "custom_components" / "nspanel_haui" / "page.py").write_text(
+        "OPTION = PageOption(\n"
+        "    description=_(\n"
+        '        "First part of the text, long enough to wrap "\n'
+        '        "onto a second literal."\n'
+        "    ),\n"
+        ")\n"
+    )
+
+    result = _run(repo, "extract_translations.py")
+
+    assert result.returncode == 0, result.stderr
+    locale = repo / "custom_components" / "nspanel_haui" / "haui" / "locale"
+    en = json.loads((locale / "en.json").read_text(encoding="utf-8"))["text"]
+    joined = "First part of the text, long enough to wrap onto a second literal."
+    assert en[joined] == joined
+    assert "First part of the text, long enough to wrap " not in en
+
+
 LOCALE = Path(__file__).parent.parent / "custom_components" / "nspanel_haui" / "haui" / "locale"
 
 

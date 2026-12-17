@@ -507,6 +507,7 @@ def test_outdated_tft_without_auto_install_asks_and_installs_on_confirm(monkeypa
     assert app.published == []
     ((key, kwargs),) = app.opened
     assert key == PopupPanelKey.POPUP_NOTIFY
+    assert kwargs["awaits_answer"] is True
     kwargs["button_callback_fnc"](False, True)
     assert app.published == [(ESPAction.UPLOAD_TFT_URL, "https://dl/tft/0.4.0/nspanel_haui.tft")]
 

@@ -56,6 +56,11 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   changes nothing, so a stray tap cannot leave the display on it
   ([Grouping Panels](docs/user/panels/grouping.md#how-it-behaves),
   [#144](https://github.com/happydasch/nspanel_haui/discussions/144))
+- Notifications: a notification that arrives while an item's **Confirm action** question or the TFT
+  update prompt is on screen waits until that question is answered or has closed, instead of
+  replacing it and swallowing the **Confirm**
+  ([Notifications](docs/develop/notifications.md#a-question-keeps-the-display),
+  [#144](https://github.com/happydasch/nspanel_haui/discussions/144))
 - Media: the panel's **Title** stays in the header while the player publishes a channel — the channel
   names the source under **Nothing playing** and no longer replaces the name the panel was given
   ([Media](docs/user/panels/entities.md#media))

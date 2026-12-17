@@ -60,6 +60,12 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
     # "dark" until the page calls ``set_background_mode()`` with its panel.
     _background_variant: str = "dark"
 
+    # The background picture the page was drawn on, as ``set_background_mode()``
+    # resolved it (a picture name, not the option), and the minute tick that
+    # follows a seasonal one; ``release_ticks()`` drops the tick again.
+    _background_picture: str = ""
+    _background_tick: Any = None
+
     # The header title widget (``tTitle``) as the HMIs define it, per
     # orientation.  A page whose title widget differs overrides these.
     TITLE_BOX: ClassVar[dict[str, TextBox]] = {
@@ -615,7 +621,8 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         The question is the notification popup's two-button form: Confirm runs
         ``action``, Cancel closes and runs nothing. Nobody answering closes it
         after ``CONFIRM_TIMEOUT`` seconds, and runs nothing either: the popup
-        holds the idle page off while it is shown.
+        holds the idle page off while it is shown. ``awaits_answer`` keeps a
+        notification from taking the popup away and swallowing the answer.
 
         Args:
             item (HAUIItem): item the action belongs to
@@ -633,6 +640,7 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         navigation.open_panel(
             PopupPanelKey.POPUP_NOTIFY,
             close_timeout=CONFIRM_TIMEOUT,
+            awaits_answer=True,
             icon=item.get_icon(),
             title=item.get_name(),
             notification=self.translate("Are you sure?"),

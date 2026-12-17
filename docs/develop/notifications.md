@@ -59,8 +59,8 @@ Ordering rules in `add_notification()`:
 
 1. **Replacement first.** A queued entry with the same `title` and `message` is removed first; the new entry gets a new `notif_id`, goes to the end of the queue and alerts again.
 2. **Queue cap.** `MAX_QUEUE_SIZE` is 50; a full queue drops the oldest entry.
-3. **Persistent means immediate.** `force_show = force_show or persistent` is applied for every path, so a persistent notification always opens its popup when no notification view is on screen, and its re-alert timer starts, independent of the timeout.
-4. **Force-show waits its turn.** `force_show` opens a popup only when no notification view is on screen, so a new arrival never closes the popup being read; it opens when that one closes, and the timeout counts from queueing, not from display, so a notification can expire while it is still waiting.
+3. **Persistent means immediate.** `force_show = force_show or persistent` is applied for every path, so a persistent notification opens its popup as soon as no notification view and no question hold the display, and its re-alert timer starts, independent of the timeout.
+4. **Force-show waits its turn.** `force_show` opens a popup only when no notification view is on screen and no question is waiting for an answer, so a new arrival never closes what the user is reading and never swallows a Confirm (see [`awaits_answer`](#a-question-keeps-the-display)); it opens when that view closes, and the timeout counts from queueing, not from display, so a notification can expire while it is still waiting.
 5. **Normalisation first.** `icon_color` `""` becomes `None` (theme text colour) and `sound` `""`/`"none"` becomes `""` (silent); any other sound name must be in `SOUND_NAMES`.
 
 Each accepted entry fires `NotifEvent.NOTIF_ADD`, the HA `added` event and a list refresh, then opens the popup and wakes the display when `force_show` or `persistent` applied and no notification view is on screen. Only the controller mutates the queue: `get_notifications()` returns a copy, `remove_notification()` matches by value but removes the stored instance.
@@ -72,7 +72,13 @@ Each accepted entry fires `NotifEvent.NOTIF_ADD`, the HA `added` event and a lis
 - List items are `{"value": notif_id, "name": label}` with `label` set to `title: message` (or just the title without a message); selecting one opens its detail popup without closing the list, and the **Dismiss** button calls `remove_notification()`, with `close_on_button=True` closing the popup.
 - The popup carries a `notif_id` marker; `_is_notification_view()` matches that marker, and for the list the identity of the controller's selection callback, so other users of the same pages are never treated as notification views.
 - Closing a popup without dismissing keeps the notification queued and does not advance the queue: the close callback fires on any close, including navigating away, and arms the advance only when the notification is no longer queued. That advance is deferred with `run_in(..., 0)` so the navigation operation that closed the popup settles first.
-- `_advance_queue()` then opens the first queued entry unless another notification view is open. The shared item list is updated in place, so a new notification appears in an already-open list without switching pages, and the list closes when its last item disappears.
+- `_advance_queue()` then opens the first queued entry unless another notification view is open, and looks again every `QUEUE_RECHECK_INTERVAL` while a question still holds the display ([below](#a-question-keeps-the-display)). The shared item list is updated in place, so a new notification appears in an already-open list without switching pages, and the list closes when its last item disappears.
+
+#### A question keeps the display
+
+The notification popup also carries the hub's questions: an item's **Confirm action** and the firmware's TFT prompt. Both open it with `awaits_answer=True` and run the user's answer from the button callback, and a popup that replaces one swallows that answer: the Confirm never runs and the question is gone unasked. `_question_open()` reads the marker off the panel the controller displays, and a force-show notification waits while it is set. The marker is a literal `True`; anything else is no question, since holding the queue on a stray truthy value would hide a notification.
+
+The wait is level-triggered: `_wait_for_the_display()` arms `_advance_queue` every `QUEUE_RECHECK_INTERVAL` (1 s) instead of one timer per path an answer can arrive by, so a question answered by its button, closed by its own `close_timeout` or left by a navigation all release the notification that waits behind it.
 
 ### Timers
 
@@ -81,8 +87,8 @@ The controller owns three timer kinds; `stop_part()` and `clear_notifications()`
 | Timer | Arm | Cancel | Callback |
 |-------|-----|--------|----------|
 | Auto-dismiss | `app.run_in(_expire, timeout)` | On removal/clear | Removes the entry; closes its own popup if that popup is showing |
-| Persistent re-alert | `app.run_every(..., "now+1", 60)` | On removal/clear; self-stops when the entry is gone | Re-opens the popup unless a notification view is open |
-| Queue advance | `app.run_in(_advance_queue, 0)` | On clear | Opens the next entry |
+| Persistent re-alert | `app.run_every(..., "now+1", 60)` | On removal/clear; self-stops when the entry is gone | Re-opens the popup unless a notification view or a question is open |
+| Queue advance | `app.run_in(_advance_queue, 0)` for a closing popup, `run_in(_advance_queue, 1)` while a question holds the display | On clear | Opens the next entry |
 
 Expiry follows the normal removal path: timers cancelled, list refreshed, `NOTIF_REMOVE` and the HA `removed` event fired. If the expired notification's own popup was open it is closed and its close callback advances the queue; an expiry never closes a different popup or the list. The re-alert loop never steals an open popup or list and may re-open a persistent notification over the idle/screensaver page.
 
@@ -102,7 +108,7 @@ Expiry follows the normal removal path: timers cancelled, list refreshed, `NOTIF
   - The stream is the app's one stream, owned by the page instance (`CameraStream._page`), so a popup replaces a running camera page's stream and `_stop_panel()` gives the rectangle back **before** the close callback opens the next popup. A `still` camera owns no stream, so it gives nothing back and closes without cutting another page's stream.
   - The quality is the notification's `camera_quality` when it names one, else the popup's `quality` option (default `mid`); `NotifyPage.quality()` is the one place that resolves it, and a card plans the same snapshot at the same quality (`panel_cards._async_camera_frame`). A still is a whole paint at the finest cell the still budget (`STILL_PASS_RUNS`) holds, plus the preset's own refinement to `detail_cell` in the same program — a popup has no later frame to sharpen it, and without that a busy picture at `high` and at `mid` were the same program.
 - **Paging and buttons.** Long messages are split into static pages; the title shows a `(page/total)` counter and the inner-right header button advances manually, disappearing on the last page. `btn_left`/`btn_right` are shown only when set, with optional colours; the outer-right header slot keeps the normal close action, the only dismissal for buttonless popups.
-- **Lifetime.** The queue and its timers own a queued popup's lifetime. `NotifyPage.suspends_auto_page()` returns `True`, so the automatic page switch waits while a notification is on screen. The popup page also serves non-queued notices (entity unavailable, update notices, timer finished): they bypass the queue, may use `close_timeout`, and have no `notif_id`, so the controller does not treat them as notification views.
+- **Lifetime.** The queue and its timers own a queued popup's lifetime. `NotifyPage.suspends_auto_page()` returns `True`, so the automatic page switch waits while a notification is on screen. The popup page also serves non-queued notices (entity unavailable, update notices, timer finished): they bypass the queue, may use `close_timeout`, and have no `notif_id`, so the controller does not treat them as notification views — a notice marked `awaits_answer` still keeps a notification from taking its popup ([A question keeps the display](#a-question-keeps-the-display)).
 
 ### Sounds and waking
 

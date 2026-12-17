@@ -960,6 +960,44 @@ def test_force_show_does_not_rip_an_open_popup_away(loop_ctrl):
     assert [n.title for n in ctrl.get_notifications()] == ["First", "Second"]
 
 
+def test_force_show_waits_for_an_unanswered_question(loop_ctrl):
+    """A question's answer is lost with its popup, so the notification waits.
+
+    ``run_item_action``'s "Are you sure?" and the firmware's TFT prompt both
+    open the notification popup with ``awaits_answer``: replacing one throws
+    away the Confirm the user was about to give.
+    """
+    app, ctrl = loop_ctrl
+    _, _, nav = _queue_player(app)
+    nav.current = _PanelStub(PopupPanelKey.POPUP_NOTIFY, awaits_answer=True, title="Lamp")
+
+    ctrl.add_notification("Door", "open", force_show=True)
+
+    assert nav.opens == []  # the question keeps the display
+    assert [n.title for n in ctrl.get_notifications()] == ["Door"]
+    # the queue looks again instead of one timer per way an answer can arrive
+    assert ctrl._advance_handle in app.timers
+
+
+def test_the_queued_notification_plays_once_the_question_is_gone(loop_ctrl):
+    app, ctrl = loop_ctrl
+    _, _, nav = _queue_player(app)
+    nav.current = _PanelStub(PopupPanelKey.POPUP_NOTIFY, awaits_answer=True)
+    ctrl.add_notification("Door", "open", force_show=True)
+
+    ctrl._advance_queue({})  # still unanswered: the question holds the display
+
+    assert nav.opens == []
+    assert ctrl._advance_handle is not None, "an open question keeps the queue looking"
+
+    nav.current = None  # answered, cancelled, timed out or navigated away
+    ctrl._advance_queue({})
+
+    assert nav.opens[-1][0] == PopupPanelKey.POPUP_NOTIFY
+    assert nav.opens[-1][1]["title"] == "Door"
+    assert ctrl._advance_handle is None
+
+
 def test_force_show_dismissed_popup_advances_to_next_queued(loop_ctrl):
     app, ctrl = loop_ctrl
     _, _, nav = _queue_player(app)
@@ -1105,6 +1143,21 @@ def test_persistent_alert_shows_when_not_idle(loop_ctrl):
     ticks[0]({})
     assert nav.opens[-1][0] == PopupPanelKey.POPUP_NOTIFY
     assert nav.opens[-1][1]["title"] == "Laundry"
+
+
+def test_persistent_alert_waits_for_an_unanswered_question(loop_ctrl):
+    """The 60 s loop repeats, so it must not take a question's popup away."""
+    app, ctrl = loop_ctrl
+    _, _, nav = _queue_player(app)
+    nav.current = _PanelStub(PopupPanelKey.POPUP_NOTIFY, awaits_answer=True)
+
+    ctrl.add_notification("Laundry", "done", persistent=True)
+    nav.opens.clear()
+
+    ticks = [cb for cb in app.timers.values() if getattr(cb, "__name__", "") == "_re_alert_tick"]
+    assert ticks
+    ticks[0]({})
+    assert nav.opens == []
 
 
 # --- optional auto-dismiss timeout -------------------------------------------

@@ -119,6 +119,8 @@ class HAUINotificationController(HAUIBase):
     MAX_QUEUE_SIZE = 50
     # A persistent notification's popup re-opens at this interval until dismissed.
     PERSISTENT_ALERT_INTERVAL = 60
+    # How often the queue player looks again while a question holds the display.
+    QUEUE_RECHECK_INTERVAL = 1
 
     def __init__(self, app: NSPanelHAUI, config: dict[str, Any]):
         """Initialize for notification controlller.
@@ -241,11 +243,16 @@ class HAUINotificationController(HAUIBase):
         self.app.callback_event(event)
         self._fire_notification_event("added", notification)
 
-        # A force-show notification never steals an open notification popup or
-        # list; it waits in the queue.
-        if force_show and not self._notification_view_open():
-            self.open_notifications()
-            self.app.device.wake_for_notification()
+        # A force-show notification never steals a popup the user has to answer:
+        # its answer is lost with the popup, and the question closes unasked. It
+        # waits in the queue, which plays it once the question is gone. A queued
+        # notification's own popup and list are waits of the same kind.
+        if force_show:
+            if self._question_open():
+                self._wait_for_the_display()
+            elif not self._notification_view_open():
+                self.open_notifications()
+                self.app.device.wake_for_notification()
 
         # A persistent notification must stay accessible: keep bringing its
         # popup back until the user dismisses it.
@@ -316,8 +323,10 @@ class HAUINotificationController(HAUIBase):
                 if handle is not None:
                     self.app.cancel_timer(handle)
                 return
-            # Never steal an open notification popup or list from the user.
-            if self._notification_view_open():
+            # Never steal an open notification popup or list from the user, nor a
+            # question that is still waiting for its answer: the loop repeats, so
+            # the popup comes back once the question is gone.
+            if self._notification_view_open() or self._question_open():
                 return
             self.open_notification(stored)
             self.app.device.wake_for_notification()
@@ -451,6 +460,36 @@ class HAUINotificationController(HAUIBase):
         panel = navigation.get_current_panel() if navigation is not None else None
         return panel is not None and self._is_notification_view(panel)
 
+    def _question_open(self) -> bool:
+        """Whether the displayed popup is waiting for the user's answer.
+
+        The notification popup also carries the hub's questions (an item's
+        ``confirm_action``, the firmware's TFT prompt). Each opens with
+        ``awaits_answer`` and runs its answer from the button callback, so a
+        popup that replaces it swallows the answer: the Confirm never runs and
+        the question is gone unasked. Such a popup has no ``notif_id``, so it is
+        not a notification view and needs a marker of its own.
+        """
+        navigation = self.app.controller.get("navigation")
+        panel = navigation.get_current_panel() if navigation is not None else None
+        if panel is None:
+            return False
+        # The marker is a literal ``True`` the hub passes to ``open_panel``; a
+        # missing or non-boolean value is no question, since holding the queue
+        # back on a stray truthy value would hide a notification.
+        return panel.get("awaits_answer", False) is True
+
+    def _wait_for_the_display(self) -> None:
+        """Play the queue once nothing holds the display any more.
+
+        Level-triggered: the check looks again every ``QUEUE_RECHECK_INTERVAL``
+        instead of arming one timer per answer path, so a question that ends by
+        its button, its own ``close_timeout`` or a navigation away all release a
+        notification waiting behind it.
+        """
+        if self._advance_handle is None:
+            self._advance_handle = self.app.run_in(self._advance_queue, self.QUEUE_RECHECK_INTERVAL)
+
     def _is_notification_view(self, panel: Any) -> bool:
         """True when ``panel`` is a popup/list opened by this controller.
 
@@ -493,6 +532,11 @@ class HAUINotificationController(HAUIBase):
         """Open the next queued notification, unless a view already shows one."""
         self._advance_handle = None
         if not self._notifications:
+            return
+        if self._question_open():
+            # Still waiting for an answer: look again, the queued notification
+            # plays the moment the question is answered or closes itself.
+            self._wait_for_the_display()
             return
         if self._notification_view_open():
             return

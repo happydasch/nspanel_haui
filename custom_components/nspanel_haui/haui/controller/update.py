@@ -1823,6 +1823,7 @@ class HAUIUpdateController(HAUIBase):
         navigation = self.app.controller["navigation"]
         navigation.open_panel(
             PopupPanelKey.POPUP_NOTIFY,
+            awaits_answer=True,
             icon="mdi:message-question",
             title=self.translate("TFT"),
             btn_left_color=self.get_color("component_active"),

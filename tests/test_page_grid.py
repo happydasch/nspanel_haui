@@ -291,6 +291,8 @@ def test_a_confirming_tile_asks_before_its_action_runs() -> None:
     assert kwargs["notification"]
     # nobody answering closes the question again (it holds the idle page off)
     assert kwargs["close_timeout"] == CONFIRM_TIMEOUT
+    # ... and no notification takes the popup away and swallows the answer
+    assert kwargs["awaits_answer"] is True
     assert fan.calls == []
 
     kwargs["button_callback_fnc"](False, True)

@@ -6,7 +6,7 @@ Do not over-engineer. Keep edits minimal. Ask for permission before making an ex
 
 ## At a glance
 
-- **Python 3.14+** integration, **JavaScript** editor and dashboard card, **no build step** — the integration is installed by copying `custom_components/nspanel_haui/` into Home Assistant and restarting (restart or reload after JS changes too: assets are served from a versioned static path).
+- **Python 3.14+** integration, **JavaScript** editor and dashboard card, **no build step** — the integration is installed by copying `custom_components/nspanel_haui/` into Home Assistant and restarting — restart Home Assistant after frontend changes too: assets are served under a content-hash URL computed at startup, so a browser reload keeps the old one.
 - **Home Assistant 2026.11+** (`hacs.json`), `integration_type: hub`, `iot_class: local_push`.
 - **Declared dependencies:** only `pydantic>=2.0` and `python-dateutil>=2.8.0`; `requests`, `packaging` and `probatio` ship with HA core.
 - **Firmware** in `esphome/` (ESPHome 2026.11+), display sources in `nextion/` (`nspanel_haui.HMI` landscape, `nspanel_haui_portrait.HMI`, each compiled to a `.tft`).

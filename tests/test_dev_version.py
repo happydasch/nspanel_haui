@@ -89,6 +89,18 @@ def test_a_stable_branch_version_starts_its_successor():
     assert dev_version.resolve_cycle(None, "0.6.0", "0.6.0") == "0.6.1"
 
 
+def test_a_prepared_release_keeps_its_own_cycle():
+    """The regression this guards: the prep bump is not a released version.
+
+    The release prep writes the coming version into ``manifest.json`` before its tag
+    exists; reading that as done published ``0.6.5.dev114`` over a prepared 0.6.4.
+    """
+    assert dev_version.resolve_cycle(None, "0.6.4", "0.6.3") == "0.6.4"
+    assert dev_version.resolve_cycle("0.6.4.dev0", "0.6.4", "0.6.3") == "0.6.4"
+    # A stable version at or below the newest tag is a release that is done.
+    assert dev_version.resolve_cycle(None, "0.6.3", "0.6.3") == "0.6.4"
+
+
 def test_a_released_hotfix_is_a_floor_dev_cannot_go_below():
     """A hotfix tags on master before its pull request merges back into dev."""
     assert dev_version.resolve_cycle(None, "0.5.8", "0.5.9") == "0.5.10"

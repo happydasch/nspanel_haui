@@ -9,7 +9,10 @@ from ``dev`` all report the same version.
 The build continues the cycle the branch already reports, because that bot commit is
 what puts it there: after a cycle was opened with ``--base 0.6.0.dev0``, the branch
 carries ``0.6.0.dev<run>`` and every later build repeats ``0.6.0`` with its own run
-number. The newest ``vX.Y.Z`` tag reachable from HEAD only supplies a floor, as its
+number. A stable version the branch reports is the cycle only while its ``vX.Y.Z`` tag
+does not exist yet — the release prep writes the coming version into ``manifest.json``
+before the promotion, and a build between the two continues that version instead of
+counting over it. The newest ``vX.Y.Z`` tag reachable from HEAD supplies a floor, as its
 next patch, so a hotfix released from ``master`` that ``dev`` does not carry yet cannot
 be built over, and the ``X.Y.Z.devN`` tags already in the repository are a floor of
 their own: a build never publishes below a dev release that exists, which Home
@@ -17,7 +20,7 @@ Assistant, the hub and the GitHub release list would each order below that older
 The newest of those floors wins, so a development version never counts backwards.
 A minor or major cycle passes its base explicitly, as that cycle's first dev version
 (``--base 0.6.0.dev0``), because a dev base keeps its own ``X.Y.Z`` while a stable one
-is read as its next patch.
+that is already released is read as its next patch.
 
 Usage:
     python -m scripts.release.dev_version 77                      # the branch's cycle
@@ -98,6 +101,28 @@ def _version_order(version: str) -> tuple[int, ...]:
     return (*numbers, int(version.rsplit(".dev", 1)[1]))
 
 
+def branch_cycle(branch_version: str, released_version: str) -> str:
+    """The cycle the branch works toward: the version it reports, until that is released.
+
+    ``manifest.json`` names the coming release during the release prep, before its
+    ``vX.Y.Z`` tag exists, so reading a stable branch version as *done* built that
+    version's successor over it — a dispatch between the 0.6.4 prep and its tag
+    published ``0.6.5.dev<run>``, above the release the cycle works toward. A stable
+    version is done only once its tag is reachable; until then it is the cycle.
+
+    Args:
+        branch_version: The version ``manifest.json`` names on the branch.
+        released_version: The stable version the newest ``vX.Y.Z`` tag names.
+
+    Returns:
+        str: The ``X.Y.Z`` cycle.
+    """
+    released = _cycle_order(released_version)
+    if version_kind(branch_version) == "stable" and _cycle_order(branch_version) > released:
+        return branch_version
+    return cycle_of(branch_version)
+
+
 def resolve_cycle(
     requested: str | None,
     branch_version: str,
@@ -118,7 +143,7 @@ def resolve_cycle(
     Raises:
         ValueError: The base is below a cycle that is already published.
     """
-    floors = [cycle_of(branch_version), next_patch(released_version)]
+    floors = [branch_cycle(branch_version, released_version), next_patch(released_version)]
     floors.extend(cycle_of(version) for version in published)
     floor = max(floors, key=_cycle_order)
     if requested is None:

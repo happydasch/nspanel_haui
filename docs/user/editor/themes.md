@@ -89,11 +89,11 @@ Choosing **Seasonal** puts two selectors under **Background**:
 | **Season** | Auto, Spring, Summer, Autumn, Winter | The meteorological season of the month: March to May spring, June to August summer, September to November autumn, December to February winter. It follows the half of the world Home Assistant is set up in, so a panel south of the equator sees summer in January |
 | **Day or night** | Auto, Day, Night | Day is the time between today's sunrise and sunset, which the hub calculates; where the sun does not cross the horizon, Home Assistant's `sun` entity decides |
 
-A pinned selector keeps the other one on **Auto**, so **Season** *Winter* with **Day or night**
-*Auto* draws winter's day scene until sunset and its night scene after dark. With both selectors on
-**Auto** the panel draws itself again when the season or the sun changes the picture, so a clock left
-on the wall turns to its night picture in the evening without a touch; pinning both leaves it on one
-picture, which needs no redraw.
+The two selectors are independent: **Season** *Winter* with **Day or night** *Auto* draws winter's
+day scene until sunset and its night scene after dark. With both selectors on **Auto** the panel
+draws itself again when the season or the sun changes the picture, so a clock left on the wall turns
+to its night picture in the evening without a touch; pinning both leaves it on one picture, which
+needs no redraw.
 
 The two selectors only apply to **Seasonal** and are shown beside it: a background that names a
 picture keeps the choice, so switching back and forth loses nothing. A **Template…** may render

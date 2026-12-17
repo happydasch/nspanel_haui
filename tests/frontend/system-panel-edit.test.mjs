@@ -33,7 +33,7 @@ function makeDialog(index, data) {
     open: true,
     hass: {},
     panel,
-    panelTypes: [{ type_key: 'cover', label: 'Cover', has_header: true, options: [] }],
+    panelTypes: [{ type_key: 'cover', label: 'Cover', has_nav_buttons: true, options: [] }],
     saving: false,
     error: null,
     entryId: 'e',

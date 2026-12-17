@@ -288,7 +288,7 @@ class PanelEditor extends HauiDialog {
                 onChange: (checked) => this._setPanelValue('show_in_navigation', checked),
               })}
 
-              ${descriptor?.has_header === false ? renderToggleField({
+              ${descriptor?.has_nav_buttons === false ? renderToggleField({
                 id: 'fld-long-press-back',
                 checked: ep.data.long_press_back === true,
                 label: t('Long press to go back'),

@@ -350,7 +350,7 @@ class ClockTwoPage(HAUIPage):
             ),
         ],
         icon="mdi:clock-edit-outline",
-        has_header=False,
+        has_nav_buttons=False,
     )
 
     # components, skipping l1-110 and s1-4 (letters); no header buttons

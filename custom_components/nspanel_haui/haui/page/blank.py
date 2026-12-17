@@ -21,7 +21,7 @@ class BlankPage(HAUIPage):
             "show_in_navigation": False,
         },
         icon="mdi:circle-outline",
-        has_header=False,
+        has_nav_buttons=False,
     )
 
     # Not merged from HAUIPage: the blank page has no header buttons.

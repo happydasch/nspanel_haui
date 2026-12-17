@@ -105,7 +105,7 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
             ),
         ],
         icon="mdi:weather-partly-cloudy",
-        has_header=False,
+        has_nav_buttons=False,
     )
 
     # no header: no function buttons

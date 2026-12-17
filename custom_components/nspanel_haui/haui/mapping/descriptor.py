@@ -192,10 +192,12 @@ class PageDescriptor:
     ``None`` means the page class does not have a dedicated Nextion page
     (e.g. runtime-only overlay logic).
     """
-    has_header: bool = True
-    """Whether this page type displays the header bar (function buttons).
+    has_nav_buttons: bool = True
+    """Whether this page type draws the navigation buttons in its header.
 
-    Most panel pages show 4 function buttons at the top of the display.
-    Clock, weather, blank, and system pages may omit the header bar
-    and show content full-screen instead.
+    Most panel pages show the 4 function buttons (``bFnc*``) at the top of the
+    display. Blank, Clock, Clock Two, Weather and System have none: they are no
+    navigation target, and the editor offers **Long press to go back** on them
+    instead. It says nothing about the header bar itself - the System page has
+    no buttons but does have a title.
     """

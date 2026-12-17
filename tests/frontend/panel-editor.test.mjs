@@ -76,8 +76,8 @@ function renderEditDialog(type, data = {}) {
     hass: {},
     panel,
     panelTypes: [
-      { type_key: 'weather', label: 'Weather', has_header: false, options: [] },
-      { type_key: 'grid', label: 'Grid', has_header: true, options: [] },
+      { type_key: 'weather', label: 'Weather', has_nav_buttons: false, options: [] },
+      { type_key: 'grid', label: 'Grid', has_nav_buttons: true, options: [] },
     ],
     saving: false,
     error: null,

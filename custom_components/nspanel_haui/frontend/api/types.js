@@ -54,7 +54,7 @@
  * @property {PanelCategory} category
  * @property {string} [icon]
  * @property {number} [page_id]
- * @property {boolean} [has_header]
+ * @property {boolean} [has_nav_buttons]
  * @property {PanelOption[]} [options]
  * @property {PanelOption[]} [item_options]
  */
@@ -111,7 +111,7 @@
  * @property {boolean} editable
  * @property {boolean} hub_driven
  * @property {number} [page_id]
- * @property {boolean} [has_header]
+ * @property {boolean} [has_nav_buttons]
  */
 
 /**

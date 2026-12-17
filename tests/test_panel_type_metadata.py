@@ -125,7 +125,7 @@ def test_headerless_page_components_have_no_header_buttons(type_key):
     (descriptor,) = [d for d in get_user_panel_type_descriptors() if d["type_key"] == type_key]
     components = descriptor["components"]
 
-    assert descriptor["has_header"] is False
+    assert descriptor["has_nav_buttons"] is False
     assert [c["name"] for c in components if c["name"].startswith("bFnc")] == []
     ids = [c["id"] for c in components]
     assert len(ids) == len(set(ids))

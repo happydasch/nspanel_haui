@@ -181,6 +181,11 @@ a change to them is HMI and TFT work; the docs show the result
   A size or width per arm button, a colour worth setting per mode, and room for the
   label. (Discussion
   [#93](https://github.com/happydasch/nspanel_haui/discussions/93).)
+- **Alarm state line** — The alarm page's header carries the alarm state because
+  the page has no other place for it, so the **Title** set on that panel is never
+  shown ([Entity Panels](docs/user/panels/entities.md)). A body line under the
+  header would carry the state — the dots while a code is typed — and free the
+  header for the panel's name. A new widget in both HMIs and a compiled TFT.
 - **Keypad feedback and state colours** — The keypad carries one flat style: font
   size, background, digit colour. Missing are a pressed-state look, a tint by
   alarm state, a border or corner radius, a different style for `CLR`/`DEL`, and

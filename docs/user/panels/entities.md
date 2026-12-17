@@ -12,7 +12,8 @@ a row button — opens the same controls on top of it, under the key `popup_ligh
 popup's title is the name you set on the item that opened it.
 
 Every one of these panels shows only the controls its entity supports, shows **Unavailable** and hides
-the controls when the entity is, and takes the entity's name as its title.
+the controls when the entity is, and is titled with its **Title** — or, while that is empty, the
+entity's name.
 
 ## Light
 

@@ -139,6 +139,10 @@ class DeviceConfig:
     def get_panels(self, nav_only: bool) -> list[str]:
         return list(self.panels)
 
+    def get_panel(self, panel_id: Any) -> None:
+        """The fake holds no panels, so a navigate item falls back to its own name."""
+        return None
+
 
 class PageApp:
     """The app a page talks to: entities by id, a theme and recording controllers."""

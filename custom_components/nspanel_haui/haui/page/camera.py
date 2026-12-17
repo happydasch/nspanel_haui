@@ -222,7 +222,7 @@ class CameraPage(EntityBarMixin, HAUIPage):
         )
         item = self._resolve_panel_item(panel)
         self._entity_id = item.get_item_id() if item is not None else ""
-        self._title = panel.get_title(item.get_name() if item is not None else "")
+        self._title = self._panel_title(panel, item, self.translate("Camera"))
         self.set_title(self._title)
         # The stream belongs to the panel, not to a render: it is asked for once,
         # here, when the page that will show it is up. A start that asks for the

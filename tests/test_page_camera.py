@@ -388,6 +388,12 @@ def test_header_keeps_the_panel_title_when_it_has_one():
     assert 'tTitle.txt="Doorbell"' in app.cmds
 
 
+def test_header_names_the_page_when_the_panel_controls_no_camera():
+    app, _page = _show(item={})
+
+    assert 'tTitle.txt="Camera"' in app.cmds
+
+
 def test_the_picture_area_says_nothing_until_a_frame_arrives():
     """Neither the camera's name nor a word about waiting for it goes in the area."""
     app, _page = _show()

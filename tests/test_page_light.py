@@ -112,6 +112,12 @@ def test_empty_item_config_keeps_the_default_title():
     assert 'tTitle.txt="Light"' in app.cmds
 
 
+def test_a_saved_title_names_the_panel_instead_of_the_entity():
+    app, _page = _show(Entity("on", _attributes()), title="Desk")
+
+    assert 'tTitle.txt="Desk"' in app.cmds
+
+
 def test_unavailable_light_shows_a_note_and_hides_power():
     app, _page = _show(Entity("unavailable", {"restored": True}))
 

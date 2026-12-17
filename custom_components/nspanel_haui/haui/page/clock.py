@@ -76,6 +76,14 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                 description=_("Items to display at the bottom (6 max)."),
                 section=_("Items"),
             ),
+            PageOption(
+                key="icon_background",
+                kind="bool",
+                default=True,
+                label=_("Icon background"),
+                description=_("Draw a plate behind the shortcut icons, so they stand out."),
+                section=_("Items"),
+            ),
             entry_option(
                 "info_items",
                 _("Top line"),
@@ -110,28 +118,30 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         t_date=Component(3, "tDate"),
         t_icon=Component(4, "tIcon"),
         t_top=Component(5, "tTop"),
-        btn_entity_1=Component(6, "bEntity1"),
-        btn_entity_2=Component(7, "bEntity2"),
-        btn_entity_3=Component(8, "bEntity3"),
-        btn_entity_4=Component(9, "bEntity4"),
-        btn_entity_5=Component(10, "bEntity5"),
-        btn_entity_6=Component(11, "bEntity6"),
-        # the reading under each button, in the same order
-        t_entity_1=Component(12, "tEntity1"),
-        t_entity_2=Component(13, "tEntity2"),
-        t_entity_3=Component(14, "tEntity3"),
-        t_entity_4=Component(15, "tEntity4"),
-        t_entity_5=Component(16, "tEntity5"),
-        t_entity_6=Component(17, "tEntity6"),
-        # the hotspot over each button and its label: the display reports it as the tap
-        ovl_entity_1=Component(18, "oEntity1"),
-        ovl_entity_2=Component(19, "oEntity2"),
-        ovl_entity_3=Component(20, "oEntity3"),
-        ovl_entity_4=Component(21, "oEntity4"),
-        ovl_entity_5=Component(22, "oEntity5"),
-        ovl_entity_6=Component(23, "oEntity6"),
         # the second reading line, in font 1 under tTop
-        t_top_small=Component(24, "tTopSmall"),
+        t_top_small=Component(6, "tTopSmall"),
+        # the plate behind the shortcut row, a plain fill the page shows with its icons
+        t_back=Component(7, "tBack"),
+        btn_entity_1=Component(8, "bEntity1"),
+        btn_entity_2=Component(9, "bEntity2"),
+        btn_entity_3=Component(10, "bEntity3"),
+        btn_entity_4=Component(11, "bEntity4"),
+        btn_entity_5=Component(12, "bEntity5"),
+        btn_entity_6=Component(13, "bEntity6"),
+        # the reading under each button, in the same order
+        t_entity_1=Component(14, "tEntity1"),
+        t_entity_2=Component(15, "tEntity2"),
+        t_entity_3=Component(16, "tEntity3"),
+        t_entity_4=Component(17, "tEntity4"),
+        t_entity_5=Component(18, "tEntity5"),
+        t_entity_6=Component(19, "tEntity6"),
+        # the hotspot over each button and its label: the display reports it as the tap
+        ovl_entity_1=Component(20, "oEntity1"),
+        ovl_entity_2=Component(21, "oEntity2"),
+        ovl_entity_3=Component(22, "oEntity3"),
+        ovl_entity_4=Component(23, "oEntity4"),
+        ovl_entity_5=Component(24, "oEntity5"),
+        ovl_entity_6=Component(25, "oEntity6"),
     )
 
     # The weather icon the cycle cards refresh once their text is drawn.
@@ -172,6 +182,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
     def prepare(self) -> None:
         self._show_notifications = True
         self._show_weather = True
+        self._show_icon_background = True
         self._temp_unit = "°C"
         self._weather_icons_mode = "color"
         self._light_background = False
@@ -240,6 +251,14 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         self.listen_items(self._date_items, self._render_cycle_card)
         # notification (shares t_icon with the weather icon)
         self._show_notifications = self.option(panel, "show_notifications")
+        # setting: icon_background. The plate sits under the shortcut row, so it takes the
+        # picture's tone like the buttons and starts hidden: it appears with the first
+        # shortcut, not on a panel that shows none.
+        self._show_icon_background = self.option(panel, "icon_background")
+        self.set_component_back_color(
+            self.COMPONENTS.t_back, background_fill(self._background_variant)
+        )
+        self.hide_component(self.COMPONENTS.t_back)
         # Pre-register the item buttons so config_panel wires their callbacks;
         # update_items() sets their state. The page's ground is a picture, so the
         # buttons take that picture's own tone instead of a card's: a card would
@@ -339,6 +358,7 @@ class ClockPage(CycleCardsMixin, HAUIPage):
         self._items = items
         # item buttons
         total_items = len(self._items)
+        shown = False
         for i in range(self.NUM_ENTITIES):
             visible = False
             icon = ""
@@ -381,6 +401,13 @@ class ClockPage(CycleCardsMixin, HAUIPage):
                 no_color=True,
             )
             self.update_function_component(overlay.name)
+            shown = shown or visible
+        # The plate is shown as soon as one shortcut icon is, and goes with the last one:
+        # a panel with nothing on the row keeps the picture bare.
+        if self._show_icon_background and shown:
+            self.show_component(self.COMPONENTS.t_back)
+        else:
+            self.hide_component(self.COMPONENTS.t_back)
 
     def _refresh_notif(self) -> None:
         """Show the notification bell on t_icon, or fall back to the weather icon."""

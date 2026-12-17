@@ -158,6 +158,38 @@ def _show(monkeypatch, *, render_cards=False, **panel_config):
     return page
 
 
+def _plate(page) -> str:
+    """The last word on the shortcut plate's visibility."""
+    return [cmd for cmd in page.cmds if cmd.startswith("vis tBack,")][-1]
+
+
+def test_the_plate_behind_the_shortcuts_appears_with_the_first_icon(monkeypatch):
+    page = _show(monkeypatch, items=[{"item": "light.kitchen"}])
+
+    assert _plate(page) == "vis tBack,1"
+    # the row and its plate are one surface on the picture, so both take its tone
+    assert "tBack.bco=6339" in page.cmds
+
+
+def test_the_plate_stays_away_while_the_row_is_empty(monkeypatch):
+    page = _show(monkeypatch, item={"item": "weather.home"})
+
+    assert _plate(page) == "vis tBack,0"
+
+
+def test_a_skipped_shortcut_leaves_the_plate_away(monkeypatch):
+    page = _show(monkeypatch, items=[{"item": "skip"}])
+
+    assert _plate(page) == "vis tBack,0"
+
+
+def test_the_plate_can_be_switched_off_for_a_row_of_icons(monkeypatch):
+    page = _show(monkeypatch, items=[{"item": "light.kitchen"}], icon_background=False)
+
+    assert _plate(page) == "vis tBack,0"
+    assert "vis bEntity1,1" in page.cmds
+
+
 @pytest.mark.parametrize("weather", [None, {"item": "weather.home"}])
 def test_items_fill_bottom_buttons_in_order(monkeypatch, weather):
     page = _show(

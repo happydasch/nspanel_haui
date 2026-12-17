@@ -23,8 +23,25 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   **Small line** under it draws up to 2 entries of its own in font 1, so the clock reads four values
   above the time ([Clock](docs/user/panels/backgrounds.md#clock))
 - Display: TFT **1.2.5** carries the Clock panel's **Small line** — the second entry line under its top
-  line — as a widget of both models, so a panel on an older display has no place to draw it
+  line — and the plate behind its shortcut row, as widgets of both models, so a panel on an older
+  display has no place to draw them
   ([Background Panels](docs/user/panels/backgrounds.md#clock))
+- Display: the **Clock** panel's shortcut row can carry an **Icon background** — a plate behind the
+  icons so they stand out from the picture. It appears as soon as one shortcut is shown and goes with
+  the last one ([Clock](docs/user/panels/backgrounds.md#clock))
+- Grid: an item's **Confirm action** asks before the tile's own toggle, press or action runs, and its
+  power button asks the same way, so a tile that changes something cannot be triggered by a stray tap
+  ([Grouping Panels](docs/user/panels/grouping.md#how-it-behaves))
+
+### Fixed
+
+- Panels: the **Title** is the header text — a light, cover, fan, climate, media or vacuum panel keeps
+  the title you set instead of showing the entity's name over it, and an empty title shows the entity's
+  name, then the panel type's name
+  ([Panels](docs/user/editor/panels.md#the-panel-editor),
+  [#145](https://github.com/happydasch/nspanel_haui/issues/145))
+- Popups: an entity popup is titled after the item that opened it, its **Name** when one is set and the
+  entity's name otherwise ([Items](docs/user/editor/items.md#fields))
 
 ## [0.6.3] — 2026-12-10
 

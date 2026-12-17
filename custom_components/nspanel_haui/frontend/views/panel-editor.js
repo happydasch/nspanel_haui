@@ -222,7 +222,7 @@ class PanelEditor extends HauiDialog {
             control: html`<input id="fld-title" name="title" class="haui-input"
               .value=${ep.data.title || ''}
               @input=${(event) => this._setPanelValue('title', event.target.value)} />`,
-            hint: t('Title shown on the panel header. Falls back to the panel type name if left empty.'),
+            hint: t('Title shown on the panel header. Empty shows the entity name, or the panel type name.'),
           })}
 
           ${getPanelOptionGroups(descriptor).map(group => {

@@ -123,6 +123,9 @@ THEME_ATTRS: Attrs = {
         # The clock's second reading line is compiled white like ``tTop``, and the hub
         # recolours it before its first frame too.
         "tTopSmall": _READING_TEXT,
+        # The plate behind the shortcut row carries the same picture tone as the row it
+        # backs; the hub repaints it with the resolved background at render.
+        "tBack": _PICTURE_ROW,
         **{name: _PICTURE_ROW for name in _numbered("bEntity{n}", 6)},
         **{name: _PICTURE_ROW for name in _numbered("tEntity{n}", 6)},
     },

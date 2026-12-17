@@ -9,7 +9,7 @@ from custom_components.nspanel_haui.haui.abstract.haui_event import HAUIEvent
 from custom_components.nspanel_haui.haui.abstract.haui_item import HAUIItem
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
 from custom_components.nspanel_haui.haui.mapping.color import Theme, active_tile_color
-from custom_components.nspanel_haui.haui.mapping.const import NotifEvent
+from custom_components.nspanel_haui.haui.mapping.const import NotifEvent, PopupPanelKey
 from custom_components.nspanel_haui.haui.mapping.icons import ICO_NAV_MESSAGE, ICO_SLEEP
 from custom_components.nspanel_haui.haui.page.grid import GridPage
 from custom_components.nspanel_haui.haui.utils.color import parse_color_value
@@ -261,3 +261,104 @@ def test_a_waiting_notification_borrows_the_idle_slot_and_hands_it_back() -> Non
     notifications.pending = False
     page.process_event(HAUIEvent(NotifEvent.NOTIF_REMOVE, {}))
     assert f'bFncLSec.txt="{ICO_SLEEP}"' in app.cmds
+
+
+def _grid_with(entry: dict, entities: dict[str, Entity] | None = None) -> tuple[PageApp, GridPage]:
+    """A one-tile grid showing ``entry``."""
+    app = PageApp(entities or {"switch.fan": Entity("off", {"friendly_name": "Fan"})})
+    page = GridPage(app, {"page_id": 9})
+    page.set_panel(HAUIPanel(app, {"type": "grid", "items": [entry]}))
+    return app, page
+
+
+def _tap_tile(page: GridPage) -> None:
+    page.callback_grid_entries(None, GridPage.COMPONENTS.g1_ovl)
+
+
+def test_a_confirming_tile_asks_before_its_action_runs() -> None:
+    """``confirm_action`` turns the tile's tap into a question."""
+    app, page = _grid_with({"item": "switch.fan", "confirm_action": True})
+    fan = app.entities["switch.fan"]
+
+    _tap_tile(page)
+
+    key, kwargs = app.navigation.opened[-1]
+    assert key == PopupPanelKey.POPUP_NOTIFY
+    assert kwargs["title"] == "Fan"
+    assert kwargs["btn_left"] == "Cancel"
+    assert kwargs["btn_right"] == "Confirm"
+    assert kwargs["notification"]
+    assert fan.calls == []
+
+    kwargs["button_callback_fnc"](False, True)
+
+    assert [call[0] for call in fan.calls] == ["toggle"]
+
+
+def test_cancelling_the_question_runs_nothing() -> None:
+    app, page = _grid_with({"item": "switch.fan", "confirm_action": True})
+    fan = app.entities["switch.fan"]
+
+    _tap_tile(page)
+    _, kwargs = app.navigation.opened[-1]
+    kwargs["button_callback_fnc"](True, False)
+
+    assert fan.calls == []
+    assert app.services == []
+
+
+def test_a_tile_without_confirm_action_acts_at_once() -> None:
+    app, page = _grid_with({"item": "switch.fan"})
+
+    _tap_tile(page)
+
+    assert [call[0] for call in app.entities["switch.fan"].calls] == ["toggle"]
+    assert app.navigation.opened == []
+
+
+def test_the_power_button_of_a_confirming_tile_asks_first_too() -> None:
+    """A tile with both options asks once, then switches what the press meant."""
+    app, page = _grid_with(
+        {"item": "switch.fan", "show_power_button": True, "confirm_action": True}
+    )
+    fan = app.entities["switch.fan"]
+
+    page.callback_power_buttons(None, GridPage.COMPONENTS.g1_power)
+
+    key, kwargs = app.navigation.opened[-1]
+    assert key == PopupPanelKey.POPUP_NOTIFY
+    assert fan.calls == []
+
+    kwargs["button_callback_fnc"](False, True)
+
+    assert [call[0] for call in fan.calls] == ["turn_on"]
+
+
+def test_an_item_action_asks_before_its_service_runs() -> None:
+    app, page = _grid_with({"item": "action:light.turn_on", "confirm_action": True})
+
+    _tap_tile(page)
+
+    key, kwargs = app.navigation.opened[-1]
+    assert key == PopupPanelKey.POPUP_NOTIFY
+    assert app.services == []
+
+    kwargs["button_callback_fnc"](False, True)
+
+    assert [service for service, _ in app.services] == ["light/turn_on"]
+
+
+@pytest.mark.parametrize(
+    ("entry", "opened"),
+    [
+        ({"item": "light.lamp", "confirm_action": True}, PopupPanelKey.POPUP_LIGHT),
+        ({"item": "navigate:home", "confirm_action": True}, "home"),
+    ],
+)
+def test_opening_a_popup_or_panel_never_asks(entry: dict, opened: str) -> None:
+    """Only a tile's own action asks; a popup or a navigation is no action."""
+    app, page = _grid_with(entry, {"light.lamp": Entity("on", {"friendly_name": "Lamp"})})
+
+    _tap_tile(page)
+
+    assert [key for key, _ in app.navigation.opened] == [opened]

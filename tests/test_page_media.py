@@ -107,6 +107,9 @@ class _MediaItem:
     def get_item_attr(self, attr, default=None):
         return self.attrs.get(attr, default)
 
+    def get_name(self):
+        return self.attrs.get("friendly_name", "")
+
     def get_icon(self):
         return "icon"
 

@@ -172,10 +172,7 @@ class LightPage(PresetButtonsMixin, HAUIPage):
         self._brightness_presets = self.read_presets(panel, "brightness_presets")
         self._color_temp_presets = self.read_presets(panel, "color_temp_presets")
         # set title
-        title = panel.get_title(self.translate("Light"))
-        if item is not None:
-            title = item.get_name() or title
-        self._title = title
+        self._title = self._panel_title(panel, item, self.translate("Light"))
 
     def render_panel(self, panel: HAUIPanel) -> None:
         # set basic panel info

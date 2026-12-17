@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from ..abstract.component import Component, ComponentRegistry
@@ -67,6 +68,12 @@ class GridPage(PagedItemsMixin, HAUIPage):
                 kind="bool",
                 label=_("Show power button"),
                 description=_("Show a power button that switches the item or runs its action."),
+            ),
+            PageOption(
+                key="confirm_action",
+                kind="bool",
+                label=_("Confirm action"),
+                description=_("Ask before the item's action runs."),
             ),
         ],
         options=[
@@ -368,9 +375,9 @@ class GridPage(PagedItemsMixin, HAUIPage):
             elif (
                 haui_item.get_item_type() == "media_player" and not self.is_item_active(haui_item)
             ) or state == "off":
-                self.turn_on_item(haui_item)
+                self.run_item_action(haui_item, partial(self.turn_on_item, haui_item))
             else:
-                self.turn_off_item(haui_item)
+                self.run_item_action(haui_item, partial(self.turn_off_item, haui_item))
 
     def callback_grid_entries(self, event: HAUIEvent, component: Component) -> None:
         if component not in self._active_items:

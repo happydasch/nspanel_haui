@@ -290,12 +290,14 @@ LAYOUT: dict[str, dict[str, Rect]] = {
         # The clock's two reading lines, stacked at the page's left edge: the entries of
         # "Top line" in font 2 and those of "Small line" in font 1. The time block fills
         # the page between them and the date, and the weather icon sits in the top-right
-        # corner.
+        # corner. ``tBack`` is the plate behind the shortcut row: it spans the visible
+        # width and wraps the buttons and their labels.
         "tTop": (MARGIN, 10, 340, 48),
         "tTopSmall": (MARGIN, 52, 340, 32),
-        "tTime": (MARGIN, 75, CONTENT_W, 140),
-        "tDate": (MARGIN, 215, CONTENT_W, 32),
+        "tTime": (MARGIN, 70, CONTENT_W, 140),
+        "tDate": (MARGIN, 210, CONTENT_W, 32),
         "tIcon": (370, 0, 72, 72),
+        "tBack": (0, 245, VISIBLE_W, 72),
         **_six_buttons("bEntity", 250),
         **_entity_labels(250),
         **_entity_overlays(250),

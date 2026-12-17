@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
+from functools import partial
 from typing import TYPE_CHECKING, Any, ClassVar, TypeGuard
 
 if TYPE_CHECKING:
@@ -17,7 +18,7 @@ from ..abstract.haui_event import HAUIEvent
 from ..abstract.haui_item import HAUIItem
 from ..abstract.haui_panel import HAUIPanel
 from ..mapping.color import tft_supports_foreground_globals
-from ..mapping.const import NotifEvent, PopupPanelKey
+from ..mapping.const import InternalItemType, NotifEvent, PopupPanelKey
 from ..utils.item import power_service
 from ..utils.text import TextBox, fit_line, text_width
 from .mixins.component_mixin import ComponentMixin
@@ -500,10 +501,12 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         return self._make_item({"item": entity_id}) if entity_id else None
 
     def _panel_title(self, panel: HAUIPanel, item: HAUIItem | None, default: str) -> str:
-        """Returns the panel title, falling back to the item's friendly name.
+        """Returns the panel title, the entity's name standing in for an empty one.
 
-        An explicit panel title is overridden by the item's friendly name, so
-        panels controlling one entity are titled after it.
+        The panel's own title wins: it is the header text the user set, and a
+        panel that controls one entity is still named by it. Without a title, such
+        a panel is titled after its item - the name set on the item that opened a
+        popup - and the page type's name is the last fallback.
 
         Args:
             panel: The panel to title.
@@ -514,10 +517,8 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         Returns:
             str: Title
         """
-        title = panel.get_title(default)
-        if item is not None:
-            title = item.get_item_attr("friendly_name", title)
-        return title
+        item_name = item.get_name() if item is not None else ""
+        return panel.get_title(item_name or default)
 
     def _resolve_panel_item(self, panel: HAUIPanel) -> HAUIItem | None:
         """Resolve the single entity item a panel controls.
@@ -592,8 +593,58 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
             navigation.open_panel(popup_name, **kwargs)
         # execute default
         else:
-            self.log(f"Executing item {item.get_name()} - {item_type}")
-            item.execute()
+            self.run_item_action(item, partial(self._run_item, item))
+
+    def _run_item(self, item: HAUIItem) -> None:
+        """Executes the item itself: a toggle, a press or a service.
+
+        Args:
+            item (HAUIItem): item
+        """
+        self.log(f"Executing item {item.get_name()} - {item.get_item_type()}")
+        item.execute()
+
+    def run_item_action(self, item: HAUIItem, action: Callable[[], None]) -> None:
+        """Runs ``action`` now, or after the confirmation question when ``item`` asks.
+
+        The question is the notification popup's two-button form: Confirm runs
+        ``action``, Cancel closes and runs nothing.
+
+        Args:
+            item (HAUIItem): item the action belongs to
+            action (Callable[[], None]): what the press runs
+        """
+        if not self._asks_confirmation(item):
+            action()
+            return
+
+        def _on_answer(btn_left: bool, btn_right: bool) -> None:
+            if btn_right:
+                action()
+
+        navigation = self.app.controller["navigation"]
+        navigation.open_panel(
+            PopupPanelKey.POPUP_NOTIFY,
+            icon=item.get_icon(),
+            title=item.get_name(),
+            notification=self.translate("Are you sure?"),
+            btn_left=self.translate("Cancel"),
+            btn_right=self.translate("Confirm"),
+            button_callback_fnc=_on_answer,
+        )
+
+    @staticmethod
+    def _asks_confirmation(item: HAUIItem) -> bool:
+        """Whether ``item`` asks before its action runs (``confirm_action``).
+
+        Args:
+            item (HAUIItem): item
+        """
+        if not item.get("confirm_action", False):
+            return False
+        if item.is_internal():
+            return item.get_internal_type() == InternalItemType.ACTION
+        return True
 
     def turn_on_item(self, item: HAUIItem) -> None:
         """Turns on the given item: turn_on, or its own action without one.

@@ -159,6 +159,9 @@ def _clock() -> dict[str, Rect]:
             "tTopSmall": (10, 52, 210, 32),
             "tTime": (0, 154, WIDTH, 118),
             "tDate": (0, 268, WIDTH, 32),
+            # The plate behind the two shortcut rows: full width, from above the first
+            # row of buttons to the page's lower edge.
+            "tBack": (0, 329, WIDTH, 145),
         }
     )
     _entity_rows(layout, (335, 400))

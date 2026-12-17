@@ -1110,8 +1110,8 @@ def test_a_card_render_never_moves_the_live_display(session, env):
     result = _run(env, session.async_render(card))
 
     assert result["page"] == LIGHT_PAGE_ID
-    # The light page titles itself with the entity's name, as on the panel.
-    assert 'tTitle.txt="Lamp"' in result["commands"]
+    # The light page is titled as its panel config says, as on the panel.
+    assert 'tTitle.txt="Desk"' in result["commands"]
     assert navigation.panel is live_panel
     assert session.messages == []
 
@@ -1149,7 +1149,7 @@ def test_a_card_render_interrupted_by_the_apps_stop_ends_with_what_was_drawn(
     result = render.result(timeout=5)
 
     assert result["page"] == LIGHT_PAGE_ID
-    assert 'tTitle.txt="Lamp"' in result["commands"]
+    assert 'tTitle.txt="Desk"' in result["commands"]
 
 
 def test_a_slow_weather_forecast_does_not_block_the_virtual_app_worker(session, env):

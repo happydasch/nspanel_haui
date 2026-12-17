@@ -62,6 +62,26 @@ def test_editor_panel_controls_configured_item():
     assert entity.calls == [("set_temperature", {"temperature": 21.5})]
 
 
+def test_a_saved_title_names_the_panel_instead_of_the_entity():
+    """The header is the Title the panel is saved with; the entity name is its fallback."""
+    app, _page = _show(_climate(), title="Hall Thermostat")
+
+    assert 'tTitle.txt="Hall Thermostat"' in app.cmds
+
+
+def test_a_popup_is_titled_after_the_item_that_opened_it():
+    entity = _climate()
+    app = PageApp({"climate.living": entity})
+    panel = HAUIPanel(app, {"type": "climate"})
+    panel.apply_kwargs(
+        {"item": "climate.living", "item_id": "climate.living", "name": "Hall Thermostat"}
+    )
+    page = ClimatePage(app, {"page_id": 16})
+    page.set_panel(panel)
+
+    assert 'tTitle.txt="Hall Thermostat"' in app.cmds
+
+
 def test_popup_controls_item_passed_by_id():
     entity = _climate()
     app = PageApp({"climate.living": entity})

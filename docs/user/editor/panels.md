@@ -54,11 +54,11 @@ Selecting a panel opens its editor in a sidebar.
 | **Long press to go back** | Clock, ClockTwo and Weather only: hold anywhere for about a second to go back. Default: off. |
 | **Color theme** | Colours for this panel only; empty follows the device theme. |
 
-A panel that controls a single entity, such as a light or cover panel, shows the entity's name instead
-of its title; an empty title shows the panel type's name, e.g. *Grid*. Of the standard fields, only
-**Type** and **Title** sit above the **Advanced** section; between them the **Configuration** section
-holds the options of the panel type. Every section starts folded, and one opens by itself when a field
-inside it is the reason **Save** is disabled.
+**Title** is the header text. A panel that controls a single entity, such as a light or cover panel,
+shows the entity's name while its title is empty; on any other panel an empty title shows the panel
+type's name, e.g. *Grid*. Of the standard fields, only **Type** and **Title** sit above the **Advanced**
+section; between them the **Configuration** section holds the options of the panel type. Every section
+starts folded, and one opens by itself when a field inside it is the reason **Save** is disabled.
 
 - **Preview** follows every unsaved change; **Items** lists the panel's items with their count and
   lets you edit or reorder them.

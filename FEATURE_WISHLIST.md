@@ -261,6 +261,13 @@ Unscheduled candidates remain here until they are selected for a release.
   Home Assistant entity, let it switch its built-in relay instead while Home
   Assistant is unreachable, so the button keeps working during an outage.
   Opt-in, and only on panels whose relay is safe for the connected load.
+- **Physical relay status lines** — Two lines at the bottom of every page showing
+  what the panel's own relays are doing, so a press on a hardware button is
+  confirmed on the screen and not only at the load. Done: a relay that is on
+  shows on every page, both sides, in a colour the theme keeps readable, and the
+  lines take no room from a page that has none to spare.
+  ([#146](https://github.com/happydasch/nspanel_haui/issues/146),
+  [discussion #147](https://github.com/happydasch/nspanel_haui/discussions/147))
 
 ### Climate
 

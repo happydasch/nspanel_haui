@@ -13,6 +13,10 @@ BACKGROUNDS = {
     "dog_1": 11,
     "dog_2": 12,
     "cat": 13,
+    "spring_night": 14,
+    "summer_night": 15,
+    "autumn_night": 16,
+    "winter_night": 17,
 }
 
 
@@ -30,6 +34,10 @@ BACKGROUND_VARIANTS = {
     "dog_1": "dark",
     "dog_2": "dark",
     "cat": "dark",
+    "spring_night": "dark",
+    "summer_night": "dark",
+    "autumn_night": "dark",
+    "winter_night": "dark",
 }
 
 #: The tone of each contrast variant's own picture, in the display's RGB565.

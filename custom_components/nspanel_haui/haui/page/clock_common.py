@@ -24,6 +24,10 @@ BACKGROUND_CHOICES = [
     ("dog_1", _("Dog 1")),
     ("dog_2", _("Dog 2")),
     ("cat", _("Cat")),
+    ("spring_night", _("Spring Night")),
+    ("summer_night", _("Summer Night")),
+    ("autumn_night", _("Autumn Night")),
+    ("winter_night", _("Winter Night")),
 ]
 
 

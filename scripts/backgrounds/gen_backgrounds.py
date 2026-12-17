@@ -5,6 +5,10 @@ cover-cropped PNG per orientation to ``nextion/images/bkg/<orientation>/`` (480x
 landscape, 320x480 portrait). The output name is the source stem, which must match the
 key in ``haui/mapping/background.py`` (``system`` is the ``modern`` picture).
 
+A picture in ``nextion/src_images/bkg/<orientation>/`` is composed for that orientation
+alone, so art drawn as both a landscape and a portrait scene keeps both compositions;
+a picture directly in ``nextion/src_images/bkg/`` is cropped to each.
+
 Those PNGs are what both HMIs import as picture resources and what
 ``gen_virtual_layout`` renders the editor's preview pictures from, so a tile that is
 not the render of its source is a display and a preview running different artwork.
@@ -55,6 +59,11 @@ OVERRIDES: dict[str, dict] = {
     "summer": {"dim": 0.4},
     "autumn": {"dim": 0.4},
     "winter": {"focus": (0.5, 0.56), "dim": 0.4},
+    # The night scenes are drawn dark already, like the gradient pictures above.
+    "spring_night": {"dim": 0.0},
+    "summer_night": {"dim": 0.0},
+    "autumn_night": {"dim": 0.0},
+    "winter_night": {"dim": 0.0},
 }
 
 
@@ -78,36 +87,69 @@ def _label(path: Path) -> str:
     return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
 
 
-def render(source: Path) -> dict[str, Image.Image]:
-    """Every orientation's tile, rendered from ``source``.
+def _pictures(folder: Path) -> dict[str, Path]:
+    """Every source picture directly in ``folder``, by stem."""
+    return {
+        path.stem: path
+        for path in sorted(folder.iterdir())
+        if path.is_file() and path.suffix.lower() in SOURCE_SUFFIXES
+    }
+
+
+def sources() -> dict[str, dict[str, Path]]:
+    """The source picture of every background key, per orientation.
+
+    A picture in ``SRC_DIR`` is the artwork of both orientations and is cover-cropped
+    to each. A picture in ``SRC_DIR/<orientation>/`` is composed for that orientation
+    alone and wins over the shared one, which is how art that is drawn as a landscape
+    *and* a portrait scene keeps both compositions instead of cropping one.
+    """
+    found: dict[str, dict[str, Path]] = {}
+    for key, path in _pictures(SRC_DIR).items():
+        found[key] = {orientation: path for orientation in SIZES}
+    for orientation in SIZES:
+        folder = SRC_DIR / orientation
+        if not folder.is_dir():
+            continue
+        for key, path in _pictures(folder).items():
+            found.setdefault(key, {})[orientation] = path
+    return found
+
+
+def render(key: str) -> dict[str, Image.Image]:
+    """Every orientation's tile of a key's source, rendered from the picture it has.
 
     Compared by pixels, never by encoded bytes: the pixels are the artwork, while
     the bytes depend on the zlib build (Pillow 11, 12 and 13 write one of these
     tiles 1 byte apart at identical pixels), so bytes compare unequal on another
     machine with nothing changed. The pixels are the same on all three.
     """
-    opts = OVERRIDES.get(source.stem, {})
+    opts = OVERRIDES.get(key, {})
     focus = opts.get("focus", (0.5, 0.5))
     alpha = opts.get("dim", DIM_ALPHA)
-    img = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
-    return {o: dim(cover_crop(img, size, focus), alpha) for o, size in SIZES.items()}
+    pictures = sources()[key]
+    tiles: dict[str, Image.Image] = {}
+    for orientation, size in SIZES.items():
+        img = ImageOps.exif_transpose(Image.open(pictures[orientation])).convert("RGB")
+        tiles[orientation] = dim(cover_crop(img, size, focus), alpha)
+    return tiles
 
 
-def write(source: Path) -> None:
-    """Write every orientation's tile next to the source's stem."""
-    for orientation, tile in render(source).items():
-        out = OUT_DIR / orientation / f"{source.stem}.png"
+def write(key: str) -> None:
+    """Write every orientation's tile of a key."""
+    for orientation, tile in render(key).items():
+        out = OUT_DIR / orientation / f"{key}.png"
         out.parent.mkdir(parents=True, exist_ok=True)
         tile.save(out, optimize=True)
         width, height = SIZES[orientation]
         print(f"{_label(out)}  {width}x{height}")
 
 
-def check(source: Path) -> list[str]:
-    """Problems with a source's committed tiles: each must be its current render."""
+def check(key: str) -> list[str]:
+    """Problems with a key's committed tiles: each must be its current render."""
     problems = []
-    for orientation, tile in render(source).items():
-        out = OUT_DIR / orientation / f"{source.stem}.png"
+    for orientation, tile in render(key).items():
+        out = OUT_DIR / orientation / f"{key}.png"
         if not out.exists():
             problems.append(f"missing {_label(out)}")
             continue
@@ -122,7 +164,9 @@ def check(source: Path) -> list[str]:
                 f"its source renders {tile.width}x{tile.height}"
             )
         elif committed.tobytes() != tile.tobytes():
-            problems.append(f"{_label(out)} is not the current render of {_label(source)}")
+            problems.append(
+                f"{_label(out)} is not the current render of {_label(sources()[key][orientation])}"
+            )
     return problems
 
 
@@ -133,17 +177,17 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true", help="fail when a committed tile is not its source's render"
     )
     args = parser.parse_args(argv)
-    sources = sorted(p for p in SRC_DIR.iterdir() if p.suffix.lower() in SOURCE_SUFFIXES)
+    keys = sorted(sources())
     if args.only:
-        sources = [p for p in sources if p.stem in args.only]
-    if not sources:
+        keys = [key for key in keys if key in args.only]
+    if not keys:
         raise SystemExit(f"no source pictures found in {SRC_DIR}")
     problems: list[str] = []
-    for source in sources:
+    for key in keys:
         if args.check:
-            problems += check(source)
+            problems += check(key)
         else:
-            write(source)
+            write(key)
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:

@@ -29,6 +29,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Display: the **Clock** panel's shortcut row can carry an **Icon background** — a plate behind the
   icons so they stand out from the picture. It appears as soon as one shortcut is shown and goes with
   the last one ([Clock](docs/user/panels/backgrounds.md#clock))
+- Display: **Spring Night**, **Summer Night**, **Autumn Night** and **Winter Night** join the
+  background pictures beside their day scenes, and each of the eight is drawn for the landscape and
+  the portrait screen ([Background pages](docs/user/editor/themes.md#background-pages))
 - Grid: an item's **Confirm action** asks before the tile's own toggle, press or action runs, and its
   power button asks the same way, so a tile that changes something cannot be triggered by a stray tap
   ([Grouping Panels](docs/user/panels/grouping.md#how-it-behaves))

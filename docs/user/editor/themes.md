@@ -57,6 +57,13 @@ palette so text and icons stay readable.
 | Light Color | `light` | Light |
 | Modern, Cool Glow, Warm Glow, Dusk, Spring, Summer, Autumn, Winter | `modern`, `cool_glow`, `warm_glow`, `dusk`, `spring`, `summer`, `autumn`, `winter` | Dark |
 | Dog 1, Dog 2, Cat | `dog_1`, `dog_2`, `cat` | Dark |
+| Spring Night, Summer Night, Autumn Night, Winter Night | `spring_night`, `summer_night`, `autumn_night`, `winter_night` | Dark |
+
+**Spring**, **Summer**, **Autumn** and **Winter** draw their season by day; **Spring Night**,
+**Summer Night**, **Autumn Night** and **Winter Night** draw the same scene after dark, with the moon
+where the day picture has the sun. Each of the eight is drawn for the landscape screen and for the
+portrait one, so a rotated panel shows the same scene composed for its own screen rather than a crop
+of the other.
 
 **Dark Color** and **Light Color** are the display's plain fills: `#1b1b1b` and `#f5f5f0`. The
 picture is part of the display firmware, not a theme colour, so these panels use the built-in colours

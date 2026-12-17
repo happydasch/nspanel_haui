@@ -58,7 +58,10 @@ Selecting a panel opens its editor in a sidebar.
 shows the entity's name while its title is empty; on any other panel an empty title shows the panel
 type's name, e.g. *Grid*. Of the standard fields, only **Type** and **Title** sit above the **Advanced**
 section; between them the **Configuration** section holds the options of the panel type. Every section
-starts folded, and one opens by itself when a field inside it is the reason **Save** is disabled.
+starts folded, and one opens by itself when a field inside it is the reason **Save** is disabled. A
+field that only applies to one choice of another option is on the form beside that choice — the
+**Season** and **Day or night** selectors sit under a **Seasonal** **Background** only — and a value it
+holds is kept while the field is hidden.
 
 - **Preview** follows every unsaved change; **Items** lists the panel's items with their count and
   lets you edit or reorder them.

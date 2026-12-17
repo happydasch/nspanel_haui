@@ -51,6 +51,49 @@ BACKGROUND_VARIANTS = {
 BACKGROUND_FILLS = {"dark": 6339, "light": 63422}
 
 
+#: The background mode that follows the calendar and the sun instead of naming one
+#: picture: each season is drawn by day and by night, so the panel shows the scene of
+#: the season it is in and the half of the day it is in.
+SEASONAL_BACKGROUND = "seasonal"
+
+#: Meteorological seasons by month, in the northern hemisphere: March to May is
+#: spring, June to August summer, September to November autumn, December to February
+#: winter.
+SEASON_BY_MONTH = {
+    1: "winter",
+    2: "winter",
+    3: "spring",
+    4: "spring",
+    5: "spring",
+    6: "summer",
+    7: "summer",
+    8: "summer",
+    9: "autumn",
+    10: "autumn",
+    11: "autumn",
+    12: "winter",
+}
+
+#: The season half a year away, which the southern hemisphere is in.
+OPPOSITE_SEASON = {
+    "winter": "summer",
+    "spring": "autumn",
+    "summer": "winter",
+    "autumn": "spring",
+}
+
+
+def season(month: int, *, southern: bool = False) -> str:
+    """Return the season of a month, ``southern`` being the half of the world it is in."""
+    name = SEASON_BY_MONTH[month]
+    return OPPOSITE_SEASON[name] if southern else name
+
+
+def seasonal_picture(name: str, *, day: bool) -> str:
+    """Return the picture of a season: its day scene, or the night scene of the same row."""
+    return name if day else f"{name}_night"
+
+
 def background_variant(background: str) -> str:
     """Return the contrast palette paired with a static page background."""
     return BACKGROUND_VARIANTS[background]

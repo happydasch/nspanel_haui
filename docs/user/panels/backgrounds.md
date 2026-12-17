@@ -21,7 +21,8 @@ two lines of readings you fill in.
 | **Item** | — | The weather entity. Its icon is the big one, and its temperature is the outside temperature. Optional; without one the panel shows the time, the date and your entries. |
 | **Top line** | — | Up to 2 entries on the line beside the weather icon, each an icon and a value. |
 | **Date line** | — | Up to 2 entries before the date, each an icon and a value. |
-| **Background** | Dark Color | **Dark Color**, **Light Color** or a decorative picture. |
+| **Background** | Dark Color | **Dark Color**, **Light Color**, a decorative picture or
+**Seasonal**. |
 | **Forecast type** | Off | **Off**, **Daily** or **Hourly**. A daily row is labelled with its weekday, an hourly row with the time. |
 | **Show weather** | On | Show the large weather icon. |
 | **Weather icon color** | Color | **Color** colours the icons by condition, **Monochrome** uses the text colour. |
@@ -134,9 +135,14 @@ letters sit a fixed small step off the page as a soft watermark, far from the ti
 
 ## Background
 
-Choose **Dark Color** (the default), **Light Color** or a decorative picture. Text and icons always use
-the colours that are readable on the picture the panel is drawn on. For a background that changes, for
-example at night, choose **Template…**; see
+Choose **Dark Color** (the default), **Light Color**, a decorative picture or **Seasonal**. Text and
+icons always use the colours that are readable on the picture the panel is drawn on.
+
+**Seasonal** follows the calendar instead of naming one picture: each season is drawn by day and by
+night, so the panel shows the day scene of the season it is in from sunrise to sunset and that
+season's night scene after dark, and it draws itself again when either changes. The season comes from
+the month and the half of the world Home Assistant is set up in. For a background that follows
+anything else, for example your own alarm, choose **Template…**; see
 [background pages](../editor/themes.md#background-pages) for all pictures and an example.
 
 ## Leaving these panels

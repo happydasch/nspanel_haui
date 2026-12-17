@@ -37,8 +37,8 @@ snapshot current, plus an info panel of pages you write or upload — carried on
 with the Fan panel, a value button beside every slider, the tilt on a cover's own slider and
 the vacuum page's rooms, and by **0.6.3** with a camera stream that keeps up with what moves,
 a snapshot in a notification's camera and the pages on a 10 px margin, and by **0.6.4** with
-Magyar, the Clock's second reading line and the tile that asks before it acts. What the rest of the
-cycle carries: the pages themselves — a graph, a
+Magyar, the Clock's second reading line, a day and night picture for every season and the tile
+that asks before it acts. What the rest of the cycle carries: the pages themselves — a graph, a
 diagnostics page, water heater and humidifier, an energy view — and a navigable idle page
 beside the disconnected-page behaviour, plus the options that make a panel feel finished.
 Other candidates remain in the open pool until selected for it.
@@ -120,7 +120,7 @@ a change to them is HMI and TFT work; the docs show the result
   themes page shows every background, and the normal generated-asset check
   fails while the gallery is stale.
 - **Refresh the pet pictures** — **Modern**, the four seasons and the three glow
-  tiles were redrawn in 0.6.1, but **Dog 1**, **Dog 2** and **Cat** still carry
+  tiles carry redrawn art, but **Dog 1**, **Dog 2** and **Cat** still carry
   their first-release crop and dim pass, though they are the look a panel with one
   of them shows most. Rework them — a new source where the picture no longer
   fits, a fresh crop and dim where it does — keeping every key and its palette.

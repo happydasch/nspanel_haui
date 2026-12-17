@@ -28,7 +28,7 @@ body:
       placeholder: |
         Integration: 0.6.4
         Firmware: 0.6.4
-        Display: 1.2.6 (required 1.2.6)
+        Display: 1.2.9 (required 1.2.9)
         Model: EU landscape
 
   - type: input
@@ -47,7 +47,7 @@ body:
     attributes:
       label: Display (TFT) version
       description: The **HAUI Display** entity, or the device report.
-      placeholder: "1.2.6"
+      placeholder: "1.2.9"
 
   - type: dropdown
     attributes:

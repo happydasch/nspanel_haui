@@ -1,13 +1,21 @@
 """Background choices and the picture each one draws."""
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 from PIL import Image
-from support.page_app import PageApp
+from support.page_app import Entity, PageApp
 
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
-from custom_components.nspanel_haui.haui.mapping.background import BACKGROUND_FILLS, BACKGROUNDS
+from custom_components.nspanel_haui.haui.mapping.background import (
+    BACKGROUND_FILLS,
+    BACKGROUNDS,
+    SEASONAL_BACKGROUND,
+    season,
+    seasonal_picture,
+)
 from custom_components.nspanel_haui.haui.mapping.color import Theme
 from custom_components.nspanel_haui.haui.page.clock import ClockPage
 from custom_components.nspanel_haui.haui.page.clock_common import (
@@ -26,6 +34,17 @@ def _page(page_cls, app: PageApp, background: dict | None = None):
     return page_cls(app, {"page_id": page_cls.DESCRIPTOR.page_id}), panel
 
 
+def _day(month: int, hour: int) -> datetime:
+    return datetime(2026, month, 15, hour, 0, tzinfo=timezone.utc)
+
+
+def _with_sun(app: PageApp, month: int, hour: int, *, up: bool = True) -> PageApp:
+    """A page app on a day the sun rises at 6 and sets at 20, at *hour*."""
+    app.now_at = _day(month, hour)
+    app.sun_times = {"sunrise": _day(month, 6), "sunset": _day(month, 20)}
+    return app
+
+
 def test_each_background_page_offers_the_pictures_the_tft_embeds() -> None:
     """The Background field names a picture of the display, the dark fill by default."""
     assert BACKGROUNDS["light"] == 2
@@ -33,13 +52,174 @@ def test_each_background_page_offers_the_pictures_the_tft_embeds() -> None:
         option = next(
             option for option in page_cls.DESCRIPTOR.options if option.key == "background"
         )
-        assert [key for key, _label in option.choices] == list(BACKGROUNDS)
+        assert [key for key, _label in option.choices] == [*BACKGROUNDS, SEASONAL_BACKGROUND]
         assert option.default == "dark"
 
         app = PageApp({})
         page, panel = _page(page_cls, app, {"background": "light"})
         page.prepare_page_load(panel)
         assert "system.vBackground.val=2" in app.cmds
+
+
+@pytest.mark.parametrize(
+    ("month", "hour", "southern", "picture"),
+    [
+        (4, 12, False, "spring"),
+        (4, 23, False, "spring_night"),
+        (7, 12, False, "summer"),
+        (10, 23, False, "autumn_night"),
+        (1, 12, False, "winter"),
+        (1, 12, True, "summer"),
+        (7, 23, True, "winter_night"),
+    ],
+)
+def test_a_seasonal_background_follows_the_month_and_the_sun(
+    month: int, hour: int, southern: bool, picture: str
+) -> None:
+    """**Seasonal** draws the season's own scene, by day or by night."""
+    for page_cls in PAGES:
+        app = _with_sun(PageApp({}), month, hour)
+        app.latitude = -33.9 if southern else 52.5
+        page, panel = _page(page_cls, app, {"background": SEASONAL_BACKGROUND})
+
+        commands = page.page_load_commands(panel)
+
+        assert commands[0] == f"system.vBackground.val={BACKGROUNDS[picture]}"
+
+
+def test_the_sun_entity_answers_where_the_sun_never_crosses_the_horizon() -> None:
+    """A polar day or night has no sunrise or sunset to compare, so the sun entity decides."""
+    for state, picture in (("above_horizon", "summer"), ("below_horizon", "summer_night")):
+        app = PageApp({"sun.sun": Entity(state, {})})
+        app.now_at = _day(7, 12)
+        page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND})
+
+        assert page.page_load_commands(panel)[0] == f"system.vBackground.val={BACKGROUNDS[picture]}"
+
+
+def test_a_seasonal_background_without_the_sun_entity_keeps_the_day_scene() -> None:
+    """The hub names the missing entity once instead of guessing the time of day."""
+    app = PageApp({})
+    app.now_at = _day(7, 12)
+    page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND})
+
+    assert page.page_load_commands(panel)[0] == f"system.vBackground.val={BACKGROUNDS['summer']}"
+    assert any("sun.sun" in line for line in app.logs)
+
+
+def test_a_seasonal_panel_is_shown_again_when_its_picture_changes() -> None:
+    """The panel follows the sun while it is on screen, and only then."""
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND})
+    page.set_panel(panel)
+    app.navigation.page = page
+
+    page._background_tick({})
+    assert app.navigation.opened == []
+
+    app.now_at = _day(4, 21)
+    page._background_tick({})
+    assert app.navigation.opened == [(panel.id, {"force": True})]
+
+
+def test_a_seasonal_panel_that_is_not_on_screen_is_not_shown_again() -> None:
+    """A page nobody looks at resolves its picture the next time it opens."""
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND})
+    page.set_panel(panel)
+
+    app.now_at = _day(4, 21)
+    page._background_tick({})
+
+    assert app.navigation.opened == []
+
+
+def test_a_closed_seasonal_panel_stops_following_the_sun() -> None:
+    """The tick belongs to the page that armed it: closing the panel drops it again."""
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND})
+    page.set_panel(panel)
+    assert page._background_tick in app.ticks["minute"]
+
+    page.stop_panel(panel)
+
+    assert page._background_tick is None
+    assert app.ticks["minute"] == []
+
+
+def test_a_named_picture_does_not_follow_the_sun() -> None:
+    """Only **Seasonal** reads the calendar; a chosen picture stays what it says."""
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(ClockPage, app, {"background": "spring"})
+    page.set_panel(panel)
+
+    assert page._background_tick is None
+    assert app.ticks["minute"] == [page.callback_update_time]
+
+
+def test_a_template_that_renders_seasonal_follows_the_sun_too() -> None:
+    """**Template…** reaches the same mode: the resolved value decides, not the option text."""
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND})
+    app.render_template = lambda template: SEASONAL_BACKGROUND
+
+    page.set_panel(panel)
+
+    assert page._background_tick in app.ticks["minute"]
+
+
+def test_the_days_sun_times_are_calculated_once() -> None:
+    """A panel on a seasonal background asks once a minute; the day's answer is kept."""
+    app = _with_sun(PageApp({}), 4, 12)
+    asked: list[str] = []
+
+    def get_sun_time(event: str, day) -> object:
+        asked.append(event)
+        return app.sun_times[event]
+
+    app.get_sun_time = get_sun_time
+    page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND})
+    page.set_panel(panel)
+    app.navigation.page = page
+    assert asked == ["sunrise", "sunset"]
+
+    for _ in range(3):
+        page._background_tick({})
+    assert asked == ["sunrise", "sunset"]
+
+    # the next day has its own times, so it is asked again
+    app.now_at = _day(5, 13)
+    app.sun_times = {"sunrise": _day(5, 6), "sunset": _day(5, 20)}
+    page._background_tick({})
+
+    assert asked == ["sunrise", "sunset", "sunrise", "sunset"]
+
+
+def test_the_seasons_are_the_meteorological_ones_and_turn_with_the_hemisphere() -> None:
+    assert [season(month) for month in range(1, 13)] == [
+        "winter",
+        "winter",
+        "spring",
+        "spring",
+        "spring",
+        "summer",
+        "summer",
+        "summer",
+        "autumn",
+        "autumn",
+        "autumn",
+        "winter",
+    ]
+    assert season(7, southern=True) == "winter"
+    assert season(1, southern=True) == "summer"
+    assert season(4, southern=True) == "autumn"
+
+
+def test_a_seasons_night_picture_is_its_own_row() -> None:
+    for name in ("spring", "summer", "autumn", "winter"):
+        assert seasonal_picture(name, day=True) == name
+        assert seasonal_picture(name, day=False) == f"{name}_night"
+        assert seasonal_picture(name, day=False) in BACKGROUNDS
 
 
 def test_a_panel_without_a_background_choice_draws_the_dark_fill() -> None:

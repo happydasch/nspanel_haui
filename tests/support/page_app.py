@@ -7,6 +7,7 @@ what reaches the display and Home Assistant.
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
 
 from custom_components.nspanel_haui.haui.mapping.color import Theme
@@ -125,6 +126,22 @@ class Device:
     def get_locale(self) -> str:
         return "en_US"
 
+    def get_slug(self) -> str:
+        """The device name as entity ids carry it."""
+        return "panel"
+
+    def format_time(self, value: datetime | None = None, *, without_ampm: bool = False) -> str:
+        """The time as the device draws it; a page test does not read the minute."""
+        return "12:00"
+
+    def time_shows_ampm(self) -> bool:
+        """Whether the time pattern draws an AM/PM marker."""
+        return False
+
+    def format_date(self, value: date | None = None) -> str:
+        """The date as the device draws it; a page test does not read the day."""
+        return "Tue 02 Dec"
+
 
 class DeviceConfig:
     """Two navigation panels, so a page gets its previous/next header buttons.
@@ -201,6 +218,12 @@ class PageApp:
         self.timers: dict[str, Any] = {}
         self.timer_cancels: list[str] = []
         self._timer_seq = 0
+        #: The hub's local time a page reads; a test sets it, else the real clock is used.
+        self.now_at: Any = None
+        #: The sunrise and sunset the hub would calculate, by event name.
+        self.sun_times: dict[str, Any] = {}
+        #: Home Assistant's latitude, which decides the half of the world it is in.
+        self.latitude = 50.0
 
     def call_service(self, service: str, return_response: bool = False, **kwargs: Any) -> Any:
         """Record a service call made through the app, answering it when asked."""
@@ -258,6 +281,18 @@ class PageApp:
     def get_timezone(self) -> str:
         """Home Assistant's time zone; a test that cares about the time sets it."""
         return self.timezone
+
+    def get_latitude(self) -> float:
+        """Home Assistant's latitude, which decides the half of the world it is in."""
+        return self.latitude
+
+    def now(self) -> Any:
+        """The hub's local time; ``now_at`` is the clock a test gives the page."""
+        return self.now_at if self.now_at is not None else datetime.now().astimezone()
+
+    def get_sun_time(self, event: str, day: date) -> Any:
+        """The moment the hub calculates for a sun event, as ``sun_times`` says."""
+        return self.sun_times.get(event)
 
     def subscribe_tick(self, period: str, cb: Any) -> None:
         self.ticks.setdefault(period, []).append(cb)

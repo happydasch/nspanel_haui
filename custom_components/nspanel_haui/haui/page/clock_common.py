@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from ..mapping.background import BACKGROUNDS, background_variant
+from ..mapping.background import (
+    BACKGROUNDS,
+    SEASONAL_BACKGROUND,
+    background_variant,
+    season,
+    seasonal_picture,
+)
 from ..mapping.descriptor import PageOption, _
 from ..utils.text import TextBox, fit_line
 from ..utils.value import format_reading
 
 LIGHT_BACKGROUND_TEXT_COLOR = 10565  # RGB565 #282828
+#: Home Assistant's sun entity, and the state that means the sun is up.  Only a
+#: seasonal background reads it, and only where no sunrise or sunset exists.
+SUN_ENTITY = "sun.sun"
+SUN_ABOVE_HORIZON = "above_horizon"
 BACKGROUND_CHOICES = [
     ("dark", _("Dark Color")),
     ("light", _("Light Color")),
@@ -28,6 +40,7 @@ BACKGROUND_CHOICES = [
     ("dog_1", _("Dog 1")),
     ("dog_2", _("Dog 2")),
     ("cat", _("Cat")),
+    (SEASONAL_BACKGROUND, _("Seasonal (Day and Night)")),
 ]
 
 
@@ -70,23 +83,111 @@ def entry_option(key: str, heading: str, description: str) -> PageOption:
     )
 
 
+def rendered_background(page: Any, panel: HAUIPanel) -> str:
+    """The panel's **Background** as it resolves: the template's value, or the name."""
+    return page.render_template(page.option(panel, "background"), False)
+
+
 def background_choice(page: Any, panel: HAUIPanel) -> str:
     """Resolve the panel's background picture.
 
-    Unknown values fall back to the theme's fill, so the display never keeps
-    the previous panel's picture.
+    A **Seasonal** background resolves to the day or night scene of the season the
+    panel is in (``seasonal_choice``).  Unknown values fall back to the theme's fill,
+    so the display never keeps the previous panel's picture.
     """
-    background = page.render_template(page.option(panel, "background"), False)
+    return resolve_background(page, panel, rendered_background(page, panel))
+
+
+def resolve_background(page: Any, panel: HAUIPanel, background: str) -> str:
+    """The picture a resolved **Background** value names, ``seasonal`` included."""
+    if background == SEASONAL_BACKGROUND:
+        return seasonal_choice(page)
     if background in BACKGROUNDS:
         return background
     page.log(f"Background {background!r} is not a picture; using the theme's fill", level="WARNING")
     return panel.theme.background_variant()
 
 
+def seasonal_choice(page: Any) -> str:
+    """The season's day or night picture, from the calendar and the sun.
+
+    The season follows the panel's month and the half of the world Home Assistant is
+    configured for; day is the time between today's sunrise and sunset, which the hub
+    calculates without needing an entity.  Where the sun does not cross the horizon
+    (a polar day or night), the ``sun`` entity's own state answers instead.
+    """
+    now = page.app.now()
+    sunrise, sunset = sun_times(page, now)
+    if sunrise is not None and sunset is not None:
+        day = sunrise <= now < sunset
+    else:
+        day = sun_above_horizon(page)
+    return seasonal_picture(season(now.month, southern=page.app.get_latitude() < 0), day=day)
+
+
+def sun_times(page: Any, now: datetime) -> tuple[datetime | None, datetime | None]:
+    """Today's sunrise and sunset on the panel's own clock.
+
+    Either is ``None`` where the sun does not cross the horizon that day.  Both are the
+    same for the whole day, and a panel on a seasonal background asks once a minute, so
+    the day's answer is kept until the date changes rather than calculated again.
+    """
+    today = now.date()
+    if page._sun_times is not None and page._sun_times[0] == today:
+        return page._sun_times[1], page._sun_times[2]
+    sunrise = page.app.get_sun_time("sunrise", today)
+    sunset = page.app.get_sun_time("sunset", today)
+    page._sun_times = (today, sunrise, sunset)
+    return sunrise, sunset
+
+
+def sun_above_horizon(page: Any) -> bool:
+    """Whether Home Assistant's sun entity reports the sun up.
+
+    A panel without that entity keeps the day scene; the warning names the reason once.
+    """
+    if page.app.item_exists(SUN_ENTITY):
+        return page.app.get_item(SUN_ENTITY).get_state() == SUN_ABOVE_HORIZON
+    page.app.warn_missing_entity(SUN_ENTITY, "the day and night scenes of a seasonal background")
+    return True
+
+
 def set_background_mode(page: Any, panel: HAUIPanel) -> None:
-    """Resolve the contrast palette paired with the page's background picture."""
-    page._background_variant = background_variant(background_choice(page, panel))
+    """Resolve the contrast palette paired with the page's background picture.
+
+    A **Seasonal** background starts following the calendar here, so the page shows
+    itself again when the picture it resolves changes.
+    """
+    background = rendered_background(page, panel)
+    choice = resolve_background(page, panel, background)
+    page._background_variant = background_variant(choice)
     page._light_background = page._background_variant == "light"
+    page._background_picture = choice
+    if background == SEASONAL_BACKGROUND:
+        watch_seasonal_background(page)
+
+
+def watch_seasonal_background(page: Any) -> None:
+    """Follow the season and the sun for as long as the page is shown."""
+    if page._background_tick is None:
+        page._background_tick = partial(check_seasonal_background, page)
+        page.app.subscribe_tick("minute", page._background_tick)
+
+
+def check_seasonal_background(page: Any, _cb_args: dict[str, Any] | None = None) -> None:
+    """Show the page again when the season or the sun changes its picture.
+
+    Only a page on screen is shown again; one that is not shown resolves its picture
+    the next time it opens anyway.
+    """
+    panel = page.panel
+    navigation = page.app.controller.get("navigation")
+    if panel is None or navigation is None or navigation.page is not page:
+        return
+    if background_choice(page, panel) == page._background_picture:
+        return
+    page.log("Seasonal background changed; showing the page again", level="DEBUG")
+    navigation.open_panel(panel.id, force=True)
 
 
 def readable_foreground_color(
@@ -200,4 +301,7 @@ def release_ticks(page: Any, *, with_date: bool = True) -> None:
     page.app.unsubscribe_tick("minute", page.callback_update_time)
     if with_date:
         page.app.unsubscribe_tick("hour", page.callback_update_date)
+    if page._background_tick is not None:
+        page.app.unsubscribe_tick("minute", page._background_tick)
+        page._background_tick = None
     page.app.controller["notification"].clear_blinker_callback()

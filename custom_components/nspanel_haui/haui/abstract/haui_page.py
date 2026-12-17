@@ -61,10 +61,12 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
     _background_variant: str = "dark"
 
     # The background picture the page was drawn on, as ``set_background_mode()``
-    # resolved it (a picture name, not the option), and the minute tick that
-    # follows a seasonal one; ``release_ticks()`` drops the tick again.
+    # resolved it (a picture name, not the option), the minute tick that follows a
+    # seasonal one, and the day's sunrise and sunset as that resolution cached them;
+    # ``release_ticks()`` drops the tick again.
     _background_picture: str = ""
     _background_tick: Any = None
+    _sun_times: Any = None
 
     # The header title widget (``tTitle``) as the HMIs define it, per
     # orientation.  A page whose title widget differs overrides these.

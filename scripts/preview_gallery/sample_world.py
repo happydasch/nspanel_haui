@@ -214,7 +214,11 @@ class SampleHass:
             async_fire=lambda *a, **k: None,
         )
         self.config = types.SimpleNamespace(
-            units=types.SimpleNamespace(temperature_unit="°C"), time_zone="UTC"
+            units=types.SimpleNamespace(temperature_unit="°C"),
+            time_zone="UTC",
+            # A place in the northern hemisphere: a seasonal background reads the
+            # half of the world from it, and the sample world has to answer.
+            latitude=52.5,
         )
         self.data: dict[str, Any] = {}
 
@@ -279,12 +283,26 @@ def install_runtime_stubs(
     )
     dt_util = types.ModuleType("homeassistant.util.dt")
     dt_util.now = lambda: datetime.datetime.now(datetime.UTC)  # type: ignore[attr-defined]
+    # The sample world runs on UTC, so a sun event's local time is the moment itself.
+    dt_util.as_local = lambda point: point  # type: ignore[attr-defined]
+    # A seasonal background asks the hub for the day's sunrise and sunset; the sample
+    # world answers a fixed 06:00 and 20:00 so a preview's day scene is reproducible.
+    sun = types.ModuleType("homeassistant.helpers.sun")
+
+    def _get_astral_event_date(hass: Any, event: str, day: Any) -> Any:
+        hour = {"sunrise": 6, "sunset": 20}.get(event)
+        if hour is None:
+            return None
+        return datetime.datetime.combine(day, datetime.time(hour), tzinfo=datetime.UTC)
+
+    sun.get_astral_event_date = _get_astral_event_date  # type: ignore[attr-defined]
     core = types.ModuleType("homeassistant.core")
     core.callback = lambda fn: fn  # type: ignore[attr-defined]
     for name, module in (
         ("homeassistant.helpers.event", event),
         ("homeassistant.helpers.entity_registry", registry),
         ("homeassistant.helpers.area_registry", area_registry),
+        ("homeassistant.helpers.sun", sun),
         ("homeassistant.util.dt", dt_util),
         ("homeassistant.core", core),
     ):
@@ -292,6 +310,7 @@ def install_runtime_stubs(
     setattr_(sys.modules["homeassistant.helpers"], "event", event)
     setattr_(sys.modules["homeassistant.helpers"], "entity_registry", registry)
     setattr_(sys.modules["homeassistant.helpers"], "area_registry", area_registry)
+    setattr_(sys.modules["homeassistant.helpers"], "sun", sun)
     util = sys.modules["homeassistant.util"]
     setattr_(util, "dt", dt_util)
     if not hasattr(util, "slugify"):

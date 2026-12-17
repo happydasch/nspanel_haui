@@ -22,17 +22,20 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Display: the **Clock** panel's entries sit on **two lines** — the **Top line** keeps font 2 and a
   **Small line** under it draws up to 2 entries of its own in font 1, so the clock reads four values
   above the time ([Clock](docs/user/panels/backgrounds.md#clock))
-- Display: TFT **1.2.6** carries the Clock panel's **Small line** — the second entry line under its
-  top line — and the plate behind its shortcut row, as widgets of both models, so a panel on an
-  older display has no place to draw them
-  ([Background Panels](docs/user/panels/backgrounds.md#clock))
 - Display: the **Clock** panel's shortcut row can carry an **Icon background** — a plate behind the
   icons so they stand out from the picture. It appears as soon as one shortcut is shown and goes with
   the last one ([Clock](docs/user/panels/backgrounds.md#clock))
 - Display: **Spring Night**, **Summer Night**, **Autumn Night** and **Winter Night** join the
-  background pictures, each beside its day scene — TFT **1.2.7** carries the eight, drawn for the
-  landscape and the portrait screen
+  background pictures, each beside its day scene, drawn for the landscape and the portrait screen
   ([Background pages](docs/user/editor/themes.md#background-pages))
+- Display: the background panels gain **Seasonal** — the calendar picks the picture, the season's
+  day scene from sunrise to sunset and its night scene after dark, and the panel draws itself again
+  when the scene changes
+  ([Background pages](docs/user/editor/themes.md#background-pages))
+- Display: TFT **1.2.9** is the display build of this release — the **Small line**, the plate behind
+  the Clock's shortcut row, the portrait stack and the eight seasonal scenes, as widgets and pictures
+  of both models, so a panel on an older display has no place to draw them
+  ([Background Panels](docs/user/panels/backgrounds.md#clock))
 - Grid: an item's **Confirm action** asks before the tile's own toggle, press or action runs, and its
   power button asks the same way, so a tile that changes something cannot be triggered by a stray tap
   ([Grouping Panels](docs/user/panels/grouping.md#how-it-behaves))

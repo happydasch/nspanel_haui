@@ -60,12 +60,21 @@ palette so text and icons stay readable.
 | Summer / Summer Night | `summer`, `summer_night` | Dark |
 | Autumn / Autumn Night | `autumn`, `autumn_night` | Dark |
 | Winter / Winter Night | `winter`, `winter_night` | Dark |
+| Seasonal | `seasonal` | Dark |
 | Dog 1, Dog 2, Cat | `dog_1`, `dog_2`, `cat` | Dark |
 
 Each season is drawn twice: **Spring**, **Summer**, **Autumn** and **Winter** show their scene by
 day, and the night picture of the same row shows it after dark, with the moon where the day scene has
 the sun. Each of the eight is drawn for the landscape screen and for the portrait one, so a rotated
 panel shows the same scene composed for its own screen rather than a crop of the other.
+
+**Seasonal** chooses among those eight by itself: the season the panel is in decides the row and the
+sun decides the scene, the day picture from sunrise to sunset and the night picture after dark. The
+seasons are the meteorological ones — March to May spring, June to August summer, September to
+November autumn, December to February winter — and they follow the half of the world Home Assistant is
+set up in, so a panel south of the equator sees summer in January. The panel draws itself again when
+the scene changes, so a clock left on the wall turns to its night picture in the evening without a
+touch.
 
 **Dark Color** and **Light Color** are the display's plain fills: `#1b1b1b` and `#f5f5f0`. The
 picture is part of the display firmware, not a theme colour, so these panels use the built-in colours

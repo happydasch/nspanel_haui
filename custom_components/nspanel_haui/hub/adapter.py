@@ -840,6 +840,10 @@ class HAAdapter:
         """Return HA's IANA timezone identifier (e.g. "Europe/Berlin")."""
         return str(self.hass.config.time_zone)
 
+    def get_latitude(self) -> float:
+        """Return HA's configured latitude, which decides the half of the world it is in."""
+        return float(self.hass.config.latitude)
+
     # services
 
     @staticmethod

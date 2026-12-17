@@ -13,7 +13,9 @@ popup's title is the name you set on the item that opened it.
 
 Every one of these panels shows only the controls its entity supports, shows **Unavailable** and hides
 the controls when the entity is, and is titled with its **Title** — or, while that is empty, the
-entity's name.
+entity's name. The alarm panel is the exception: its header is the alarm state, for example
+**Disarmed** or **Armed Home**, and the dots while you type a code, because that is what the page is
+for; its **Title** is not shown.
 
 ## Light
 

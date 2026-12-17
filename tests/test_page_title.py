@@ -68,6 +68,33 @@ def test_reserved_suffix_is_never_cut():
     assert fits_line(shown, _Page.TITLE_FONT, _Page.TITLE_BOX["landscape"])
 
 
+def test_every_page_narrows_its_title_box_rather_than_widening_it():
+    """A page's title box follows its title widget, or claims less of it.
+
+    A wider box fits more text than the Nextion stores, and the display clips the
+    name. ``InfoPage`` narrows its box in portrait only, to keep a title out from
+    under the header's buttons; nothing may claim more than the widget's room.
+    """
+    from custom_components.nspanel_haui.haui.mapping.panel import PANEL_MAPPING
+
+    for orientation in ("landscape", "portrait"):
+        layout = json.loads((LAYOUTS / f"layout_{orientation}.json").read_text(encoding="utf-8"))
+        for page_class in {page_class for _, page_class in PANEL_MAPPING.values()}:
+            descriptor = page_class.DESCRIPTOR
+            components = {
+                c["name"]: c["attrs"]
+                for c in layout["pages"][str(descriptor.page_id)]["components"]
+            }
+            widget = components.get("tTitle")
+            if widget is None:
+                continue
+            box = page_class.TITLE_BOX[orientation]
+            assert box.width <= widget["w"], descriptor.page_name
+            assert box.height <= widget["h"], descriptor.page_name
+            assert box.max_len <= widget["txt_maxl"], descriptor.page_name
+            assert page_class.TITLE_FONT == widget["font"], descriptor.page_name
+
+
 def test_title_boxes_match_the_hmi_layouts():
     """The fitting geometry must follow the HMIs (rerun gen_virtual_layout after changes)."""
     for orientation in ("landscape", "portrait"):

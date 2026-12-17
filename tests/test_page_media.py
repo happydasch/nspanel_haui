@@ -133,7 +133,7 @@ class _Panel:
         return "media"
 
     def get_title(self, default=""):
-        return default
+        return self.config.get("title") or default
 
 
 def _media_page():
@@ -206,6 +206,16 @@ def test_the_channel_beats_the_player_name_when_nothing_plays(monkeypatch):
 
     page = _show(monkeypatch, item)
 
+    assert 'tMInterpret.txt="Radio 1"' in page.cmds
+
+
+def test_the_header_keeps_the_panel_title_instead_of_the_channel(monkeypatch):
+    """The channel names the source in the rail; the header is the panel's Title."""
+    item = _MediaItem("standby", {"media_channel": "Radio 1", "friendly_name": "Kitchen"})
+
+    page = _show(monkeypatch, item, title="Sauna")
+
+    assert 'tTitle.txt="Sauna"' in page.cmds
     assert 'tMInterpret.txt="Radio 1"' in page.cmds
 
 

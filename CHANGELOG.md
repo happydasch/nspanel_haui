@@ -52,6 +52,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   changes nothing, so a stray tap cannot leave the display on it
   ([Grouping Panels](docs/user/panels/grouping.md#how-it-behaves),
   [#144](https://github.com/happydasch/nspanel_haui/discussions/144))
+- Media: the panel's **Title** stays in the header while the player publishes a channel — the channel
+  names the source under **Nothing playing** and no longer replaces the name the panel was given
+  ([Media](docs/user/panels/entities.md#media))
 
 ## [0.6.3] — 2026-12-10
 

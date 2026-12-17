@@ -145,6 +145,59 @@ def test_unlock_card_shows_its_keypad_and_title(hub_loop):
     assert 'tTitle.txt="Unlock"' in commands
 
 
+#: What each card's header (``tTitle``) reads. The pages without a header are left
+#: out. A card with no title of its own is named after its page type, and an entity
+#: page or a popup after the item it shows - while the alarm page shows its state
+#: instead of the panel's title, which is the one page that does not follow it.
+CARD_HEADERS: dict[str, str] = {
+    "grid": "Rooms",
+    "row": "Devices",
+    "light": "Lamp",
+    "climate": "Climate",
+    "media": "Media",
+    "cover": "Blind",
+    "fan": "Ceiling Fan",
+    "vacuum": "Vacuum",
+    "timer": "Timer",
+    "qr": "QR",
+    "camera": "Front Door",
+    "info": "House Rules",
+    "alarm": "Disarmed",
+    "sys_about": "NSPanel HAUI",
+    "sys_settings": "Settings",
+    "sys_system": "Connecting",
+    "popup_notify": "Notification",
+    "popup_select": "Select",
+    "popup_unlock": "Unlock",
+    "popup_alarm": "Disarmed",
+    "popup_camera": "Front Door",
+    "popup_climate": "Living Room",
+    "popup_cover": "Blind",
+    "popup_fan": "Ceiling Fan",
+    "popup_light": "Lamp",
+    "popup_media_player": "Living Room TV",
+    "popup_timer": "Timer",
+    "popup_vacuum": "Robot Vacuum",
+}
+
+
+def test_every_card_shows_the_header_its_page_is_titled_after(hub_loop):
+    """A panel's Title is its header on every page, and nothing else takes it.
+
+    The one rule is ``HAUIPage._panel_title``: the saved **Title**, else the item's
+    name, else the page type's name. Drawn through ``set_title`` it is fitted to
+    the widget, so a card's header can never be clipped by the display.
+    """
+    renders = sample_world.render_every_card(hub_loop, "eu")
+
+    assert [name for name, title in CARD_HEADERS.items() if name not in renders] == []
+    for name, title in CARD_HEADERS.items():
+        assert f'tTitle.txt="{title}"' in renders[name]["commands"], name
+    # the pages without a header write none: blank, clock, clocktwo and weather
+    for name in ("sys_blank", "clock", "clocktwo", "weather"):
+        assert [cmd for cmd in renders[name]["commands"] if cmd.startswith("tTitle.")] == [], name
+
+
 def test_demo_qr_and_notify_cards_carry_sample_content(hub_loop):
     """The sample QR panel encodes its network and the notification shows its icon."""
     renders = sample_world.render_every_card(hub_loop, "eu")

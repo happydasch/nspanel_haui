@@ -909,14 +909,10 @@ class MediaPage(HAUIPage):
         self.update_function_component(self.FNC_BTN_R_SEC, visible=visible)
 
     def update_media_title(self) -> None:
-        title = self._title
-        if self._media_item:
-            item = self._media_item
-            # media channel
-            media_channel = item.get_item_attr("media_channel")
-            if media_channel:
-                title = media_channel
-        self.set_title(title)
+        # The header is the panel's Title; the channel the player is set to is the
+        # rail's, so it names the source below "Nothing playing" instead of taking
+        # the header away from the panel that asked for a name.
+        self.set_title(self._title)
 
     def update_media_item(self) -> None:
         self.update_media_title()

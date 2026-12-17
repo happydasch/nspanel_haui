@@ -274,6 +274,18 @@ def test_opening_panel_cancels_previous_close_timeout(nav):
     assert nav._close_timeout is None
 
 
+def test_a_popup_close_timeout_closes_back_to_the_panel_it_covered(nav):
+    """The confirm question's timer fires: the display leaves it unanswered."""
+    nav.open_panel("a")
+    nav.open_panel("p1", close_timeout=5)
+    callback, _delay = nav.app.timers[nav._close_timeout]
+
+    callback({})
+
+    assert keys(nav) == "a"
+    assert nav._close_timeout is None
+
+
 # -- home fallback ------------------------------------------------------------
 
 

@@ -48,6 +48,10 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   ([Language and formats](docs/user/editor/device.md#language-and-formats))
 - Grid: an alarm item shows **Disarming**, **Pending** and **Triggered** in the panel language
   ([Grid](docs/user/panels/grouping.md#grid))
+- Grid: an item's **Confirm action** question closes itself after 15 seconds without an answer and
+  changes nothing, so a stray tap cannot leave the display on it
+  ([Grouping Panels](docs/user/panels/grouping.md#how-it-behaves),
+  [#144](https://github.com/happydasch/nspanel_haui/discussions/144))
 
 ## [0.6.3] — 2026-12-10
 

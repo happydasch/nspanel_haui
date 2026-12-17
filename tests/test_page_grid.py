@@ -7,6 +7,7 @@ from support.page_app import Controller, DeviceConfig, Entity, PageApp
 
 from custom_components.nspanel_haui.haui.abstract.haui_event import HAUIEvent
 from custom_components.nspanel_haui.haui.abstract.haui_item import HAUIItem
+from custom_components.nspanel_haui.haui.abstract.haui_page import CONFIRM_TIMEOUT
 from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
 from custom_components.nspanel_haui.haui.mapping.color import Theme, active_tile_color
 from custom_components.nspanel_haui.haui.mapping.const import NotifEvent, PopupPanelKey
@@ -288,6 +289,8 @@ def test_a_confirming_tile_asks_before_its_action_runs() -> None:
     assert kwargs["btn_left"] == "Cancel"
     assert kwargs["btn_right"] == "Confirm"
     assert kwargs["notification"]
+    # nobody answering closes the question again (it holds the idle page off)
+    assert kwargs["close_timeout"] == CONFIRM_TIMEOUT
     assert fan.calls == []
 
     kwargs["button_callback_fnc"](False, True)

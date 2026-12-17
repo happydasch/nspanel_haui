@@ -28,6 +28,11 @@ from .mixins.touch_input_mixin import TouchInputMixin
 # entity_map() key of the panel's main entity; Nextion widget names cannot hold "#".
 PAGE_ENTITY_KEY = "#page"
 
+# How long a confirmation question waits for an answer before it closes itself.
+# The notify popup holds the idle page off while it is shown, so a question
+# nobody answers would otherwise leave the display on it.
+CONFIRM_TIMEOUT = 15
+
 
 class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
     """Represents a page on the nextion display.
@@ -608,7 +613,9 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         """Runs ``action`` now, or after the confirmation question when ``item`` asks.
 
         The question is the notification popup's two-button form: Confirm runs
-        ``action``, Cancel closes and runs nothing.
+        ``action``, Cancel closes and runs nothing. Nobody answering closes it
+        after ``CONFIRM_TIMEOUT`` seconds, and runs nothing either: the popup
+        holds the idle page off while it is shown.
 
         Args:
             item (HAUIItem): item the action belongs to
@@ -625,6 +632,7 @@ class HAUIPage(TouchInputMixin, FunctionButtonMixin, ComponentMixin, HAUIBase):
         navigation = self.app.controller["navigation"]
         navigation.open_panel(
             PopupPanelKey.POPUP_NOTIFY,
+            close_timeout=CONFIRM_TIMEOUT,
             icon=item.get_icon(),
             title=item.get_name(),
             notification=self.translate("Are you sure?"),

@@ -40,8 +40,9 @@ follow the theme again.
   without a popup are toggled or pressed.
 - **Confirm action** on an item, in the **Advanced** section of its editor, makes the tile ask first:
   its own toggle, press or action opens a question with the item's name, **Cancel** and **Confirm**,
-  and nothing happens until you confirm. A tile's power button asks the same way. A tile that opens a
-  popup or navigates to a panel never asks. Off by default.
+  and nothing happens until you confirm. A question nobody answers closes itself after 15 seconds and
+  changes nothing either. A tile's power button asks the same way. A tile that opens a popup or
+  navigates to a panel never asks. Off by default.
 - **More than 6 items:** a next-page button appears in the header. The panel remembers the page you
   were on and opens it again next time.
 - A name that is too long for its tile is cut and ends in `..`.

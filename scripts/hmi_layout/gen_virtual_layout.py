@@ -86,8 +86,8 @@ PICTURES: dict[int, str] = {
     _FIRST_EXTRA_PICTURE: "spinner_{o}_1.png",
     _FIRST_EXTRA_PICTURE + 1: "spinner_{o}_2.png",
     _FIRST_EXTRA_PICTURE + 2: "colors.png",
-    _FIRST_EXTRA_PICTURE + 3: "logo_esphome.png",
-    _FIRST_EXTRA_PICTURE + 4: "logo_ha.png",
+    _FIRST_EXTRA_PICTURE + 3: "logo_ha.png",
+    _FIRST_EXTRA_PICTURE + 4: "logo_esphome.png",
 }
 
 EVENT_NAMES = {

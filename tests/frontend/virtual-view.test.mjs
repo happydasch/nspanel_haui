@@ -201,27 +201,31 @@ test('a widget update renders over the image and leaves the image around it', ()
   assert.ok(container.textContent.includes('12:00'), 'the widget itself is rendered');
 });
 
-test('a text is painted over every widget background, so a neighbour cannot hide it', () => {
+test('a text taller than its widget starts at the widget top, whatever ycen asks', () => {
   const layout = JSON.parse(readFileSync(
     new URL('../../custom_components/nspanel_haui/frontend/virtual/layout_landscape.json', import.meta.url),
     'utf8',
   ));
   const display = new NextionDisplay(layout, { scheduler: { every: () => 0, cancel: () => {} } });
   display.gotoPage('clock');
-  // The clock's reading line starts above the time's box, so its own background
-  // covers the top of the digits whenever whole widgets are stacked by id.
+  // The clock draws its time in a 164px font inside a 140px box, bottom aligned: the
+  // panel keeps that block inside the widget, so the digits sit low over the line below
+  // them instead of being lifted over the widget's top.
   const time = display.component('tTime');
-  const line = display.component('tTopSmall');
-  assert.ok(line.attrs.y + line.attrs.h > time.attrs.y, 'the reading line overlaps the time');
+  assert.ok(time.attrs.h < 164 && time.attrs.ycen === 2, 'the time overflows a bottom-aligned box');
   const container = render(renderDisplay(display, {
     iconName: () => null,
     pictureUrl: () => '',
   }));
-  const nodes = [...container.querySelectorAll('[data-comp]')];
-  const text = container.querySelector(`.vp-text[data-comp="${time.id}"]`);
-  const lineBox = nodes.find(node => node.getAttribute('data-comp') === String(line.id));
-  assert.ok(text && lineBox, 'both widgets are drawn');
-  assert.ok(nodes.indexOf(text) > nodes.indexOf(lineBox), 'the time is painted after the line');
+  const node = container.querySelector(`.vp-text[data-comp="${time.id}"]`);
+  assert.match(node.getAttribute('style'), /align-items:flex-start/);
+  // A text that fits keeps the alignment its widget asks for.
+  const date = display.component('tDate');
+  assert.ok(24 <= date.attrs.h, 'the date line holds its font');
+  assert.match(
+    container.querySelector(`.vp-text[data-comp="${date.id}"]`).getAttribute('style'),
+    /align-items:center/,
+  );
 });
 
 test('repainting a widget between fill runs keeps the surviving canvas pixels', () => {

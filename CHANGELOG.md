@@ -76,6 +76,10 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Panels: **Close automatically after (seconds)** counts from the last touch instead of from the
   panel opening, so a popup that is being used no longer disappears under the finger
   ([Panels](docs/user/editor/panels.md#the-panel-editor))
+- Preview: a **Simulated** preview and a panel card place a text taller than its widget where the
+  display does — a block is as tall as its font, so the **Clock** panel's time starts at its widget's
+  top edge and sits just above the date line, and a climate popup's setpoint no longer draws a few
+  pixels higher than the panel
 - Preview: a **Simulated** preview draws the same background pictures the display compiles — its
   pictures are rendered from the background tiles, and a check fails while a tile or a preview
   picture is stale ([Simulated](docs/user/editor/README.md#simulated))

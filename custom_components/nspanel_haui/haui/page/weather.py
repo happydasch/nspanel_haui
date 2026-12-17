@@ -26,7 +26,9 @@ from ..utils.text import TextBox
 from .clock_common import (
     LineBox,
     background_commands,
+    background_day_night_option,
     background_option,
+    background_season_option,
     date_line,
     entry_line,
     entry_option,
@@ -49,6 +51,8 @@ class WeatherPage(CycleCardsMixin, HAUIPage):
         category="backgrounds",
         options=[
             background_option(),
+            background_season_option(),
+            background_day_night_option(),
             *CARD_OPTIONS,
             PageOption(
                 key="item",

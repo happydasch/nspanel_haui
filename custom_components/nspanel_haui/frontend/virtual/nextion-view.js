@@ -108,10 +108,17 @@ function box(attrs) {
   return `left:${attrs.x}px;top:${attrs.y}px;width:${attrs.w}px;height:${attrs.h}px;`;
 }
 
+/** A text widget's own box and background, painted in the widget layer under its text. */
+function renderTextBackground(comp, ctx) {
+  const a = comp.attrs;
+  const fill = fillAttrs(comp);
+  return html`<div class="vp-widget" data-comp=${comp.id} style=${box(a) + backgroundStyle(fill, a, ctx.pictureUrl)}></div>`;
+}
+
 function renderTextWidget(comp, layout, ctx, text) {
   const a = comp.attrs;
   const fill = fillAttrs(comp);
-  const style = box(a) + backgroundStyle(fill, a, ctx.pictureUrl) + fontStyle(layout, a.font)
+  const style = box(a) + fontStyle(layout, a.font)
     + `color:${color(fill.pco)};justify-content:${ALIGN_X[a.xcen] || 'flex-start'};`
     + `align-items:${ALIGN_Y[a.ycen] || 'flex-start'};text-align:${TEXT_ALIGN[a.xcen] || 'left'};`
     + `white-space:${a.isbr ? 'pre-wrap' : 'pre'};`
@@ -177,25 +184,39 @@ function renderQr(comp) {
   return html`<div class="vp-widget vp-qr" data-comp=${comp.id} title=${a.txt} style=${style}><svg viewBox="-1 -1 ${size + 2} ${size + 2}" width="100%" height="100%" shape-rendering="crispEdges"><path d=${d} fill=${color(a.pco)}></path></svg></div>`;
 }
 
+/**
+ * A widget's own pixels, and the text it puts over them.
+ *
+ * The page is drawn in two layers (`renderDisplay`): every widget's pixels in the
+ * HMI's order, then every text over them. A widget's box is not what the panel
+ * repaints when the hub writes its text - only the glyphs are - so a text shows over
+ * a neighbour's background wherever the two boxes overlap: the clock's time over the
+ * reading line whose band its own box starts in, a grid tile's icon whole. Stacking
+ * whole widgets by id hid both behind the neighbour painted after them.
+ */
 function renderWidget(comp, layout, ctx) {
+  const text = (value) => ({
+    pixels: renderTextBackground(comp, ctx),
+    text: renderTextWidget(comp, layout, ctx, value),
+  });
   switch (comp.type) {
     case TYPE.TEXT:
     case TYPE.BUTTON:
     case TYPE.DUAL_STATE:
-      return renderTextWidget(comp, layout, ctx, comp.attrs.txt);
+      return text(comp.attrs.txt);
     case TYPE.XFLOAT:
-      return renderTextWidget(comp, layout, ctx, formatXFloat(comp.attrs));
+      return text(formatXFloat(comp.attrs));
     case TYPE.SLIDER:
-      return renderSlider(comp, ctx);
+      return { pixels: renderSlider(comp, ctx), text: nothing };
     case TYPE.PROGRESS:
-      return renderProgress(comp);
+      return { pixels: renderProgress(comp), text: nothing };
     case TYPE.PICTURE:
-      return renderPicture(comp, ctx);
+      return { pixels: renderPicture(comp, ctx), text: nothing };
     case TYPE.QR:
-      return renderQr(comp);
+      return { pixels: renderQr(comp), text: nothing };
     default:
       // Hotspots, variables, timers and the page itself draw nothing.
-      return nothing;
+      return { pixels: nothing, text: nothing };
   }
 }
 
@@ -270,9 +291,11 @@ export function renderDisplay(display, ctx) {
   const widgets = [...display.components.values()]
     .filter(c => c.id !== 0 && !c.hidden)
     .sort((a, b) => a.id - b.id);
+  const layers = widgets.map(c => renderWidget(c, layout, ctx));
   return html`
     <div class="vp-screen" style="${size}${pageBg}">
-      ${widgets.map(c => renderWidget(c, layout, ctx))}
+      ${layers.map(layer => layer.pixels)}
+      ${layers.map(layer => layer.text)}
       ${renderDrawings(display, ctx)}
     </div>`;
 }

@@ -12,7 +12,9 @@ from custom_components.nspanel_haui.haui.abstract.haui_panel import HAUIPanel
 from custom_components.nspanel_haui.haui.mapping.background import (
     BACKGROUND_FILLS,
     BACKGROUNDS,
+    LEGACY_SEASONAL_PICTURES,
     SEASONAL_BACKGROUND,
+    SEASONS,
     season,
     seasonal_picture,
 )
@@ -45,15 +47,30 @@ def _with_sun(app: PageApp, month: int, hour: int, *, up: bool = True) -> PageAp
     return app
 
 
+def _option(page_cls, key: str):
+    return next(option for option in page_cls.DESCRIPTOR.options if option.key == key)
+
+
 def test_each_background_page_offers_the_pictures_the_tft_embeds() -> None:
-    """The Background field names a picture of the display, the dark fill by default."""
+    """The Background field names a picture of the display, the dark fill by default.
+
+    The eight seasonal scenes are the **Seasonal** mode's pictures, not entries of their
+    own: the field names the mode and the two selectors narrow it.
+    """
     assert BACKGROUNDS["light"] == 2
+    named = [name for name in BACKGROUNDS if name not in LEGACY_SEASONAL_PICTURES]
     for page_cls in PAGES:
-        option = next(
-            option for option in page_cls.DESCRIPTOR.options if option.key == "background"
-        )
-        assert [key for key, _label in option.choices] == [*BACKGROUNDS, SEASONAL_BACKGROUND]
+        option = _option(page_cls, "background")
+        assert [key for key, _label in option.choices] == [*named, SEASONAL_BACKGROUND]
         assert option.default == "dark"
+
+        season_option = _option(page_cls, "background_season")
+        day_night_option = _option(page_cls, "background_day_night")
+        assert [key for key, _label in season_option.choices] == ["auto", *SEASONS]
+        assert [key for key, _label in day_night_option.choices] == ["auto", "day", "night"]
+        assert (season_option.default, day_night_option.default) == ("auto", "auto")
+        for narrowed in (season_option, day_night_option):
+            assert narrowed.show_if == {"background": (SEASONAL_BACKGROUND,)}
 
         app = PageApp({})
         page, panel = _page(page_cls, app, {"background": "light"})
@@ -107,6 +124,75 @@ def test_a_seasonal_background_without_the_sun_entity_keeps_the_day_scene() -> N
     assert any("sun.sun" in line for line in app.logs)
 
 
+@pytest.mark.parametrize(
+    ("season_name", "day_night", "picture"),
+    [
+        ("winter", "night", "winter_night"),
+        ("summer", "auto", "summer"),
+        ("autumn", "day", "autumn"),
+        ("auto", "night", "spring_night"),
+    ],
+)
+def test_a_seasonal_selector_pins_the_picture_the_other_one_narrows(
+    season_name: str, day_night: str, picture: str
+) -> None:
+    """A pinned season or half of the day keeps **Auto** on the other selector.
+
+    The panel is drawn at noon in April, so **Auto** answers the calendar: spring, and
+    the day the sun is up for.
+    """
+    for page_cls in PAGES:
+        app = _with_sun(PageApp({}), 4, 12)
+        page, panel = _page(
+            page_cls,
+            app,
+            {
+                "background": SEASONAL_BACKGROUND,
+                "background_season": season_name,
+                "background_day_night": day_night,
+            },
+        )
+
+        assert page.page_load_commands(panel)[0] == f"system.vBackground.val={BACKGROUNDS[picture]}"
+
+
+def test_a_seasonal_background_pinned_to_a_scene_does_not_follow_the_sun() -> None:
+    """Neither a pinned season nor a pinned half of the day changes on its own."""
+    pinned = {"background_season": "winter", "background_day_night": "night"}
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(ClockPage, app, {"background": SEASONAL_BACKGROUND, **pinned})
+    page.set_panel(panel)
+
+    assert page._background_tick is None
+    assert app.ticks["minute"] == [page.callback_update_time]
+
+    # One selector on Auto still turns with the calendar.
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(
+        ClockPage, app, {"background": SEASONAL_BACKGROUND, "background_season": "winter"}
+    )
+    page.set_panel(panel)
+
+    assert page._background_tick in app.ticks["minute"]
+
+
+def test_a_seasonal_selector_naming_no_choice_follows_the_calendar() -> None:
+    """Only a hand-written config carries such a value; the warning names it."""
+    app = _with_sun(PageApp({}), 4, 12)
+    page, panel = _page(
+        ClockPage,
+        app,
+        {
+            "background": SEASONAL_BACKGROUND,
+            "background_season": "summer ",
+            "background_day_night": "dusk",
+        },
+    )
+
+    assert page.page_load_commands(panel)[0] == f"system.vBackground.val={BACKGROUNDS['spring']}"
+    assert any("background_day_night 'dusk'" in line for line in app.logs)
+
+
 def test_a_seasonal_panel_is_shown_again_when_its_picture_changes() -> None:
     """The panel follows the sun while it is on screen, and only then."""
     app = _with_sun(PageApp({}), 4, 12)
@@ -150,11 +236,20 @@ def test_a_closed_seasonal_panel_stops_following_the_sun() -> None:
 def test_a_named_picture_does_not_follow_the_sun() -> None:
     """Only **Seasonal** reads the calendar; a chosen picture stays what it says."""
     app = _with_sun(PageApp({}), 4, 12)
-    page, panel = _page(ClockPage, app, {"background": "spring"})
+    page, panel = _page(ClockPage, app, {"background": "cat"})
     page.set_panel(panel)
 
     assert page._background_tick is None
     assert app.ticks["minute"] == [page.callback_update_time]
+
+
+def test_a_season_picture_a_panel_still_stores_draws_its_own_scene() -> None:
+    """A template may render one of the retired entries, which name a picture still."""
+    app = _with_sun(PageApp({}), 4, 12)
+    for picture in LEGACY_SEASONAL_PICTURES:
+        page, panel = _page(ClockPage, app, {"background": picture})
+
+        assert page.page_load_commands(panel)[0] == f"system.vBackground.val={BACKGROUNDS[picture]}"
 
 
 def test_a_template_that_renders_seasonal_follows_the_sun_too() -> None:

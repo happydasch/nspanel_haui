@@ -22,6 +22,10 @@ LIGHT_BACKGROUND_TEXT_COLOR = 10565  # RGB565 #282828
 #: seasonal background reads it, and only where no sunrise or sunset exists.
 SUN_ENTITY = "sun.sun"
 SUN_ABOVE_HORIZON = "above_horizon"
+#: The value of a seasonal selector that follows the calendar or the sun rather than
+#: naming one; with both selectors on it, the panel draws the season it is in by day
+#: and by night.
+AUTO = "auto"
 BACKGROUND_CHOICES = [
     ("dark", _("Dark Color")),
     ("light", _("Light Color")),
@@ -29,18 +33,24 @@ BACKGROUND_CHOICES = [
     ("cool_glow", _("Cool Glow")),
     ("warm_glow", _("Warm Glow")),
     ("dusk", _("Dusk")),
-    ("spring", _("Spring")),
-    ("spring_night", _("Spring Night")),
-    ("summer", _("Summer")),
-    ("summer_night", _("Summer Night")),
-    ("autumn", _("Autumn")),
-    ("autumn_night", _("Autumn Night")),
-    ("winter", _("Winter")),
-    ("winter_night", _("Winter Night")),
     ("dog_1", _("Dog 1")),
     ("dog_2", _("Dog 2")),
     ("cat", _("Cat")),
-    (SEASONAL_BACKGROUND, _("Seasonal (Day and Night)")),
+    (SEASONAL_BACKGROUND, _("Seasonal")),
+]
+#: The season a seasonal background is pinned to, or **Auto** for the calendar's.
+SEASON_CHOICES = [
+    (AUTO, _("Auto")),
+    ("spring", _("Spring")),
+    ("summer", _("Summer")),
+    ("autumn", _("Autumn")),
+    ("winter", _("Winter")),
+]
+#: The half of the day a seasonal background is pinned to, or **Auto** for the sun's.
+DAY_NIGHT_CHOICES = [
+    (AUTO, _("Auto")),
+    ("day", _("Day")),
+    ("night", _("Night")),
 ]
 
 
@@ -62,6 +72,38 @@ def background_option() -> PageOption:
         description=_("Choose the picture the panel is drawn on."),
         choices=BACKGROUND_CHOICES.copy(),
         section=_("Appearance"),
+    )
+
+
+def background_season_option() -> PageOption:
+    """Return the season selector that narrows a **Seasonal** background."""
+    return PageOption(
+        key="background_season",
+        kind="select",
+        default=AUTO,
+        label=_("Season"),
+        description=_(
+            "Which season's pictures a seasonal background draws. Auto follows the month."
+        ),
+        choices=SEASON_CHOICES.copy(),
+        section=_("Appearance"),
+        show_if={"background": (SEASONAL_BACKGROUND,)},
+    )
+
+
+def background_day_night_option() -> PageOption:
+    """Return the day/night selector that narrows a **Seasonal** background."""
+    return PageOption(
+        key="background_day_night",
+        kind="select",
+        default=AUTO,
+        label=_("Day or night"),
+        description=_(
+            "Which half of the day a seasonal background draws. Auto follows sunrise and sunset."
+        ),
+        choices=DAY_NIGHT_CHOICES.copy(),
+        section=_("Appearance"),
+        show_if={"background": (SEASONAL_BACKGROUND,)},
     )
 
 
@@ -101,28 +143,53 @@ def background_choice(page: Any, panel: HAUIPanel) -> str:
 def resolve_background(page: Any, panel: HAUIPanel, background: str) -> str:
     """The picture a resolved **Background** value names, ``seasonal`` included."""
     if background == SEASONAL_BACKGROUND:
-        return seasonal_choice(page)
+        return seasonal_choice(page, panel)
     if background in BACKGROUNDS:
         return background
     page.log(f"Background {background!r} is not a picture; using the theme's fill", level="WARNING")
     return panel.theme.background_variant()
 
 
-def seasonal_choice(page: Any) -> str:
-    """The season's day or night picture, from the calendar and the sun.
+def seasonal_choice(page: Any, panel: HAUIPanel) -> str:
+    """The season's day or night picture, as the panel's two selectors narrow it.
 
-    The season follows the panel's month and the half of the world Home Assistant is
-    configured for; day is the time between today's sunrise and sunset, which the hub
-    calculates without needing an entity.  Where the sun does not cross the horizon
-    (a polar day or night), the ``sun`` entity's own state answers instead.
+    **Auto** follows the calendar: the season comes from the panel's month and the half
+    of the world Home Assistant is configured for, and day is the time between today's
+    sunrise and sunset, which the hub calculates without needing an entity.  Where the
+    sun does not cross the horizon (a polar day or night), the ``sun`` entity's own
+    state answers instead.
     """
     now = page.app.now()
+    name = seasonal_setting(page, panel, "background_season", SEASON_CHOICES)
+    if name == AUTO:
+        name = season(now.month, southern=page.app.get_latitude() < 0)
+    day_night = seasonal_setting(page, panel, "background_day_night", DAY_NIGHT_CHOICES)
+    if day_night == AUTO:
+        day = is_daytime(page, now)
+    else:
+        day = day_night == "day"
+    return seasonal_picture(name, day=day)
+
+
+def seasonal_setting(page: Any, panel: HAUIPanel, key: str, choices: list[tuple[str, str]]) -> str:
+    """One of a seasonal background's selectors, or **Auto** for a value none of them name.
+
+    The hub refuses to save such a value, so only a hand-written config carries one; the
+    warning says which, and the panel draws the calendar's picture rather than nothing.
+    """
+    value = page.option(panel, key)
+    if value in dict(choices):
+        return value
+    page.log(f"{key} {value!r} is not one of its choices; following the calendar", level="WARNING")
+    return AUTO
+
+
+def is_daytime(page: Any, now: datetime) -> bool:
+    """Whether *now* sits between today's sunrise and sunset."""
     sunrise, sunset = sun_times(page, now)
     if sunrise is not None and sunset is not None:
-        day = sunrise <= now < sunset
-    else:
-        day = sun_above_horizon(page)
-    return seasonal_picture(season(now.month, southern=page.app.get_latitude() < 0), day=day)
+        return sunrise <= now < sunset
+    return sun_above_horizon(page)
 
 
 def sun_times(page: Any, now: datetime) -> tuple[datetime | None, datetime | None]:
@@ -156,15 +223,24 @@ def set_background_mode(page: Any, panel: HAUIPanel) -> None:
     """Resolve the contrast palette paired with the page's background picture.
 
     A **Seasonal** background starts following the calendar here, so the page shows
-    itself again when the picture it resolves changes.
+    itself again when the picture it resolves changes.  A season or a half of the day
+    the panel pins never changes, so pinning both arms nothing.
     """
     background = rendered_background(page, panel)
     choice = resolve_background(page, panel, background)
     page._background_variant = background_variant(choice)
     page._light_background = page._background_variant == "light"
     page._background_picture = choice
-    if background == SEASONAL_BACKGROUND:
+    if background == SEASONAL_BACKGROUND and seasonal_follows(page, panel):
         watch_seasonal_background(page)
+
+
+def seasonal_follows(page: Any, panel: HAUIPanel) -> bool:
+    """Whether a seasonal background may resolve to another picture later on."""
+    return AUTO in (
+        page.option(panel, "background_season"),
+        page.option(panel, "background_day_night"),
+    )
 
 
 def watch_seasonal_background(page: Any) -> None:

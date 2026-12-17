@@ -21,6 +21,29 @@ export {
 };
 
 /**
+ * Whether an option belongs on the form for the values the panel holds.
+ *
+ * `show_if` names another option and the values it may hold — the season and the half
+ * of the day only apply to a **Seasonal** background — and the form leaves the field
+ * out for every other value. A value that is a Home Assistant template may render one
+ * of them, which the form cannot resolve here, so the field stays.
+ *
+ * @param {{ key: string, show_if?: Record<string, string[]>|null }} option
+ * @param {Record<string, any>} data - the panel's own values
+ * @param {Array<{ key: string, default?: any }>} [options] - every option of the panel,
+ *   for the default of one left unset
+ */
+export function optionShown(option, data, options = []) {
+  const rules = option.show_if || {};
+  for (const [key, values] of Object.entries(rules)) {
+    const value = data?.[key] ?? options.find((opt) => opt.key === key)?.default;
+    if (typeof value === 'string' && (value.includes('{{') || value.includes('{%'))) continue;
+    if (!values.includes(String(value ?? ''))) return false;
+  }
+  return true;
+}
+
+/**
  * A shared checkbox-style toggle row with an optional description.
  * @param {{ id: string, checked: boolean, label: unknown, hint?: unknown, title?: string,
  *   onChange: (checked: boolean) => void }} options

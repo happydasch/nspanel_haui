@@ -3,7 +3,10 @@
 Reads every picture in ``nextion/src_images/bkg/`` and writes one dimmed,
 cover-cropped PNG per orientation to ``nextion/images/bkg/<orientation>/`` (480x320
 landscape, 320x480 portrait). The output name is the source stem, which must match the
-key in ``haui/mapping/background.py`` (``system`` is the ``modern`` picture).
+key in ``haui/mapping/background.py`` (``system`` is the ``modern`` picture). The same
+picture is written as a smaller thumbnail to ``docs/assets/backgrounds/<orientation>/``,
+which the user guide's background gallery shows; a picture with no source here (the
+plain ``dark`` fill) is that gallery's thumbnail only.
 
 A picture in ``nextion/src_images/bkg/<orientation>/`` is composed for that orientation
 alone, so art drawn as both a landscape and a portrait scene keeps both compositions;
@@ -13,7 +16,7 @@ Those PNGs are what both HMIs import as picture resources and what
 ``gen_virtual_layout`` renders the editor's preview pictures from, so a tile that is
 not the render of its source is a display and a preview running different artwork.
 ``--check`` (run by the test suite) renders every source again and fails while a
-committed tile is not that render, or is missing.
+committed tile or thumbnail is not that render, or is missing.
 
 Usage::
 
@@ -26,17 +29,26 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC_DIR = ROOT / "nextion" / "src_images" / "bkg"
 OUT_DIR = ROOT / "nextion" / "images" / "bkg"
+DOCS_DIR = ROOT / "docs" / "assets" / "backgrounds"
 SOURCE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
 
 SIZES = {
     "landscape": (480, 320),
     "portrait": (320, 480),
+}
+
+#: The docs gallery's thumbnails: the display's tiles at half size, both orientations
+#: one height so a gallery row lines up.
+THUMB_SIZES = {
+    "landscape": (240, 160),
+    "portrait": (107, 160),
 }
 
 # Tiles sit behind text, so they are blended towards a dark gray (0 keeps the source).
@@ -116,6 +128,22 @@ def sources() -> dict[str, dict[str, Path]]:
     return found
 
 
+def tiles() -> dict[str, dict[str, Path]]:
+    """The committed display tile of every picture, per orientation.
+
+    A picture the HMIs import without a source picture here is one of these alone:
+    the plain ``dark`` fill is drawn as its tile and has never had artwork.
+    """
+    found: dict[str, dict[str, Path]] = {}
+    for orientation in SIZES:
+        folder = OUT_DIR / orientation
+        if not folder.is_dir():
+            continue
+        for key, path in _pictures(folder).items():
+            found.setdefault(key, {})[orientation] = path
+    return found
+
+
 def render(key: str) -> dict[str, Image.Image]:
     """Every orientation's tile of a key's source, rendered from the picture it has.
 
@@ -135,37 +163,72 @@ def render(key: str) -> dict[str, Image.Image]:
     return tiles
 
 
-def write(key: str) -> None:
-    """Write every orientation's tile of a key."""
+class Output(NamedTuple):
+    """One picture a key writes: the pixels, the file, and the source they are made from."""
+
+    picture: Image.Image
+    path: Path
+    source: Path
+
+
+def thumbnail(tile: Image.Image, orientation: str) -> Image.Image:
+    """A gallery-sized copy of an orientation's display tile."""
+    return tile.resize(THUMB_SIZES[orientation], Image.LANCZOS)
+
+
+def outputs(key: str) -> list[Output]:
+    """Every picture the generator writes for a key.
+
+    Each orientation is written twice when a source picture draws the key: the
+    display's tile, and the docs gallery's thumbnail of it.  Both are checked, so the
+    gallery cannot show an older picture than the display does.  A key without a
+    source picture is drawn once, as its thumbnail, from the tile the HMIs import and
+    the generator never rewrites.
+    """
+    found: list[Output] = []
+    pictures = sources().get(key)
+    if pictures is None:
+        for orientation, tile in tiles()[key].items():
+            thumb = thumbnail(Image.open(tile).convert("RGB"), orientation)
+            found.append(Output(thumb, DOCS_DIR / orientation / f"{key}.png", tile))
+        return found
     for orientation, tile in render(key).items():
-        out = OUT_DIR / orientation / f"{key}.png"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        tile.save(out, optimize=True)
-        width, height = SIZES[orientation]
-        print(f"{_label(out)}  {width}x{height}")
+        source = pictures[orientation]
+        found.append(Output(tile, OUT_DIR / orientation / f"{key}.png", source))
+        found.append(
+            Output(thumbnail(tile, orientation), DOCS_DIR / orientation / f"{key}.png", source)
+        )
+    return found
+
+
+def write(key: str) -> None:
+    """Write a key's tiles and their gallery thumbnails."""
+    for output in outputs(key):
+        output.path.parent.mkdir(parents=True, exist_ok=True)
+        output.picture.save(output.path, optimize=True)
+        print(f"{_label(output.path)}  {output.picture.width}x{output.picture.height}")
 
 
 def check(key: str) -> list[str]:
-    """Problems with a key's committed tiles: each must be its current render."""
-    problems = []
-    for orientation, tile in render(key).items():
-        out = OUT_DIR / orientation / f"{key}.png"
-        if not out.exists():
-            problems.append(f"missing {_label(out)}")
+    """Problems with a key's committed tiles and thumbnails: each must be its current render."""
+    problems: list[str] = []
+    for output in outputs(key):
+        if not output.path.exists():
+            problems.append(f"missing {_label(output.path)}")
             continue
         try:
-            committed = Image.open(out).convert("RGB")
+            committed = Image.open(output.path).convert("RGB")
         except OSError:
-            problems.append(f"{_label(out)} is not a readable picture")
+            problems.append(f"{_label(output.path)} is not a readable picture")
             continue
-        if committed.size != tile.size:
+        if committed.size != output.picture.size:
             problems.append(
-                f"{_label(out)} is {committed.width}x{committed.height}, "
-                f"its source renders {tile.width}x{tile.height}"
+                f"{_label(output.path)} is {committed.width}x{committed.height}, "
+                f"its source renders {output.picture.width}x{output.picture.height}"
             )
-        elif committed.tobytes() != tile.tobytes():
+        elif committed.tobytes() != output.picture.tobytes():
             problems.append(
-                f"{_label(out)} is not the current render of {_label(sources()[key][orientation])}"
+                f"{_label(output.path)} is not the current render of {_label(output.source)}"
             )
     return problems
 
@@ -174,10 +237,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("--only", nargs="*", metavar="NAME", help="render only these tiles")
     parser.add_argument(
-        "--check", action="store_true", help="fail when a committed tile is not its source's render"
+        "--check",
+        action="store_true",
+        help="fail when a committed tile or thumbnail is not its source's render",
     )
     args = parser.parse_args(argv)
-    keys = sorted(sources())
+    keys = sorted(set(sources()) | set(tiles()))
     if args.only:
         keys = [key for key in keys if key in args.only]
     if not keys:

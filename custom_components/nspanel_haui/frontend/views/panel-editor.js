@@ -10,8 +10,8 @@ import { html, nothing } from '../lit-import.js';
 import { clone, isPortraitModel } from '../constants.js';
 import { formVal } from '../dom-helpers.js';
 import {
-  getPanelOptionGroups, renderField, renderNumberInput, renderOptionField, renderSelect,
-  renderToggleField,
+  getPanelOptionGroups, optionShown, renderField, renderNumberInput, renderOptionField,
+  renderSelect, renderToggleField,
 } from '../form-fields.js';
 import { HauiDialog } from '../dialogs/haui-dialog.js';
 import { t } from '../localize.js';
@@ -239,8 +239,10 @@ class PanelEditor extends HauiDialog {
                   }) : nothing}
                 </summary>
                 <div class="haui-config-section-body">
-                  ${group.options.map(opt => renderOptionField(this, opt, ep.data[opt.key],
-                    optionFeedback(opt.key, errors, warnings)))}
+                  ${group.options
+                    .filter(opt => optionShown(opt, ep.data, descriptor?.options))
+                    .map(opt => renderOptionField(this, opt, ep.data[opt.key],
+                      optionFeedback(opt.key, errors, warnings)))}
                 </div>
               </details>
             `;

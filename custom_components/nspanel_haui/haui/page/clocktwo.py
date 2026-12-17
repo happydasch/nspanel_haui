@@ -13,8 +13,10 @@ from ..mapping.icons import ICO_MESSAGE, ICO_SPECIAL
 from ..utils.color import contrast_ratio, mix_rgb565
 from .clock_common import (
     background_commands,
+    background_day_night_option,
     background_option,
     background_picture_id,
+    background_season_option,
     release_ticks,
     set_background_mode,
     subscribe_ticks,
@@ -286,6 +288,8 @@ class ClockTwoPage(HAUIPage):
         category="backgrounds",
         options=[
             background_option(),
+            background_season_option(),
+            background_day_night_option(),
             PageOption(
                 key="clock_language",
                 kind="select",

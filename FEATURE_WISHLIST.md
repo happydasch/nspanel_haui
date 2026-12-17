@@ -112,13 +112,6 @@ The pictures behind Clock, Clock Two and Weather are compiled into the TFTs, so
 a change to them is HMI and TFT work; the docs show the result
 ([Background pages](docs/user/editor/themes.md#background-pages)).
 
-- **Show the backgrounds in the docs** — The Background pages section lists
-  the pictures as a table, so nobody can see what **Modern**, **Spring** or
-  **Cat** looks like before choosing one. Add a gallery of every picture in
-  landscape and portrait, named with the palette it draws, generated from the
-  same tiles the TFTs carry so it cannot drift from the display. Done: the
-  themes page shows every background, and the normal generated-asset check
-  fails while the gallery is stale.
 - **Refresh the pet pictures** — **Modern**, the four seasons and the three glow
   tiles carry redrawn art, but **Dog 1**, **Dog 2** and **Cat** still carry
   their first-release crop and dim pass, though they are the look a panel with one

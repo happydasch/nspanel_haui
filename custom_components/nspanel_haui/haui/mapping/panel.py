@@ -233,6 +233,9 @@ def _serialize_option(o: PageOption, language: str) -> dict:
             if o.presets is not None
             else None
         ),
+        "show_if": (
+            {key: list(values) for key, values in o.show_if.items()} if o.show_if else None
+        ),
     }
 
 

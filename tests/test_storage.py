@@ -371,3 +371,45 @@ def test_load_drops_the_grid_tile_colors_a_preset_stored() -> None:
         own_colors,
     ]
     assert store.saved[-1]["devices"]["Salon"]["panels"][0]["items"][0] == {"item": "light.lamp"}
+
+
+def test_load_folds_a_season_picture_into_the_seasonal_mode() -> None:
+    """The Background field listed the eight seasonal pictures as entries of their
+    own before the mode took them over. A stored one becomes Seasonal with the
+    season and the half of the day the picture stood for, which draws the same
+    scene, so the editor shows the selectors instead of a value it cannot offer."""
+    stored = {"type": "clock", "key": "salon_clock", "background": "autumn_night"}
+    day = {"type": "weather", "key": "kitchen", "background": "spring"}
+    own = {"type": "clocktwo", "key": "hall", "background": "seasonal"}
+    template = {
+        "type": "clock",
+        "key": "porch",
+        "background": "{{ 'dusk' if is_state('sun.sun', 'below_horizon') else 'modern' }}",
+    }
+    payload = {
+        "version": 1,
+        "devices": {"Salon": {"config": {}, "panels": [stored, day, own, template]}},
+    }
+    store = _FakeStore(payload)
+
+    result = _load(_make_storage(store))
+
+    assert result["devices"]["Salon"]["panels"] == [
+        {
+            "type": "clock",
+            "key": "salon_clock",
+            "background": "seasonal",
+            "background_season": "autumn",
+            "background_day_night": "night",
+        },
+        {
+            "type": "weather",
+            "key": "kitchen",
+            "background": "seasonal",
+            "background_season": "spring",
+            "background_day_night": "day",
+        },
+        own,
+        template,
+    ]
+    assert store.saved[-1]["devices"]["Salon"]["panels"][0]["background_season"] == "autumn"

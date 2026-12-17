@@ -352,3 +352,24 @@ test('a state without a value is not saved, and an item without states offers no
   const text = mountItemEditor([], { item: 'Hello' });
   assert.equal(modeButton(text.container, 'Name', 'Per state'), null);
 });
+
+test('an option narrowed by another one is on the form beside it only', async () => {
+  const { optionShown } = await import('../../custom_components/nspanel_haui/frontend/form-fields.js');
+  const season = {
+    key: 'background_season',
+    kind: 'select',
+    default: 'auto',
+    show_if: { background: ['seasonal'] },
+  };
+  const background = { key: 'background', kind: 'select', default: 'dark' };
+  const options = [background, season];
+
+  // The panel's own value decides, and an unset one takes the default it declares.
+  assert.equal(optionShown(season, { background: 'seasonal' }, options), true);
+  assert.equal(optionShown(season, { background: 'light' }, options), false);
+  assert.equal(optionShown(season, {}, options), false);
+  // A template may render the mode, which the form cannot resolve here.
+  assert.equal(optionShown(season, { background: "{{ 'seasonal' if is_state('sun.sun', 'below_horizon') else 'dusk' }}" }, options), true);
+  // An option narrowed by nothing is always shown.
+  assert.equal(optionShown(background, {}, options), true);
+});

@@ -21,8 +21,7 @@ two lines of readings you fill in.
 | **Item** | — | The weather entity. Its icon is the big one, and its temperature is the outside temperature. Optional; without one the panel shows the time, the date and your entries. |
 | **Top line** | — | Up to 2 entries on the line beside the weather icon, each an icon and a value. |
 | **Date line** | — | Up to 2 entries before the date, each an icon and a value. |
-| **Background** | Dark Color | **Dark Color**, **Light Color**, a decorative picture or
-**Seasonal**. |
+| **Background** | Dark Color | See [background](#background). |
 | **Forecast type** | Off | **Off**, **Daily** or **Hourly**. A daily row is labelled with its weekday, an hourly row with the time. |
 | **Show weather** | On | Show the large weather icon. |
 | **Weather icon color** | Color | **Color** colours the icons by condition, **Monochrome** uses the text colour. |
@@ -135,15 +134,21 @@ letters sit a fixed small step off the page as a soft watermark, far from the ti
 
 ## Background
 
-Choose **Dark Color** (the default), **Light Color**, a decorative picture or **Seasonal**. Text and
-icons always use the colours that are readable on the picture the panel is drawn on.
+Every choice but **Seasonal** is a picture of the display firmware: **Dark Color** (the default) and
+**Light Color** are the plain fills, **Modern**, **Cool Glow**, **Warm Glow** and **Dusk** are
+gradients, and **Dog 1**, **Dog 2** and **Cat** are drawings. Text and icons always use the colours
+that are readable on the picture the panel is drawn on; see
+[background pages](../editor/themes.md#background-pages) for a preview of every picture.
 
-**Seasonal** follows the calendar instead of naming one picture: each season is drawn by day and by
-night, so the panel shows the day scene of the season it is in from sunrise to sunset and that
-season's night scene after dark, and it draws itself again when either changes. The season comes from
-the month and the half of the world Home Assistant is set up in. For a background that follows
+**Seasonal** draws each season twice, by day and by night, and puts a **Season** and a **Day or
+night** selector under **Background**. Both start on **Auto** — the season of the month, which flips
+with the half of the world Home Assistant is set up in, and the half of the day the sun is up for.
+Pinning one keeps that season or that half of the day while the other still follows its own source,
+and with both on **Auto** the panel draws itself again when the picture changes, so a clock left on
+the wall turns to its night scene in the evening without a touch. For a background that follows
 anything else, for example your own alarm, choose **Template…**; see
-[background pages](../editor/themes.md#background-pages) for all pictures and an example.
+[background pages](../editor/themes.md#background-pages) for the selectors, the pictures and an
+example.
 
 ## Leaving these panels
 

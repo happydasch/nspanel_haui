@@ -25,13 +25,13 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Display: the **Clock** panel's shortcut row can carry an **Icon background** — a plate behind the
   icons so they stand out from the picture. It appears as soon as one shortcut is shown and goes with
   the last one ([Clock](docs/user/panels/backgrounds.md#clock))
-- Display: **Spring Night**, **Summer Night**, **Autumn Night** and **Winter Night** join the
-  background pictures, each beside its day scene, drawn for the landscape and the portrait screen
-  ([Background pages](docs/user/editor/themes.md#background-pages))
-- Display: the background panels gain **Seasonal** — the calendar picks the picture, the season's
-  day scene from sunrise to sunset and its night scene after dark, and the panel draws itself again
-  when the scene changes
-  ([Background pages](docs/user/editor/themes.md#background-pages))
+- Display: the background panels gain **Seasonal** — one entry in **Background** in place of the
+  eight season pictures, each drawn by day and by night, with a **Season** and a **Day or night**
+  selector beside it that start on **Auto** for the calendar and the sun, and a panel saved on one
+  of the eight stored as that mode with its own season and half of the day pinned; the panel draws
+  itself again when the scene changes
+  ([Background pages](docs/user/editor/themes.md#background-pages); the pictures by
+  [@RED-anonymouse](https://github.com/RED-anonymouse))
 - Display: TFT **1.2.9** is the display build of this release — the **Small line**, the plate behind
   the Clock's shortcut row, the portrait stack and the eight seasonal scenes, as widgets and pictures
   of both models, so a panel on an older display has no place to draw them
@@ -39,6 +39,12 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Grid: an item's **Confirm action** asks before the tile's own toggle, press or action runs, and its
   power button asks the same way, so a tile that changes something cannot be triggered by a stray tap
   ([Grouping Panels](docs/user/panels/grouping.md#how-it-behaves))
+
+### Changed
+
+- Docs: every background picture is shown in the guide — landscape and portrait side by side, each
+  thumbnail rendered from the tile the TFTs carry, so the gallery cannot drift from the display
+  ([Background pages](docs/user/editor/themes.md#background-pages))
 
 ### Fixed
 

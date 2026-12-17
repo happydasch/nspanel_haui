@@ -320,6 +320,46 @@ def drop_preset_grid_tile_colors(device_name: str, device_data: dict[str, Any]) 
     return modified
 
 
+def fold_seasonal_backgrounds(device_name: str, device_data: dict[str, Any]) -> bool:
+    """Fold a background that named one seasonal picture into the Seasonal mode.
+
+    The Background field listed each season's day and night scene as an entry of its
+    own; it offers **Seasonal** with the season and the half of the day beside it now.
+    A panel saved with one of those eight draws the same picture either way, so the
+    value becomes the mode with the two selectors the picture stood for.
+
+    Args:
+        device_name: Name of the device, for the log.
+        device_data: One device of the panel store.
+
+    Returns:
+        True when a panel was changed.
+    """
+    from ..haui.mapping.background import LEGACY_SEASONAL_PICTURES, SEASONAL_BACKGROUND
+
+    modified = False
+    for panel in device_data.get("panels") or []:
+        if not isinstance(panel, dict):
+            continue
+        background = panel.get("background")
+        if not isinstance(background, str) or background not in LEGACY_SEASONAL_PICTURES:
+            continue
+        season_name, day_night = LEGACY_SEASONAL_PICTURES[background]
+        panel["background"] = SEASONAL_BACKGROUND
+        panel["background_season"] = season_name
+        panel["background_day_night"] = day_night
+        modified = True
+        _LOGGER.warning(
+            "Set the background of %s on %s to seasonal (%s, %s): the season's "
+            "pictures are that mode's entries now",
+            panel.get("key") or panel.get("title") or "a background panel",
+            device_name,
+            season_name,
+            day_night,
+        )
+    return modified
+
+
 def panel_store(hass: Any, entry_id: str) -> Store[dict[str, Any]]:
     """Return the HA Store holding the panel config of one config entry."""
     return Store(hass, PANEL_STORE_VERSION, f"nspanel_haui.{entry_id}_panels")
@@ -483,6 +523,8 @@ class PanelStorage:
             if drop_preset_clock_off_color(dev_name, dev_data):
                 modified = True
             if drop_preset_grid_tile_colors(dev_name, dev_data):
+                modified = True
+            if fold_seasonal_backgrounds(dev_name, dev_data):
                 modified = True
 
         if normalize_device_order(result):

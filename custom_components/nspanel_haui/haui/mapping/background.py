@@ -82,6 +82,22 @@ OPPOSITE_SEASON = {
     "autumn": "spring",
 }
 
+#: The seasons a seasonal background is drawn for, in the year's order.
+SEASONS: tuple[str, ...] = ("spring", "summer", "autumn", "winter")
+
+#: Picture name -> the season and the half of the day it draws.  Each of these was
+#: a **Background** entry of its own before the seasonal mode took them over.
+LEGACY_SEASONAL_PICTURES: dict[str, tuple[str, str]] = {
+    "spring": ("spring", "day"),
+    "spring_night": ("spring", "night"),
+    "summer": ("summer", "day"),
+    "summer_night": ("summer", "night"),
+    "autumn": ("autumn", "day"),
+    "autumn_night": ("autumn", "night"),
+    "winter": ("winter", "day"),
+    "winter_night": ("winter", "night"),
+}
+
 
 def season(month: int, *, southern: bool = False) -> str:
     """Return the season of a month, ``southern`` being the half of the world it is in."""

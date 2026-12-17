@@ -66,7 +66,7 @@ function makeWorkspace(props = {}) {
 
 const flush = () => new Promise(r => setTimeout(r, 0));
 
-function renderEditDialog(type, data = {}) {
+function renderEditDialog(type, data = {}, options = []) {
   const Edit = customElements.get('nspanel-panel-editor');
   const dlg = document.createElement('nspanel-panel-editor');
   const panel = { index: 0, data: { type, key: `${type}_0`, ...data } };
@@ -76,7 +76,7 @@ function renderEditDialog(type, data = {}) {
     hass: {},
     panel,
     panelTypes: [
-      { type_key: 'weather', label: 'Weather', has_nav_buttons: false, options: [] },
+      { type_key: 'weather', label: 'Weather', has_nav_buttons: false, options },
       { type_key: 'grid', label: 'Grid', has_nav_buttons: true, options: [] },
     ],
     saving: false,
@@ -92,6 +92,51 @@ function renderEditDialog(type, data = {}) {
   });
   return collect(dlg.render()).join(' ');
 }
+
+/** The background fields a clock-style page declares (haui/page/clock_common.py). */
+const BACKGROUND_OPTIONS = [
+  {
+    key: 'background',
+    kind: 'select',
+    default: 'dark',
+    label: 'Background',
+    description: 'Choose the picture the panel is drawn on.',
+    choices: [{ value: 'dark', label: 'Dark Color' }, { value: 'seasonal', label: 'Seasonal' }],
+    show_if: null,
+  },
+  {
+    key: 'background_season',
+    kind: 'select',
+    default: 'auto',
+    label: 'Season',
+    description: "Which season's pictures a seasonal background draws.",
+    choices: [{ value: 'auto', label: 'Auto' }, { value: 'spring', label: 'Spring' }],
+    show_if: { background: ['seasonal'] },
+  },
+  {
+    key: 'background_day_night',
+    kind: 'select',
+    default: 'auto',
+    label: 'Day or night',
+    description: 'Which half of the day a seasonal background draws.',
+    choices: [{ value: 'auto', label: 'Auto' }, { value: 'night', label: 'Night' }],
+    show_if: { background: ['seasonal'] },
+  },
+];
+
+test('the season and the half of the day show beside a Seasonal background only', () => {
+  assert.doesNotMatch(renderEditDialog('weather', { background: 'dark' }, BACKGROUND_OPTIONS),
+    /Day or night/);
+  assert.match(renderEditDialog('weather', { background: 'seasonal' }, BACKGROUND_OPTIONS),
+    /Day or night/);
+  // An unset background takes its declared default, which is no seasonal mode.
+  assert.doesNotMatch(renderEditDialog('weather', {}, BACKGROUND_OPTIONS), /Day or night/);
+  // A template may render the mode, so the fields stay.
+  assert.match(
+    renderEditDialog('weather', { background: "{{ 'seasonal' }}" }, BACKGROUND_OPTIONS),
+    /Day or night/,
+  );
+});
 
 test('pages without header buttons offer long press to go back', () => {
   assert.match(renderEditDialog('weather'), /Long press to go back/);

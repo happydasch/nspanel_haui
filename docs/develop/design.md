@@ -127,6 +127,20 @@ A picture page has no page colour to sit on and no transparent fill either, so i
 
 Each decorative background of Clock, Weather and Clock Two has an explicit light/dark contrast variant that drives text, cycle cards and state icons together. The **Background** option (`background_option()` in `haui/page/clock_common.py`) names a picture the TFT embeds, the dark fill by default; `BACKGROUND_VARIANTS` in `haui/mapping/background.py` pairs each picture with its variant, and a value that names no picture falls back to the panel's theme contrast (`Theme.background_variant()`). Add a variant whenever a background is added. Those pages set `USE_SYSTEM_COLORS = False`, so `HAUIPage.get_color()` returns the variant's palette (`Theme.get_background_color()`) instead of the selected theme: the picture, not the theme, decides what is readable. `background_commands()` resolves the panel's choice to a picture id before every page switch, so a value the display cannot paint — an empty field, a template that renders nothing, an unknown name, a `scheme` where only a picture name belongs — falls back to the theme's picture instead of leaving the previous panel's picture on screen.
 
+**Seasonal** names no picture: `SEASONAL_BACKGROUND` is resolved by `seasonal_choice()` before
+`background_commands()` maps a name to an id, so the mode never reaches `BACKGROUNDS`. The season is
+`SEASON_BY_MONTH`'s entry for the month, flipped by `OPPOSITE_SEASON` below the equator
+(`app.get_latitude()`); the half of the day is `is_daytime()`, which compares the clock with today's
+`sunrise` and `sunset` from `app.get_sun_time()` and asks the `sun.sun` entity only where the sun
+does not cross the horizon. `seasonal_picture()` appends `_night` for the dark half, and the day's sun
+times are cached per date because a panel on the mode asks once a minute. That minute tick
+(`watch_seasonal_background()`) is armed only while one of the two selectors is on `auto` and is
+dropped by `release_ticks()` in `_stop_panel`; when the resolved picture changes the page
+re-opens itself through the navigation controller, which is the only redraw a picture page has.
+`LEGACY_SEASONAL_PICTURES` keeps the eight season picture names resolvable, and
+`fold_seasonal_backgrounds()` in `hub/storage.py` folds a stored one into the mode with its season
+and its half of the day pinned while a device loads.
+
 ??? note "Why those pages paint a picture instead of the theme colour"
     A Nextion page's fill type is compiled, and the panel's Enhanced-series display offers only crop image, solid colour, image and no background; transparent fills belong to the Intelligent and Edge series, and *no background* shows the previous page. An imported picture's transparent pixels become the editor's *Transparent color replacement value* (black by default), so an RGBA PNG arrives as one flat colour; `aph` is inert too (`sta` never takes `3` in either HMI, every widget's `aph` sits at `127`, and `frontend/virtual/nextion-view.js` models the `sta` values as the display draws them). Their letters, dots and cycles are crop-image widgets pulling pixels from the same full-screen picture, so they follow `system.vBackground` and nothing else. Painting the `background` role there needs a solid-fill duplicate of each page or one flat picture per theme colour — Nextion Editor work on the HMIs and the TFTs; until then a theme names a picture (`theme` draws the theme's picture), and those pages follow it.
 
@@ -167,7 +181,7 @@ A panel type is a physical page in both HMIs, a page class with a `COMPONENTS` r
 |------|-------------|
 | `COMPONENTS` | `HAUIPage.COMPONENTS.merge(...)` (or a standalone `ComponentRegistry(...)`) with one snake_case purpose name per widget, e.g. `title=Component(2, "tTitle")`. The id and name must match the HMI of **both** orientations |
 | `DESCRIPTOR` | `PageDescriptor(type_key=..., page_name=..., page_id=..., label=_("..."), description=_("..."), category=..., icon=...)`; `page_id` is the physical Nextion page id, `category` a key of `PANEL_CATEGORIES` |
-| Options | One `PageOption` per panel setting (`key`, `kind`, `default`, `label`, `description`, `section`), read with `self.option(panel, key)` in `start_panel()` |
+| Options | One `PageOption` per panel setting (`key`, `kind`, `default`, `label`, `description`, `section`), read with `self.option(panel, key)` in `start_panel()`; `show_if` names another option and its values, and the editor shows the field beside those only |
 | Hooks | `prepare()` for per-panel attribute defaults, `start_panel()` for callbacks and options, `render_panel()` for display commands, `_stop_panel()` for cleanup (never call `super()` there). Hook order: [Hub → panel](hub.md#panel) |
 | Popup variant | `popup_alias_for="<parent type_key>"` for a different class on the same page, or `can_show_popup=True`. Nothing else to register |
 

@@ -201,6 +201,29 @@ test('a widget update renders over the image and leaves the image around it', ()
   assert.ok(container.textContent.includes('12:00'), 'the widget itself is rendered');
 });
 
+test('a text is painted over every widget background, so a neighbour cannot hide it', () => {
+  const layout = JSON.parse(readFileSync(
+    new URL('../../custom_components/nspanel_haui/frontend/virtual/layout_landscape.json', import.meta.url),
+    'utf8',
+  ));
+  const display = new NextionDisplay(layout, { scheduler: { every: () => 0, cancel: () => {} } });
+  display.gotoPage('clock');
+  // The clock's reading line starts above the time's box, so its own background
+  // covers the top of the digits whenever whole widgets are stacked by id.
+  const time = display.component('tTime');
+  const line = display.component('tTopSmall');
+  assert.ok(line.attrs.y + line.attrs.h > time.attrs.y, 'the reading line overlaps the time');
+  const container = render(renderDisplay(display, {
+    iconName: () => null,
+    pictureUrl: () => '',
+  }));
+  const nodes = [...container.querySelectorAll('[data-comp]')];
+  const text = container.querySelector(`.vp-text[data-comp="${time.id}"]`);
+  const lineBox = nodes.find(node => node.getAttribute('data-comp') === String(line.id));
+  assert.ok(text && lineBox, 'both widgets are drawn');
+  assert.ok(nodes.indexOf(text) > nodes.indexOf(lineBox), 'the time is painted after the line');
+});
+
 test('repainting a widget between fill runs keeps the surviving canvas pixels', () => {
   const layout = JSON.parse(readFileSync(
     new URL('../../custom_components/nspanel_haui/frontend/virtual/layout_landscape.json', import.meta.url),

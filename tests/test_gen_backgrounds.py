@@ -28,6 +28,7 @@ def source(tmp_path, monkeypatch):
     monkeypatch.setattr(gen_backgrounds, "ROOT", tmp_path)
     monkeypatch.setattr(gen_backgrounds, "SRC_DIR", source_dir)
     monkeypatch.setattr(gen_backgrounds, "OUT_DIR", tmp_path / "images" / "bkg")
+    monkeypatch.setattr(gen_backgrounds, "DOCS_DIR", tmp_path / "docs" / "assets" / "backgrounds")
     return picture
 
 
@@ -36,6 +37,57 @@ def test_written_tile_passes_the_check(orientation, source):
     gen_backgrounds.write(source.stem)
     assert (gen_backgrounds.OUT_DIR / orientation / "light.png").exists()
     assert gen_backgrounds.check(source.stem) == []
+
+
+@pytest.mark.parametrize("orientation", ["landscape", "portrait"])
+def test_written_tile_comes_with_a_gallery_thumbnail(orientation, source):
+    """The docs gallery shows the same render as the display, only smaller."""
+    from PIL import Image
+
+    gen_backgrounds.write(source.stem)
+    thumbnail = gen_backgrounds.DOCS_DIR / orientation / "light.png"
+    assert Image.open(thumbnail).size == gen_backgrounds.THUMB_SIZES[orientation]
+
+
+def test_check_reports_a_gallery_thumbnail_of_another_picture(source):
+    from PIL import Image
+
+    gen_backgrounds.write(source.stem)
+    stale = gen_backgrounds.DOCS_DIR / "landscape" / "light.png"
+    Image.new("RGB", gen_backgrounds.THUMB_SIZES["landscape"], (1, 2, 3)).save(stale, "PNG")
+    problems = gen_backgrounds.check(source.stem)
+    assert any("is not the current render" in problem for problem in problems)
+
+
+def test_check_reports_a_missing_gallery_thumbnail(source):
+    gen_backgrounds.write(source.stem)
+    (gen_backgrounds.DOCS_DIR / "portrait" / "light.png").unlink()
+    problems = gen_backgrounds.check(source.stem)
+    assert any(problem.startswith("missing ") and "backgrounds" in problem for problem in problems)
+
+
+def test_a_picture_without_a_source_picture_is_only_documented(tmp_path, monkeypatch):
+    """The plain dark fill has no artwork, so its hand-drawn tile only gets a thumbnail."""
+    from PIL import Image
+
+    monkeypatch.setattr(gen_backgrounds, "ROOT", tmp_path)
+    monkeypatch.setattr(gen_backgrounds, "SRC_DIR", tmp_path / "src_images" / "bkg")
+    monkeypatch.setattr(gen_backgrounds, "OUT_DIR", tmp_path / "images" / "bkg")
+    monkeypatch.setattr(gen_backgrounds, "DOCS_DIR", tmp_path / "docs" / "assets" / "backgrounds")
+    gen_backgrounds.SRC_DIR.mkdir(parents=True)
+    tile = gen_backgrounds.OUT_DIR / "landscape" / "dark.png"
+    tile.parent.mkdir(parents=True)
+    Image.new("RGB", gen_backgrounds.SIZES["landscape"], (27, 27, 27)).save(tile, "PNG")
+    before = tile.read_bytes()
+
+    assert [output.path for output in gen_backgrounds.outputs("dark")] == [
+        gen_backgrounds.DOCS_DIR / "landscape" / "dark.png"
+    ]
+    gen_backgrounds.write("dark")
+    assert tile.read_bytes() == before
+    thumbnail = gen_backgrounds.DOCS_DIR / "landscape" / "dark.png"
+    assert Image.open(thumbnail).size == gen_backgrounds.THUMB_SIZES["landscape"]
+    assert gen_backgrounds.check("dark") == []
 
 
 @pytest.mark.parametrize("orientation", ["landscape", "portrait"])

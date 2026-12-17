@@ -1,6 +1,6 @@
 ---
 title: Themes
-description: Choose and customise the display colours and icon palettes
+description: Choose and customise the display colours, icon palettes and panel backgrounds
 ---
 
 # Themes
@@ -48,33 +48,56 @@ built-in colours matching that picture regardless of the selected theme. See bel
 
 ## Background pages
 
-Clock, ClockTwo and Weather have a **Background** picture. Each picture belongs to a dark or a light
-palette so text and icons stay readable.
+Clock, ClockTwo and Weather have a **Background** picture. Only **Light Color** draws a light page;
+every other picture is paired with the dark palette, so text and icons stay readable on it.
 
-| Background | Name | Palette |
-|------------|------|---------|
-| Dark Color | `dark` | Dark |
-| Light Color | `light` | Light |
-| Modern, Cool Glow, Warm Glow, Dusk | `modern`, `cool_glow`, `warm_glow`, `dusk` | Dark |
-| Spring / Spring Night | `spring`, `spring_night` | Dark |
-| Summer / Summer Night | `summer`, `summer_night` | Dark |
-| Autumn / Autumn Night | `autumn`, `autumn_night` | Dark |
-| Winter / Winter Night | `winter`, `winter_night` | Dark |
-| Seasonal | `seasonal` | Dark |
-| Dog 1, Dog 2, Cat | `dog_1`, `dog_2`, `cat` | Dark |
+| Background | Name | Landscape | Portrait |
+|------------|------|-----------|----------|
+| **Dark Color** | `dark` | <img src="../../assets/backgrounds/landscape/dark.png" alt="Dark Color background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/dark.png" alt="Dark Color background, portrait" width="107" height="160"> |
+| **Light Color** | `light` | <img src="../../assets/backgrounds/landscape/light.png" alt="Light Color background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/light.png" alt="Light Color background, portrait" width="107" height="160"> |
+| **Modern** | `modern` | <img src="../../assets/backgrounds/landscape/system.png" alt="Modern background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/system.png" alt="Modern background, portrait" width="107" height="160"> |
+| **Cool Glow** | `cool_glow` | <img src="../../assets/backgrounds/landscape/cool_glow.png" alt="Cool Glow background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/cool_glow.png" alt="Cool Glow background, portrait" width="107" height="160"> |
+| **Warm Glow** | `warm_glow` | <img src="../../assets/backgrounds/landscape/warm_glow.png" alt="Warm Glow background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/warm_glow.png" alt="Warm Glow background, portrait" width="107" height="160"> |
+| **Dusk** | `dusk` | <img src="../../assets/backgrounds/landscape/dusk.png" alt="Dusk background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/dusk.png" alt="Dusk background, portrait" width="107" height="160"> |
+| **Dog 1** | `dog_1` | <img src="../../assets/backgrounds/landscape/dog_1.png" alt="Dog 1 background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/dog_1.png" alt="Dog 1 background, portrait" width="107" height="160"> |
+| **Dog 2** | `dog_2` | <img src="../../assets/backgrounds/landscape/dog_2.png" alt="Dog 2 background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/dog_2.png" alt="Dog 2 background, portrait" width="107" height="160"> |
+| **Cat** | `cat` | <img src="../../assets/backgrounds/landscape/cat.png" alt="Cat background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/cat.png" alt="Cat background, portrait" width="107" height="160"> |
 
-Each season is drawn twice: **Spring**, **Summer**, **Autumn** and **Winter** show their scene by
-day, and the night picture of the same row shows it after dark, with the moon where the day scene has
-the sun. Each of the eight is drawn for the landscape screen and for the portrait one, so a rotated
-panel shows the same scene composed for its own screen rather than a crop of the other.
+### Seasonal scenes
 
-**Seasonal** chooses among those eight by itself: the season the panel is in decides the row and the
-sun decides the scene, the day picture from sunrise to sunset and the night picture after dark. The
-seasons are the meteorological ones — March to May spring, June to August summer, September to
-November autumn, December to February winter — and they follow the half of the world Home Assistant is
-set up in, so a panel south of the equator sees summer in January. The panel draws itself again when
-the scene changes, so a clock left on the wall turns to its night picture in the evening without a
-touch.
+**Seasonal** is the last entry of **Background** and names no picture of its own: it follows the
+calendar and the sun, and each season is drawn twice, its scene by day and after dark the same scene
+at night with the moon where the sun was. Each of the eight is drawn for the landscape screen and for
+the portrait one, so a rotated panel shows the same scene composed for its own screen rather than a
+crop of the other.
+
+| Scene | Name | Landscape | Portrait |
+|-------|------|-----------|----------|
+| **Spring**, day | `spring` | <img src="../../assets/backgrounds/landscape/spring.png" alt="Spring day background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/spring.png" alt="Spring day background, portrait" width="107" height="160"> |
+| **Spring**, night | `spring_night` | <img src="../../assets/backgrounds/landscape/spring_night.png" alt="Spring night background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/spring_night.png" alt="Spring night background, portrait" width="107" height="160"> |
+| **Summer**, day | `summer` | <img src="../../assets/backgrounds/landscape/summer.png" alt="Summer day background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/summer.png" alt="Summer day background, portrait" width="107" height="160"> |
+| **Summer**, night | `summer_night` | <img src="../../assets/backgrounds/landscape/summer_night.png" alt="Summer night background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/summer_night.png" alt="Summer night background, portrait" width="107" height="160"> |
+| **Autumn**, day | `autumn` | <img src="../../assets/backgrounds/landscape/autumn.png" alt="Autumn day background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/autumn.png" alt="Autumn day background, portrait" width="107" height="160"> |
+| **Autumn**, night | `autumn_night` | <img src="../../assets/backgrounds/landscape/autumn_night.png" alt="Autumn night background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/autumn_night.png" alt="Autumn night background, portrait" width="107" height="160"> |
+| **Winter**, day | `winter` | <img src="../../assets/backgrounds/landscape/winter.png" alt="Winter day background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/winter.png" alt="Winter day background, portrait" width="107" height="160"> |
+| **Winter**, night | `winter_night` | <img src="../../assets/backgrounds/landscape/winter_night.png" alt="Winter night background, landscape" width="240" height="160"> | <img src="../../assets/backgrounds/portrait/winter_night.png" alt="Winter night background, portrait" width="107" height="160"> |
+
+Choosing **Seasonal** puts two selectors under **Background**:
+
+| Selector | Values | Auto |
+|----------|--------|------|
+| **Season** | Auto, Spring, Summer, Autumn, Winter | The meteorological season of the month: March to May spring, June to August summer, September to November autumn, December to February winter. It follows the half of the world Home Assistant is set up in, so a panel south of the equator sees summer in January |
+| **Day or night** | Auto, Day, Night | Day is the time between today's sunrise and sunset, which the hub calculates; where the sun does not cross the horizon, Home Assistant's `sun` entity decides |
+
+A pinned selector keeps the other one on **Auto**, so **Season** *Winter* with **Day or night**
+*Auto* draws winter's day scene until sunset and its night scene after dark. With both selectors on
+**Auto** the panel draws itself again when the season or the sun changes the picture, so a clock left
+on the wall turns to its night picture in the evening without a touch; pinning both leaves it on one
+picture, which needs no redraw.
+
+The two selectors only apply to **Seasonal** and are shown beside it: a background that names a
+picture keeps the choice, so switching back and forth loses nothing. A **Template…** may render
+`seasonal`, or one of the eight scenes by name (`spring_night`), which draws that picture.
 
 **Dark Color** and **Light Color** are the display's plain fills: `#1b1b1b` and `#f5f5f0`. The
 picture is part of the display firmware, not a theme colour, so these panels use the built-in colours

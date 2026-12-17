@@ -58,7 +58,7 @@ generated-check: ## Check that the icon cheatsheet and translations are current
 hmi-check: ## Verify HMI layouts, generated layout assets, and preview coverage
 	pytest -q tests/test_gen_layout.py tests/test_virtual_layout.py tests/test_gen_backgrounds.py tests/test_preview_coverage.py
 
-backgrounds: ## Render the background tiles and the preview pictures built from them
+backgrounds: ## Render the background tiles, their docs thumbnails and the preview pictures built from them
 	python -m scripts.backgrounds.gen_backgrounds
 	python -m scripts.hmi_layout.gen_virtual_layout
 

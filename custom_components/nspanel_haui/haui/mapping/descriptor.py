@@ -141,6 +141,15 @@ class PageOption:
     """Largest value an ``int`` / ``float`` option accepts; ``None`` means no limit."""
     presets: PresetValues | None = None
     """Set on a page's value list: how the editor edits what the buttons apply."""
+    show_if: dict[str, tuple[str, ...]] | None = None
+    """Only show this option while another option of the panel holds one of the values.
+
+    ``{"background": ("seasonal",)}`` puts an option on the form beside a seasonal
+    background only, which is the only mode that reads it.  A value it holds is kept
+    while it is hidden, so switching the background away and back keeps the choice.
+    The editor renders the form (``frontend/form-fields.js``); a panel saved with the
+    value is never refused for it.
+    """
 
 
 @dataclass

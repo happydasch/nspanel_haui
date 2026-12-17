@@ -149,6 +149,7 @@ web_server:
 
 | Changed | What to do |
 |---------|------------|
+| A **Background** that named one of the eight season pictures is stored as **Seasonal** with that season and that half of the day pinned: the eight names are that mode's entries now, and `fold_seasonal_backgrounds()` in `hub/storage.py` folds a stored one while a device loads, logging the panel and the picture it stood for. | Nothing; the panel draws the same picture, and its **Season** and **Day or night** selectors name what it was already showing ([Background pages](../user/editor/themes.md#background-pages)). |
 | The display ships as TFT **1.2.9**: the Clock panel carries a **Small line** — a second entry line in the smaller font under its top line — and a plate behind its shortcut row, the portrait page stacks its reading lines higher, and every season is drawn by day and by night. It is one widget set and one picture set both models must carry, so a panel on an older display has no place to draw them. | Install the display update with this release — the hub does it after the panel reconnects, or use the **Display (TFT)** row in the **Updates** sidebar ([Updating](../user/update.md)). Install it together with the firmware: the eight seasonal scenes take the background pictures' own places in the display's picture table, so a hub on 0.6.4 driving a display on 1.2.4 asks for the wrong picture. |
 
 ## Older firmware

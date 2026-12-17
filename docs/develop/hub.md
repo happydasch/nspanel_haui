@@ -173,6 +173,10 @@ Every locale lookup is strict: `date_default()`, `get_day_name()` and `get_month
 
 `migrate_legacy_formats()` folds a stored `date_format_locale` into `date_format`; `hub/storage.py` runs it while loading a device and `hub_options()` runs it on a hub's options: a weekday layout (`weekday_short`/`weekday_full`, and `E`/`EEEE`) becomes `%a`/`%A`, a length (`full`/`long`/`medium`/`short`) the language's own date — left empty for a hub, whose panels each resolve their own — and a stored pattern is never overwritten. An unknown name is dropped with a warning.
 
+`PanelStorage.load()` migrates the panel store on every load, one-time and idempotent: `migrate_device_config_keys()` renames a legacy device setting (`DEVICE_CONFIG_KEY_RENAMES`, `REMOVED_DEVICE_CONFIG_KEYS`) and folds the old gesture settings, `migrate_schedule_brightness_dim()` gives a schedule that dims a dimmed brightness the value to restore when its entries end, `drop_fixed_sys_overrides()` deletes a stored edit of a system panel, since only the popups may be overridden, and `drop_preset_clock_off_color()`/`drop_preset_grid_tile_colors()` clear the theme tones the quick start presets stored.
+
+`fold_seasonal_backgrounds()` turns a `background` naming one of `LEGACY_SEASONAL_PICTURES` into `seasonal` with that picture's `background_season` and `background_day_night` pinned, and `normalize_device_order()` keeps `device_order` unique and in step with the device map. Every panel a migration drops or rewrites is logged at warning level, and the store is written once after the whole pass.
+
 ## HTTP API
 
 `api/__init__.py` registers these views (`VIEWS`), all under `/api/nspanel_haui/`; the editor calls them through `frontend/api/client.js`. Every view needs an authenticated Home Assistant user and all but the editor lookups need an admin, with two exceptions that exist because a *device* fetches them and has no token: `GET update_artifact/{token}` (a staged local file) and `GET image/{name}` (an uploaded picture).

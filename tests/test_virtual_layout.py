@@ -63,9 +63,24 @@ out, orientation = Path(sys.argv[1]), sys.argv[2]
 generator.OUT_DIR = out
 generator.write_pictures(orientation)
 assert generator.check_pictures(orientation) == [], "a fresh render must pass"
-(out / "pictures" / orientation / "1.webp").write_bytes(b"an older artwork")
+
+# The artwork of another background under this picture's name is drift.
+import io
+
+from PIL import Image
+
+picture = out / "pictures" / orientation / "1.webp"
+other = generator._picture_sources(orientation)[3]
+buffer = io.BytesIO()
+Image.open(other).convert("RGB").save(buffer, "WEBP", quality=85, method=6)
+picture.write_bytes(buffer.getvalue())
 problems = generator.check_pictures(orientation)
 assert any("not the current render" in problem for problem in problems), problems
+
+# A file that is no WebP at all is drift too, and a report rather than a crash.
+picture.write_bytes(b"an older artwork")
+problems = generator.check_pictures(orientation)
+assert any("is not a WebP picture" in problem for problem in problems), problems
 """
 
 

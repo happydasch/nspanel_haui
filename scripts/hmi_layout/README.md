@@ -19,7 +19,7 @@ The specs are `landscape_layout.py` (the default) and `portrait_layout.py` (`--s
 
 ### `gen_virtual_layout.py` — export virtual-panel assets
 
-Reads both HMIs and writes the editor's virtual display layouts, preview pictures, icon map, and hub font metrics. Its `--check` mode verifies that the generated files are current — every preview picture is re-rendered from its source PNG and compared byte for byte, so a changed background cannot leave the simulator on the old artwork — and checks theme code and other preview asset constraints.
+Reads both HMIs and writes the editor's virtual display layouts, preview pictures, icon map, and hub font metrics. Its `--check` mode verifies that the generated files are current — every preview picture is re-rendered and compared with the committed one byte for byte, an exact comparison that holds across Pillow builds — and checks theme code and other preview asset constraints.
 
 ```bash
 python -m scripts.hmi_layout.gen_virtual_layout

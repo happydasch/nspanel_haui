@@ -487,9 +487,9 @@ def _label(path: Path) -> str:
 def _render_picture(source: Path) -> bytes:
     """The preview WebP of a source PNG.
 
-    Deterministic for a given Pillow/libwebp, which the pinned Home Assistant
-    requirements fix, so a committed picture can be compared byte for byte with
-    the render of its source.
+    Compared as bytes, which is what this comparison can be: the WebP is lossy, so
+    its pixels never equal the source's, while the encode itself is stable —
+    Pillow 11, 12 and 13 write this set byte-identically.
     """
     from PIL import Image
 
@@ -521,7 +521,11 @@ def check_pictures(orientation: str) -> list[str]:
         out = OUT_DIR / "pictures" / orientation / f"{pic}.webp"
         if not out.exists():
             problems.append(f"missing {_label(out)}")
-        elif out.read_bytes() != _render_picture(src):
+            continue
+        committed = out.read_bytes()
+        if committed[:4] != b"RIFF" or committed[8:12] != b"WEBP":
+            problems.append(f"{_label(out)} is not a WebP picture")
+        elif committed != _render_picture(src):
             problems.append(f"{_label(out)} is not the current render of {_label(src)}")
     return problems
 

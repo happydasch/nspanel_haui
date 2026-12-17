@@ -40,11 +40,56 @@ def test_written_tile_passes_the_check(orientation, source):
 
 @pytest.mark.parametrize("orientation", ["landscape", "portrait"])
 def test_check_reports_a_tile_that_is_not_the_render_of_its_source(orientation, source):
+    from PIL import Image, ImageOps
+
     gen_backgrounds.write(source)
     stale = gen_backgrounds.OUT_DIR / orientation / "light.png"
-    stale.write_bytes(b"an older artwork")
+    ImageOps.invert(Image.open(stale).convert("RGB")).save(stale, "PNG")
     problems = gen_backgrounds.check(source)
     assert any("not the current render" in problem for problem in problems)
+
+
+def test_check_reports_a_file_that_is_not_a_picture(source):
+    gen_backgrounds.OUT_DIR.mkdir(parents=True)
+    (gen_backgrounds.OUT_DIR / "landscape").mkdir()
+    (gen_backgrounds.OUT_DIR / "landscape" / "light.png").write_bytes(b"not a picture")
+    problems = gen_backgrounds.check(source)
+    assert any("is not a readable picture" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("orientation", ["landscape", "portrait"])
+def test_a_tile_re_encoded_to_the_same_pixels_passes(orientation, source):
+    """Two zlib builds write different bytes for the same PNG: only pixels count."""
+    from PIL import Image
+
+    gen_backgrounds.write(source)
+    tile = gen_backgrounds.OUT_DIR / orientation / "light.png"
+    Image.open(tile).convert("RGB").save(tile, "PNG", compress_level=1)
+    assert gen_backgrounds.check(source) == []
+
+
+@pytest.mark.parametrize("orientation", ["landscape", "portrait"])
+def test_check_reports_a_tile_one_pixel_off_its_source(orientation, source):
+    from PIL import Image
+
+    gen_backgrounds.write(source)
+    tile = gen_backgrounds.OUT_DIR / orientation / "light.png"
+    picture = Image.open(tile).convert("RGB")
+    picture.putpixel((0, 0), (1, 2, 3))
+    picture.save(tile, "PNG")
+    problems = gen_backgrounds.check(source)
+    assert any("not the current render" in problem for problem in problems)
+
+
+@pytest.mark.parametrize("orientation", ["landscape", "portrait"])
+def test_check_reports_a_tile_of_the_wrong_size(orientation, source):
+    from PIL import Image
+
+    gen_backgrounds.write(source)
+    tile = gen_backgrounds.OUT_DIR / orientation / "light.png"
+    Image.open(tile).resize((10, 10)).save(tile, "PNG")
+    problems = gen_backgrounds.check(source)
+    assert any("its source renders" in problem for problem in problems)
 
 
 def test_check_reports_a_missing_tile(source):

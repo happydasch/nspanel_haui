@@ -35,7 +35,7 @@ with `ZiLib.dll` for the Nextion font generator.
 
 | Script | Purpose |
 |--------|---------|
-| `backgrounds/gen_backgrounds.py` | Render the dimmed background tiles per orientation, or verify them (`--check`) |
+| `backgrounds/gen_backgrounds.py` | Render the dimmed background tiles per orientation, or verify them by pixels (`--check`) |
 | `design_grid/gen_grid.py` | Render the editor-only design-grid images |
 | `spinner/gen_spinner.py` | Render the spinner sprite sheets |
 | `rgb565_image/image_convert.py` | Print a PNG as a Nextion `pixelData~…` string |

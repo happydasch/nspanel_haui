@@ -8,7 +8,8 @@ key in ``haui/mapping/background.py`` (``system`` is the ``modern`` picture).
 Those PNGs are what both HMIs import as picture resources and what
 ``gen_virtual_layout`` renders the editor's preview pictures from, so a tile that is
 not the render of its source is a display and a preview running different artwork.
-``--check`` (run by the test suite) fails on such a tile, and on a missing one.
+``--check`` (run by the test suite) renders every source again and fails while a
+committed tile is not that render, or is missing.
 
 Usage::
 
@@ -19,7 +20,6 @@ Usage::
 from __future__ import annotations
 
 import argparse
-import io
 import sys
 from pathlib import Path
 
@@ -78,30 +78,27 @@ def _label(path: Path) -> str:
     return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
 
 
-def render(source: Path) -> dict[str, bytes]:
-    """The tile bytes of every orientation, rendered from ``source``.
+def render(source: Path) -> dict[str, Image.Image]:
+    """Every orientation's tile, rendered from ``source``.
 
-    Deterministic for a given Pillow, so ``check`` can compare a committed tile
-    byte for byte with the render of its source picture.
+    Compared by pixels, never by encoded bytes: the pixels are the artwork, while
+    the bytes depend on the zlib build (Pillow 11, 12 and 13 write one of these
+    tiles 1 byte apart at identical pixels), so bytes compare unequal on another
+    machine with nothing changed. The pixels are the same on all three.
     """
     opts = OVERRIDES.get(source.stem, {})
     focus = opts.get("focus", (0.5, 0.5))
     alpha = opts.get("dim", DIM_ALPHA)
     img = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
-    tiles: dict[str, bytes] = {}
-    for orientation, size in SIZES.items():
-        buffer = io.BytesIO()
-        dim(cover_crop(img, size, focus), alpha).save(buffer, format="PNG", optimize=True)
-        tiles[orientation] = buffer.getvalue()
-    return tiles
+    return {o: dim(cover_crop(img, size, focus), alpha) for o, size in SIZES.items()}
 
 
 def write(source: Path) -> None:
     """Write every orientation's tile next to the source's stem."""
-    for orientation, data in render(source).items():
+    for orientation, tile in render(source).items():
         out = OUT_DIR / orientation / f"{source.stem}.png"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(data)
+        tile.save(out, optimize=True)
         width, height = SIZES[orientation]
         print(f"{_label(out)}  {width}x{height}")
 
@@ -109,11 +106,22 @@ def write(source: Path) -> None:
 def check(source: Path) -> list[str]:
     """Problems with a source's committed tiles: each must be its current render."""
     problems = []
-    for orientation, data in render(source).items():
+    for orientation, tile in render(source).items():
         out = OUT_DIR / orientation / f"{source.stem}.png"
         if not out.exists():
             problems.append(f"missing {_label(out)}")
-        elif out.read_bytes() != data:
+            continue
+        try:
+            committed = Image.open(out).convert("RGB")
+        except OSError:
+            problems.append(f"{_label(out)} is not a readable picture")
+            continue
+        if committed.size != tile.size:
+            problems.append(
+                f"{_label(out)} is {committed.width}x{committed.height}, "
+                f"its source renders {tile.width}x{tile.height}"
+            )
+        elif committed.tobytes() != tile.tobytes():
             problems.append(f"{_label(out)} is not the current render of {_label(source)}")
     return problems
 

@@ -126,6 +126,16 @@ The relays keep their state across a restart, a firmware update and a power loss
 do not switch off during an update. **Interact on button press** (on by default) makes a button press
 wake the display and leave the idle page; with it off, the button only switches its relay or entity.
 
+## Bluetooth proxy
+
+The panel can act as a [Bluetooth proxy](https://esphome.io/components/bluetooth_proxy/) for Home
+Assistant. Turn on **Bluetooth Proxy** among the ESPHome device's configuration entities in Home
+Assistant; it is off by default and saved on the panel. Home Assistant then receives nearby Bluetooth
+devices through the panel, including active connections.
+
+Bluetooth shares the radio and memory with Wi-Fi. Use it with a good Wi-Fi signal, and turn it off
+if the panel responds slowly or firmware or TFT updates fail.
+
 ## Screen buttons
 
 - **Show home button** — a home button on panels. It never appears on the home panel itself.

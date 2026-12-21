@@ -200,6 +200,10 @@ Configured in `esphome/nspanel_haui/scripts_interaction.yaml`. Two input methods
 | `relay_left` / `relay_right` | relay switch | The internal relays, `RESTORE_DEFAULT_OFF`, so they return to their last state after a reboot, a firmware update or a power loss |
 | `use_relay_left` / `use_relay_right` | switch | Whether the physical buttons use the internal relays |
 
+## Bluetooth proxy
+
+Configured in `esphome/nspanel_haui/bluetooth.yaml`: `esp32_ble` (`enable_on_boot: false`), `esp32_ble_tracker` and an active `bluetooth_proxy`. The `bluetooth_proxy_enabled` config switch (`Bluetooth Proxy`, `RESTORE_DEFAULT_OFF`) runs `ble.enable` / `ble.disable`; its `setup_priority` is below `esp32_ble`'s so the restored state is applied after the BLE component is set up. With the switch off, the BLE stack is not started and uses no radio time.
+
 ## Brightness and dimming
 
 Configured in `esphome/nspanel_haui/scripts_display.yaml`. One `update_display` script runs every 100 ms and derives state and brightness from the same interaction age while connected: on (full brightness until the dimming timeout), dimmed (`brightness_dim` until the display-off timeout) and off (brightness 0). Both transitions ramp over `duration_dim` seconds, display-off is independent of auto-dimming, and neither transition switches a page.

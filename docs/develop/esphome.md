@@ -199,6 +199,7 @@ Configured in `esphome/nspanel_haui/scripts_interaction.yaml`. Two input methods
 | `use_auto_display_off` | switch | Automatic brightness 0 after the display-off timeout: brightness only, never a page switch, no idle page needed, and it reaches 0 whether or not auto-dimming is on |
 | `relay_left` / `relay_right` | relay switch | The internal relays, `RESTORE_DEFAULT_OFF`, so they return to their last state after a reboot, a firmware update or a power loss |
 | `use_relay_left` / `use_relay_right` | switch | Whether the physical buttons use the internal relays |
+| `button_left_offline_relay` / `button_right_offline_relay` | select, `None` / `Relay Left` / `Relay Right` / `Both Relays`, default `None` | When `use_relay` for that side is off and the HAUI hub is disconnected, the press toggles the selected relay instead of sending either edge to the hub; `Both Relays` switches both off when either is on and both on otherwise. The hub writes it from the device setting `button_<side>_offline_relay` |
 
 ## Brightness and dimming
 

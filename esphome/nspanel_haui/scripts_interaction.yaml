@@ -10,6 +10,67 @@ script:
           id(last_interaction_ms) = millis() - static_cast<uint32_t>(offset) * 1000U;
           id(interaction_timer_initialized) = true;
 
+  - id: handle_hardware_button
+    parameters:
+      left: bool
+      pressed: bool
+    then:
+      - lambda: |-
+          enum class Route { LEGACY, HUB, FALLBACK };
+          static Route routes[2]{};
+          static uint32_t hub_session_at_press[2]{};
+          const auto side = left ? 0 : 1;
+          auto &route = routes[side];
+          const char *event = left ? "esphome.button_left" : "esphome.button_right";
+          const bool hub_online = id(hub_connection) && id(hub_availability) &&
+                                  global_api_server->is_connected() &&
+                                  wifi::global_wifi_component->is_connected();
+          if (!pressed) {
+            // A locally handled press must not emit a release after reconnect.
+            if (route == Route::LEGACY ||
+                (route == Route::HUB && hub_online &&
+                 hub_session_at_press[side] == id(hub_state_change_ms))) {
+              id(publish_event_native).execute(event, "0");
+            }
+            return;
+          }
+
+          const bool use_relay = left ? id(use_relay_left).state : id(use_relay_right).state;
+          // 0 None, 1 Relay Left, 2 Relay Right, 3 Both Relays (select.yaml order).
+          const size_t fallback =
+              (left ? id(button_left_offline_relay) : id(button_right_offline_relay))
+                  ->active_index().value_or(0);
+          route = use_relay || fallback == 0 ? Route::LEGACY
+                  : hub_online ? Route::HUB : Route::FALLBACK;
+          hub_session_at_press[side] = id(hub_state_change_ms);
+          if (route != Route::FALLBACK) {
+            id(publish_event_native).execute(event, "1");
+          }
+          if (id(use_button_interaction).state) {
+            id(reset_interaction_timer).execute(0);
+          }
+          if (use_relay) {
+            (left ? id(relay_left) : id(relay_right))->toggle();
+          } else if (route == Route::FALLBACK) {
+            ESP_LOGI("haui", "Hub offline: %s button toggles fallback relay %u",
+                     left ? "left" : "right", static_cast<unsigned>(fallback));
+            if (fallback == 1) {
+              id(relay_left).toggle();
+            } else if (fallback == 2) {
+              id(relay_right).toggle();
+            } else {
+              // Both: any relay on switches both off, otherwise both on.
+              const bool on = !(id(relay_left).state || id(relay_right).state);
+              if (on) {
+                id(relay_left).turn_on();
+                id(relay_right).turn_on();
+              } else {
+                id(relay_left).turn_off();
+                id(relay_right).turn_off();
+              }
+            }
+          }
+
   - id: check_interaction
     then:
       - lambda: |-

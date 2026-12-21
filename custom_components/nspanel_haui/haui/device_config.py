@@ -27,6 +27,15 @@ LOCALE_OPTIONS: list[tuple[str, str]] = [
 # state-change and display-command diagnostics.
 LOG_LEVEL_OPTIONS: list[str] = ["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"]
 
+# Offline relay fallback per hardware button: stored value -> option of the
+# firmware's "Button Left/Right Offline Relay" select (esphome/nspanel_haui/select.yaml).
+OFFLINE_RELAY_OPTIONS: dict[str, str] = {
+    "none": "None",
+    "left": "Relay Left",
+    "right": "Relay Right",
+    "both": "Both Relays",
+}
+
 # Settings that may be None: the hub leaves the value to the device.
 OPTIONAL_DEVICE_CONFIG_FIELDS = frozenset({"brightness", "brightness_dim"})
 
@@ -81,6 +90,10 @@ DEVICE_CONFIG: dict[str, Any] = {
     "auto_navigate_home_timeout": 0,
     "use_relay_left": True,
     "use_relay_right": True,
+    # Relay a hardware button toggles while the hub is unreachable (only when the
+    # button drives an entity): none, left, right or both.
+    "button_left_offline_relay": "none",
+    "button_right_offline_relay": "none",
     "use_auto_dimming": True,
     "use_auto_page": True,
     "use_auto_display_off": True,

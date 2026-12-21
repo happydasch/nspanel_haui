@@ -142,6 +142,15 @@ def test_a_stored_device_without_a_display_model_is_the_landscape_panel(stored: 
     assert validate_device_config({"display_model": stored}).display_model == "eu"
 
 
+def test_offline_relay_accepts_the_firmware_relays_only() -> None:
+    """A missing fallback is none; an unknown relay is refused instead of ignored."""
+    assert validate_device_config({}).button_left_offline_relay == "none"
+    model = validate_device_config({"button_right_offline_relay": "Both"})
+    assert model.button_right_offline_relay == "both"
+    with pytest.raises(ValueError, match="offline relay"):
+        validate_device_config({"button_left_offline_relay": "middle"})
+
+
 # ============================================================================
 # _validate_config
 # ============================================================================

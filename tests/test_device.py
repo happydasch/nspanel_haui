@@ -812,6 +812,8 @@ class _SwitchApp(DummyApp):
             ("switch", "Relay Left"): "relay_left",
             ("switch", "Relay Right"): "relay_right",
             ("select", "Display Model"): "display_model",
+            ("select", "Button Left Offline Relay"): "button_left_offline_relay",
+            ("select", "Button Right Offline Relay"): "button_right_offline_relay",
             ("number", "Timeout Dimming"): "timeout_dimming",
             ("number", "Timeout Display-Off"): "timeout_display_off",
             ("number", "Brightness Full"): "brightness_full",
@@ -866,6 +868,26 @@ def test_portrait_display_model_selects_the_portrait_gesture_size() -> None:
     device._sync_display_model()
 
     assert select.calls == [("select_option", {"option": "Portrait"})]
+
+
+def test_offline_relay_settings_select_the_firmware_fallback_relay() -> None:
+    """Each button's offline relay setting is written to its firmware select."""
+    left, right = _Select("None"), _Select("Relay Right")
+    app = _SwitchApp(
+        {
+            "select.nspanel_haui_button_left_offline_relay": left,
+            "select.nspanel_haui_button_right_offline_relay": right,
+        }
+    )
+    device = HAUIDevice(
+        app,
+        {"name": "nspanel_haui", "button_left_offline_relay": "both"},
+    )
+
+    device._sync_relay_config()
+
+    assert left.calls == [("select_option", {"option": "Both Relays"})]
+    assert right.calls == [("select_option", {"option": "None"})]
 
 
 def test_landscape_display_model_selects_the_landscape_gesture_size() -> None:

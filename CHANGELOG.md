@@ -19,6 +19,7 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
   ([Language and formats](docs/user/editor/device.md#language-and-formats),
   [#142](https://github.com/happydasch/nspanel_haui/pull/142); thanks to
   [@majorcs](https://github.com/majorcs))
+- ESPHome: add a switchable Bluetooth proxy for Home Assistant, off by default ([#155](https://github.com/happydasch/nspanel_haui/pull/155)).
 - Display: the **Clock** panel's entries sit on **two lines** — the **Top line** keeps font 2 and a
   **Small line** under it draws up to 2 entries of its own in font 1, so the clock reads four values
   above the time ([Clock](docs/user/panels/backgrounds.md#clock),

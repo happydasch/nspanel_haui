@@ -146,6 +146,24 @@ test('a group page renders only its own fields', () => {
   assert.equal(gestures.querySelector('#panel-schedule_add'), null);
 });
 
+test('hardware entity buttons expose an offline relay fallback choice', () => {
+  const config = {
+    ...DEVICE_CONFIG_DEFAULTS,
+    use_relay_left: false,
+    button_left_offline_relay: 'both',
+  };
+  const root = render(settings({
+    config, _deviceConfigForm: config, section: 'hardware',
+  }).dlg.render());
+  const fallback = root.querySelector('#dc-button_left_offline_relay');
+  assert.ok(fallback);
+  assert.deepEqual([...fallback.options].map((option) => option.value), [
+    'none', 'left', 'right', 'both',
+  ]);
+  assert.ok(fallback.querySelector('option[value="both"]').hasAttribute('selected'));
+  assert.equal(root.querySelector('#dc-button_right_offline_relay'), null);
+});
+
 test('an unknown group is a bug, not a blank page', () => {
   assert.throws(() => settingsSection('nope'), /Unknown device settings section: nope/);
   const config = { ...DEVICE_CONFIG_DEFAULTS };

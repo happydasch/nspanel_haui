@@ -15,3 +15,29 @@ select:
     initial_option: Landscape
     restore_value: true
     optimistic: true
+
+  # Relay a hardware button toggles while the hub is unreachable, used only when
+  # the button drives a Home Assistant entity (its Use Relay switch is off).
+  # Synced by the hub from the device's `button_<side>_offline_relay` setting;
+  # the option order is the index handle_hardware_button reads.
+  - platform: template
+    name: Button Left Offline Relay
+    id: button_left_offline_relay
+    entity_category: config
+    options: &offline_relay_options
+      - None
+      - Relay Left
+      - Relay Right
+      - Both Relays
+    initial_option: None
+    restore_value: true
+    optimistic: true
+
+  - platform: template
+    name: Button Right Offline Relay
+    id: button_right_offline_relay
+    entity_category: config
+    options: *offline_relay_options
+    initial_option: None
+    restore_value: true
+    optimistic: true

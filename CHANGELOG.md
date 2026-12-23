@@ -13,6 +13,7 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 
 ### Added
 
+- Hardware buttons: independently select which local relay(s) a button controls when its Home Assistant action is unavailable ([#154](https://github.com/happydasch/nspanel_haui/pull/154)).
 - Languages: **Magyar** (`hu_HU`) joins the panel languages — the editor, the display, the states
   a panel shows and the integration's dialogs and service descriptions are translated, the
   default date is `2026. november 12.`, and **Date format** gains three year-first presets

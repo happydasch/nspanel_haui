@@ -66,7 +66,7 @@ def extract_python_strings() -> set[str]:
                 continue
             path = os.path.join(root, file)
             try:
-                with open(path) as f:
+                with open(path, encoding="utf-8") as f:
                     contents = f.read()
             except OSError:
                 continue
@@ -86,7 +86,7 @@ def extract_frontend_strings() -> set[str]:
                 continue
             path = os.path.join(root, file)
             try:
-                with open(path) as f:
+                with open(path, encoding="utf-8") as f:
                     contents = f.read()
             except OSError:
                 continue
@@ -98,7 +98,7 @@ def extract_frontend_strings() -> set[str]:
 
 def read_json_or_empty(path: str) -> dict:
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except OSError, json.JSONDecodeError:
         return {}

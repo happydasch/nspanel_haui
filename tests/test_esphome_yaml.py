@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from custom_components.nspanel_haui.haui.device_config import OFFLINE_RELAY_OPTIONS
+
 ROOT = Path(__file__).resolve().parent.parent / "esphome" / "nspanel_haui"
 
 
@@ -80,6 +82,24 @@ def test_hub_availability_reset_on_last_client_disconnect():
     api = _read("api.yaml")
     disconnected = api.split("on_client_disconnected:")[1].split("actions:")[0]
     assert "id(hub_availability) = global_api_server->is_connected();" in disconnected
+
+
+@pytest.mark.parametrize(("side", "left"), [("left", True), ("right", False)])
+def test_offline_fallback_is_configurable_per_physical_button(side: str, left: bool) -> None:
+    selects = _load_tagged(ROOT / "select.yaml")["select"]
+    fallback = next(s for s in selects if s["id"] == f"button_{side}_offline_relay")
+    assert fallback["entity_category"] == "config"
+    assert fallback["initial_option"] == "None"
+    assert fallback["restore_value"] is True
+    # The hub writes these options and the script reads their index.
+    assert fallback["options"] == list(OFFLINE_RELAY_OPTIONS.values())
+    assert fallback["name"] == f"Button {side.capitalize()} Offline Relay"
+
+    sensors = _load_tagged(ROOT / "sensor.yaml")["binary_sensor"]
+    button = next(s for s in sensors if s["id"] == f"button_{side}")
+    for edge, pressed in [("on_press", True), ("on_release", False)]:
+        action = button[edge]["then"][0]["script.execute"]
+        assert action == {"id": "handle_hardware_button", "left": left, "pressed": pressed}
 
 
 def test_min_esphome_version_declared():

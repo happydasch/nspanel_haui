@@ -39,6 +39,8 @@ export const DEVICE_CONFIG_DEFAULTS = {
   sound_on_startup: false,
   use_relay_left: true,
   use_relay_right: true,
+  button_left_offline_relay: "none",
+  button_right_offline_relay: "none",
   use_auto_dimming: true,
   use_auto_page: true,
   use_auto_display_off: true,
@@ -141,6 +143,16 @@ export function displayModelOptions() {
   return [
     { value: "eu", label: t("European (standard)") },
     { value: "us", label: t("US (portrait)") },
+  ];
+}
+
+/** Relays a hardware button may toggle while the hub is offline (mirrors `OFFLINE_RELAY_OPTIONS`). */
+export function offlineRelayOptions() {
+  return [
+    { value: "none", label: t("None") },
+    { value: "left", label: t("Left relay") },
+    { value: "right", label: t("Right relay") },
+    { value: "both", label: t("Both relays") },
   ];
 }
 

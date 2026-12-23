@@ -7,7 +7,7 @@
  * footer Save applies all of it.
  */
 import { html, css, nothing } from '../lit-import.js';
-import { dateFormatOptions, displayModelOptions, LOCALE_OPTIONS, logLevelOptions, timeFormatOptions } from '../constants.js';
+import { dateFormatOptions, displayModelOptions, LOCALE_OPTIONS, logLevelOptions, offlineRelayOptions, timeFormatOptions } from '../constants.js';
 import { SETTINGS_SECTIONS, settingsSection } from '../device-settings-sections.js';
 import { renderEntityPicker } from '../haui-entity.js';
 import { renderField, renderNumberInput, renderSelect, renderToggle, renderToggleField } from '../form-fields.js';
@@ -57,10 +57,13 @@ function renderHardwareButton(host, cfg, side) {
   const entityHint = left
     ? t("Switch this Home Assistant entity with its domain's default action — a light or switch toggles, a scene or script runs, a button is pressed — when you release the left hardware button. Only available when the left relay is disabled.")
     : t("Switch this Home Assistant entity with its domain's default action — a light or switch toggles, a scene or script runs, a button is pressed — when you release the right hardware button. Only available when the right relay is disabled.");
+  const fallbackKey = `button_${side}_offline_relay`;
+  const fallbackLabel = left ? t("Left Button - Offline Fallback") : t("Right Button - Offline Fallback");
+  const fallbackHint = t("Relay this button toggles locally while the panel has no connection to Home Assistant. Normally the button runs the entity above.");
 
   return html`
     ${checkbox(host, relayId, relayKey, cfg, relayLabel, relayHint)}
-    ${!(cfg[relayKey] ?? true) ? renderEntityPicker({
+    ${!(cfg[relayKey] ?? true) ? html`${renderEntityPicker({
       id: entityId,
       value: host._deviceConfigForm?.[entityKey] ?? cfg[entityKey],
       label: entityLabel,
@@ -72,7 +75,9 @@ function renderHardwareButton(host, cfg, side) {
       onSelect: (value) => {
         host._deviceConfigForm = { ...host._deviceConfigForm, [entityKey]: value };
       },
-    }) : ""}
+    })}
+    ${selectField(host, `dc-${fallbackKey}`, fallbackKey, { [fallbackKey]: cfg[fallbackKey] || "none" },
+      fallbackLabel, offlineRelayOptions(), (v) => v, fallbackHint)}` : ""}
   `;
 }
 

@@ -45,7 +45,7 @@ Scripts are split into five category files in `nspanel_haui/`, plus the draw pat
 | `scripts_event.yaml` | 5 scripts | Publish events to HA via the ESPHome native API |
 | `scripts_connection.yaml` | 3 scripts | Hub connection lifecycle (connect, disconnect, heartbeat) |
 | `scripts_display.yaml` | 5 scripts | Display control (brightness, page navigation, display off/on) |
-| `scripts_interaction.yaml` | 3 scripts | Touch handling, gesture recognition |
+| `scripts_interaction.yaml` | 4 scripts | Touch handling, gesture recognition, hardware buttons and offline relay fallback |
 | `scripts_common.yaml` | 7 scripts | Sound playback, notifications, component queries, activity suspension and TFT upload |
 
 Script IDs are globally scoped in ESPHome - cross-file `id(script).execute()` references work seamlessly.

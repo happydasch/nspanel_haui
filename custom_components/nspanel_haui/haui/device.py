@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from .abstract.haui_base import HAUIBase
 from .abstract.haui_event import HAUIEvent
 from .controller.notification import Notification
-from .device_config import DEVICE_CONFIG, is_portrait_model
+from .device_config import DEVICE_CONFIG, OFFLINE_RELAY_OPTIONS, is_portrait_model
 from .mapping.const import AUTO_SWITCHES, ESPAction, ESPEvent, NotifEvent
 from .mapping.panel import PANEL_MAPPING, POPUP_PANEL_MAPPING, SYS_PANEL_MAPPING
 from .schedule import ScheduleEntry, active_entry, next_boundary, snapshot
@@ -209,7 +209,7 @@ class HAUIDevice(HAUIBase):
         )
 
     def _sync_relay_config(self) -> None:
-        """Sync ``use_relay_left``/``use_relay_right`` with the ESPHome switches."""
+        """Sync the relay switches and the offline relay selects with the settings."""
         self._sync_config_switch(
             "use_relay_left",
             self._resolve_esp_entity("switch", "Use Relay Left"),
@@ -218,6 +218,14 @@ class HAUIDevice(HAUIBase):
             "use_relay_right",
             self._resolve_esp_entity("switch", "Use Relay Right"),
         )
+        for side in ("left", "right"):
+            key = f"button_{side}_offline_relay"
+            value = str(self.get(key, "none") or "none").lower()
+            self._sync_select(
+                OFFLINE_RELAY_OPTIONS.get(value, OFFLINE_RELAY_OPTIONS["none"]),
+                f"Button {side.capitalize()} Offline Relay",
+                reason=f"{key}={value!r}",
+            )
 
     # part
     def _sync_behavior_config(self) -> None:

@@ -111,8 +111,8 @@ panel; set it shorter than the dimming and display-off timeouts, and `0` turns i
 
 ## Hardware buttons
 
-Each of the two hardware buttons either switches its built-in relay or runs a Home Assistant entity's
-default action:
+Each of the two hardware buttons switches its built-in relay or runs a Home Assistant entity's
+default action, with an optional local fallback:
 
 - **Left Button - Use Relay** / **Right Button - Use Relay** on (the default) switches the built-in
   relay on the panel itself, so it keeps working while Home Assistant is unreachable.
@@ -120,7 +120,20 @@ default action:
   light, switch, cover, fan, input boolean or automation toggles, a scene or script runs, a button or
   input button is pressed, a lock locks or unlocks, a vacuum starts or returns to its base, an input
   select steps to the next option. Any other domain keeps the plain toggle. The action runs when you
-  release the button. With no entity assigned, the button does nothing.
+  release the button. With no entity assigned, there is no Home Assistant action.
+
+To keep a light controllable during an outage, leave **Use Relay** off for that button and choose
+**Left Button - Offline Fallback** / **Right Button - Offline Fallback**: **None** (the default),
+**Left relay**, **Right relay** or **Both relays**. Each button has its own choice, which the hub
+writes to the panel's **Button Left Offline Relay** / **Button Right Offline Relay** select, where it
+is saved. The light must be connected to the chosen built-in relay; the fallback cannot control a
+remote entity. **Both relays** switches both off when either is on, and both on otherwise.
+
+Once the panel detects a lost connection, pressing a button with a fallback toggles the chosen relay
+locally, even after a boot without Home Assistant. An unresponsive hub with an open API connection
+can take about 10 seconds to detect with the default heartbeat. After reconnecting, the next press
+uses the configured Home Assistant action again. The relay is not changed on reconnect and offline
+presses are not replayed.
 
 The relays keep their state across a restart, a firmware update and a power loss, so connected loads
 do not switch off during an update. **Interact on button press** (on by default) makes a button press

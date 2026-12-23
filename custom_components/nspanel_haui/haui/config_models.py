@@ -14,6 +14,7 @@ from .device_config import (
     DEVICE_CONFIG,
     LOCALE_OPTIONS,
     LOG_LEVEL_OPTIONS,
+    OFFLINE_RELAY_OPTIONS,
     validate_format,
 )
 from .mapping.const import GESTURES
@@ -144,6 +145,8 @@ def _ensure_models() -> None:
         schedule: list[_ScheduleEntry] = Field(default_factory=list)
         use_relay_left: bool = True
         use_relay_right: bool = True
+        button_left_offline_relay: str = "none"
+        button_right_offline_relay: str = "none"
         use_auto_dimming: bool = True
         use_auto_page: bool = True
         use_auto_display_off: bool = True
@@ -218,6 +221,17 @@ def _ensure_models() -> None:
             if not isinstance(v, str) or v.upper() not in LOG_LEVEL_OPTIONS:
                 raise ValueError(f"unsupported log level {v!r}; use one of {LOG_LEVEL_OPTIONS}")
             return v.upper()
+
+        @field_validator("button_left_offline_relay", "button_right_offline_relay", mode="before")
+        @classmethod
+        def _known_offline_relay(cls, v: Any) -> str:
+            """The fallback names a relay the firmware select offers; empty means none."""
+            value = str(v or "none").lower()
+            if value not in OFFLINE_RELAY_OPTIONS:
+                raise ValueError(
+                    f"unsupported offline relay {v!r}; use one of {list(OFFLINE_RELAY_OPTIONS)}"
+                )
+            return value
 
     class _DeviceEntry(_DeviceConfig):
         """Device entry as it appears in cfg['devices'] — identity + config."""

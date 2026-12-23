@@ -22,22 +22,16 @@ binary_sensor:
       - delayed_on_off: 10ms
     on_press:
       then:
-        - lambda: |-
-            id(publish_event_native).execute("esphome.button_left", "1");
-            if (id(use_button_interaction).state) {
-              id(reset_interaction_timer).execute(0);
-            }
-        # Toggle on the press edge: on_click only covered 50-350 ms presses, so
-        # a long press (the usual way to wake a dimmed screen) did nothing.
-        - if:
-            condition:
-              - switch.is_on: use_relay_left
-            then:
-              - switch.toggle: relay_left
+        - script.execute:
+            id: handle_hardware_button
+            left: true
+            pressed: true
     on_release:
       then:
-        - lambda: |-
-            id(publish_event_native).execute("esphome.button_left", "0");
+        - script.execute:
+            id: handle_hardware_button
+            left: true
+            pressed: false
 
 
   # Physical relay button below the display
@@ -52,22 +46,16 @@ binary_sensor:
       - delayed_on_off: 10ms
     on_press:
       then:
-        - lambda: |-
-            id(publish_event_native).execute("esphome.button_right", "1");
-            if (id(use_button_interaction).state) {
-              id(reset_interaction_timer).execute(0);
-            }
-        # Toggle on the press edge: on_click only covered 50-350 ms presses, so
-        # a long press (the usual way to wake a dimmed screen) did nothing.
-        - if:
-            condition:
-              - switch.is_on: use_relay_right
-            then:
-              - switch.toggle: relay_right
+        - script.execute:
+            id: handle_hardware_button
+            left: false
+            pressed: true
     on_release:
       then:
-        - lambda: |-
-            id(publish_event_native).execute("esphome.button_right", "0");
+        - script.execute:
+            id: handle_hardware_button
+            left: false
+            pressed: false
 
 
 # Text Sensor Configuration

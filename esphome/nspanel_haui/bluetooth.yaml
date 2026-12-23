@@ -1,0 +1,25 @@
+# Home Assistant Bluetooth proxy. The stack stays off until the config switch
+# below is turned on; the switch state is stored on the panel.
+esp32_ble:
+  id: haui_ble
+  enable_on_boot: false
+
+esp32_ble_tracker:
+
+bluetooth_proxy:
+  active: true
+
+switch:
+  - platform: template
+    name: Bluetooth Proxy
+    id: bluetooth_proxy_enabled
+    icon: mdi:bluetooth
+    entity_category: config
+    restore_mode: RESTORE_DEFAULT_OFF
+    optimistic: true
+    # Restore after esp32_ble set up, it ignores requests made before that.
+    setup_priority: 300
+    turn_on_action:
+      - ble.enable:
+    turn_off_action:
+      - ble.disable:

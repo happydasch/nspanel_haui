@@ -18,3 +18,4 @@ packages:
   select: !include select.yaml
   switch: !include switch.yaml
   sensor: !include sensor.yaml
+  bluetooth: !include bluetooth.yaml

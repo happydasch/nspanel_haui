@@ -7,6 +7,6 @@
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
-    "typescript": "^7.0.2"
+    "typescript": "^7.1.2"
   }
 }

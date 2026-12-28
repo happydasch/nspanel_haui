@@ -242,7 +242,7 @@ in that list.
 | **Up / down** | Change the target temperature by one step. The step comes from the entity; without one it is 0.5 (1 for °F). |
 | **Low / high** | Two target temperatures with their own up and down buttons, when the entity uses a temperature range, for example in Heat/Cool mode. |
 | **Mode row** | Up to 6 mode icons at the bottom, filled from the middle out; tap one to change the mode. |
-| **Power** | A button in the header that switches the entity off, and back on to the first mode the entity lists; muted while the entity is off. |
+| **Power** | A button in the header that switches the entity off, and back on in the mode its integration picks, or in the first mode the entity lists if the entity does not support turning on; muted while the entity is off. |
 | **Fan**, **Swing**, **Preset** | Each opens a list to choose from; greyed out when the entity does not support it. |
 
 The panel shows what the current mode uses and switches when the mode changes, like Home Assistant's

@@ -296,20 +296,27 @@ class ClimatePage(HAUIPage):
         )
 
     def power_on_mode(self, item: HAUIItem) -> str | None:
-        """The mode the header power button switches the entity back on to.
+        """The mode the header power button sends to an entity without turn_on.
 
-        Home Assistant's own turn_on goes to the entity's first on mode, and
-        the mode row lists the entity's modes in that order, so the first mode
-        the entity offers is the one the button sends.
+        The mode row lists the entity's modes in order, so the first mode the
+        entity offers is the one the button sends.
         """
         modes = [mode for mode in item.get_item_attr("hvac_modes", []) if mode != self.OFF_MODE]
         return modes[0] if modes else None
 
     def toggle_power(self, item: HAUIItem) -> None:
-        """Switches the climate off, or back on to the mode the header offers."""
+        """Switches the climate off, or back on.
+
+        Which mode a climate comes back on in is its integration's decision, so
+        an entity that supports turn_on gets that action instead of a mode.
+        """
         if item.get_item_state() != self.OFF_MODE:
             self.log("power off")
             item.call_item_service("set_hvac_mode", hvac_mode=self.OFF_MODE)
+            return
+        if item.supports(ClimateFeatures.TURN_ON):
+            self.log("power on")
+            item.call_item_service("turn_on")
             return
         mode = self.power_on_mode(item)
         if mode is None:

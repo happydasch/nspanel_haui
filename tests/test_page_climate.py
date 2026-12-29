@@ -409,9 +409,22 @@ def test_header_power_button_switches_the_climate_off_and_on_again():
 
     assert entity.calls == [
         ("set_hvac_mode", {"hvac_mode": "off"}),
-        # Home Assistant's turn_on goes to the entity's first on mode
+        # without turn_on support, the first on mode the entity lists
         ("set_hvac_mode", {"hvac_mode": "heat"}),
     ]
+
+
+def test_header_power_button_leaves_the_mode_to_an_entity_with_turn_on():
+    entity = _climate(
+        state="off",
+        hvac_modes=["off", "fan_only", "cool", "heat", "dry"],
+        supported_features=ClimateFeatures.TARGET_TEMPERATURE | ClimateFeatures.TURN_ON,
+    )
+    _app, page = _show(entity)
+
+    page.callback_function_component("bFncRSec", "power")
+
+    assert entity.calls == [("turn_on", {})]
 
 
 def test_header_power_button_colour_follows_the_state():

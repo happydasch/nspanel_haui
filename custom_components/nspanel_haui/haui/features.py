@@ -31,6 +31,7 @@ class ClimateFeatures:
     FAN_MODE = 8
     PRESET_MODE = 16
     SWING_MODE = 32
+    TURN_ON = 256
 
 
 class CoverFeatures:

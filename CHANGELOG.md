@@ -82,6 +82,9 @@ commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 - Display: the landscape panel's **Cat**, **Dog 1** and **Dog 2** backgrounds draw the same pictures
   the editor's preview and the portrait panel do, instead of older imports of the same artwork
   ([Background pages](docs/user/editor/themes.md#background-pages))
+- Climate: the header's **Power** button turns the entity on through Home Assistant when the entity
+  supports it, so it comes back in the mode its integration picks instead of the first mode it lists
+  ([Climate](docs/user/panels/entities.md#climate))
 - Preview: a **Simulated** preview and a panel card place a text taller than its widget where the
   display does — a block is as tall as its font, so the **Clock** panel's time starts at its widget's
   top edge and sits just above the date line, and a climate popup's setpoint no longer draws a few
